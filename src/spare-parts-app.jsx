@@ -886,16 +886,18 @@ export default function App() {
         const boot = await ensureLocalAuthBootstrap();
         if (boot.shop) saveCachedShop(boot.shop.id, boot.shop);
 
-        // closing the software logs out: a fresh start drops the saved offline session (see auth/sessionPerRun.js)
-        if (takeFreshRunSignOut()) await logoutLocalAuth();
+        // Desktop/website: closing the software logs out (see auth/sessionPerRun.js).
+        // Mobile APK: keep the 16h sliding offline session across app closes.
+        if (takeFreshRunSignOut()) {
+          await logoutLocalAuth();
+          try { await signOut(auth); } catch {}
+        }
         const restored = await restoreLocalAuthSession();
         if (cancelled) return;
         if (restored) {
           applyAuthResult(restored);
-        } else if (window.Capacitor?.isNativePlatform?.() === true) {
-          // The 16h mobile session expired (or there wasn't one) — backend/auth.js already read any
-          // stale server-session token into auth.currentUser at import time, with no idle timeout of
-          // its own, so make sure it doesn't linger as a half-signed-in state behind the login screen.
+        } else if (window.Capacitor?.isNativePlatform?.() === true || /^https:\/\/localhost\b/i.test(String(window.location?.href || ""))) {
+          // The 16h mobile session expired (or there wasn't one) — clear any half-signed-in server token.
           try { await signOut(auth); } catch {}
         }
       } catch (error) {
@@ -913,9 +915,19 @@ export default function App() {
   // forward every few minutes, so the session only starts expiring once the user actually
   // leaves the app (closed or backgrounded) rather than counting from the moment they logged in.
   useEffect(() => {
-    if (!user || typeof window === "undefined" || window.Capacitor?.isNativePlatform?.() !== true) return undefined;
+    if (!user || typeof window === "undefined") return undefined;
+    // Prefer Capacitor; fall back to same shell detection as sessionPerRun (localhost / Capacitor UA).
+    let native = false;
+    try {
+      native = window.Capacitor?.isNativePlatform?.() === true
+        || /^https?:\/\/localhost\b/i.test(String(window.location?.href || ""))
+        || /^capacitor:\/\//i.test(String(window.location?.href || ""));
+    } catch { native = false; }
+    if (!native) return undefined;
     const extend = () => {
-      if (document.visibilityState === "visible") touchOfflineSession(Date.now() + SESSION_IDLE_MS).catch(() => {});
+      if (document.visibilityState === "visible") {
+        touchOfflineSession(new Date(Date.now() + SESSION_IDLE_MS).toISOString()).catch(() => {});
+      }
     };
     extend();
     const interval = setInterval(extend, 10 * 60 * 1000);

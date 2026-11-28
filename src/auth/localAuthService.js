@@ -6,13 +6,10 @@ import {
 } from "../offline/sqliteDb";
 import { createOfflineSession, SESSION_IDLE_MS } from "./authSession";
 import { hashPassword, verifyPassword } from "./passwordService";
+import { isNativeApp } from "../utils/mobileRuntime.js";
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
-
-const isNativeMobile = () => {
-  try { return window.Capacitor?.isNativePlatform?.() === true; } catch { return false; }
-};
 
 function nowIso() {
   return new Date().toISOString();
@@ -358,7 +355,7 @@ export async function verifyLocalUserPassword(
         permissions: user.permissions,
         session,
         // Mobile only: a 16-hour sliding idle timeout instead of a one-run session (see sessionPerRun.js).
-        expiresAt: isNativeMobile() ? Date.now() + SESSION_IDLE_MS : null,
+        expiresAt: isNativeApp() ? new Date(Date.now() + SESSION_IDLE_MS).toISOString() : null,
       })
     : null;
 

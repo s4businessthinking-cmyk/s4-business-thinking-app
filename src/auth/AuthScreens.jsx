@@ -17,7 +17,7 @@ function useAuthCompact() {
   const [compact, setCompact] = useState(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-width: 520px)");
+    const mq = window.matchMedia("(max-width: 820px)");
     const onChange = () => setCompact(mq.matches);
     onChange();
     mq.addEventListener("change", onChange);
@@ -26,20 +26,31 @@ function useAuthCompact() {
   return compact;
 }
 
+function authTwinRow(compact) {
+  return {
+    display: "flex",
+    flexDirection: compact ? "column" : "row",
+    alignItems: compact ? "stretch" : "stretch",
+    gap: compact ? 12 : 16,
+    width: "100%",
+  };
+}
+
 function authTwinPanel(compact, minTall) {
   return {
-    flex: "1 1 50%",
+    flex: compact ? "0 0 auto" : "1 1 50%",
+    width: compact ? "100%" : undefined,
     minWidth: 0,
     display: "flex",
     flexDirection: "column",
-    padding: compact ? "12px 12px 10px" : "16px 16px 14px",
-    borderRadius: 12,
-    background: "rgba(15, 23, 42, 0.88)",
+    padding: compact ? "16px 14px 14px" : "16px 16px 14px",
+    borderRadius: 14,
+    background: "rgba(15, 23, 42, 0.92)",
     border: "1px solid rgba(255,255,255,0.16)",
     boxShadow: "0 10px 28px rgba(0,0,0,0.4)",
     textAlign: "left",
     boxSizing: "border-box",
-    minHeight: minTall ? (compact ? 380 : 420) : compact ? 320 : 360,
+    minHeight: compact ? "auto" : minTall ? 420 : 360,
   };
 }
 
@@ -58,10 +69,10 @@ function authPanelHeading(compact) {
 
 function authGuideItem(compact) {
   return {
-    fontSize: compact ? 10 : 12,
-    lineHeight: 1.4,
+    fontSize: compact ? 12 : 12,
+    lineHeight: 1.45,
     color: "#e2e8f0",
-    margin: "0 0 8px",
+    margin: compact ? "0 0 12px" : "0 0 8px",
     padding: 0,
     listStyle: "none",
   };
@@ -70,34 +81,35 @@ function authGuideItem(compact) {
 function authGuideLabel(compact) {
   return {
     display: "block",
-    fontSize: compact ? 10 : 11,
+    fontSize: compact ? 12 : 11,
     fontWeight: 800,
     color: "#f97316",
-    marginBottom: 2,
+    marginBottom: 3,
   };
 }
 
 function authPageWrap(compact, baseWrap) {
   return {
     ...baseWrap,
-    maxWidth: 940,
+    maxWidth: compact ? 440 : 940,
     width: "100%",
+    margin: "0 auto",
     boxSizing: "border-box",
-    padding: compact ? "12px 10px 24px" : "20px 18px 40px",
-    paddingBottom: "max(24px, env(safe-area-inset-bottom, 0px) + 16px)",
+    padding: compact ? "10px 14px 28px" : "20px 18px 40px",
+    paddingBottom: "max(28px, env(safe-area-inset-bottom, 0px) + 16px)",
   };
 }
 
 function AuthLogoBlock({ compact, bigLogoStyle }) {
   return (
-    <div style={{ textAlign: "center", marginBottom: compact ? 10 : 16 }}>
+    <div style={{ textAlign: "center", marginBottom: compact ? 12 : 16 }}>
       <img
         src={LOGO_URL}
         alt={APP_NAME}
         style={{
           ...bigLogoStyle,
-          width: compact ? 88 : 110,
-          height: compact ? 88 : 110,
+          width: compact ? 72 : 110,
+          height: compact ? 72 : 110,
           margin: "0 auto",
           display: "block",
         }}
@@ -206,15 +218,7 @@ export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, on
       <div style={authPageWrap(compact, _s.authWrap)}>
         <AuthLogoBlock compact={compact} bigLogoStyle={_s.bigLogo} />
 
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "stretch",
-            gap: compact ? 10 : 16,
-            width: "100%",
-          }}
-        >
+        <div style={authTwinRow(compact)}>
           <div style={twinPanel}>
             <div style={panelHeading}>{t.loginPanelTitle}</div>
             <div style={{ fontSize: compact ? 18 : 22, fontWeight: 800, color: _s.authTitle?.color || "#60a5fa", marginBottom: 4 }}>
@@ -241,7 +245,14 @@ export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, on
               style={{ display: "flex", flexDirection: "column", flex: 1, margin: 0, padding: 0, border: "none", background: "transparent" }}
             >
               <input
-                style={{ ..._s.inp, marginBottom: compact ? 8 : 10, fontSize: compact ? 13 : 14 }}
+                style={{
+                  ..._s.inp,
+                  marginBottom: compact ? 10 : 10,
+                  fontSize: compact ? 16 : 14,
+                  minHeight: compact ? 46 : undefined,
+                  width: "100%",
+                  boxSizing: "border-box",
+                }}
                 type="text"
                 placeholder={t.usernameOrEmailLbl}
                 value={username}
@@ -250,26 +261,37 @@ export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, on
                 autoCapitalize="none"
               />
               <input
-                style={{ ..._s.inp, marginBottom: compact ? 6 : 8, fontSize: compact ? 13 : 14 }}
+                style={{
+                  ..._s.inp,
+                  marginBottom: compact ? 8 : 8,
+                  fontSize: compact ? 16 : 14,
+                  minHeight: compact ? 46 : undefined,
+                  width: "100%",
+                  boxSizing: "border-box",
+                }}
                 type={showPw ? "text" : "password"}
                 placeholder={t.passwordLbl}
                 value={pw}
                 onChange={(e) => setPw(e.target.value)}
                 autoComplete="current-password"
               />
-              <label style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: compact ? 10 : 12, cursor: "pointer", userSelect: "none" }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: compact ? 12 : 12, cursor: "pointer", userSelect: "none" }}>
                 <input
                   type="checkbox"
                   checked={showPw}
                   onChange={(e) => setShowPw(e.target.checked)}
-                  style={{ width: 15, height: 15, cursor: "pointer", accentColor: "#f97316" }}
+                  style={{ width: 16, height: 16, cursor: "pointer", accentColor: "#f97316", flexShrink: 0 }}
                 />
-                <span style={{ fontSize: compact ? 11 : 12, color: "#94a3b8" }}>
+                <span style={{ fontSize: compact ? 13 : 12, color: "#94a3b8" }}>
                   {lang === "bn" ? "পাসওয়ার্ড দেখুন" : "Show Password"}
                 </span>
               </label>
-              <div style={{ flex: 1, minHeight: compact ? 4 : 8 }} />
-              <button type="submit" style={{ ..._s.sendBtn, padding: compact ? "11px" : "12px", marginTop: "auto" }} disabled={busy}>
+              {!compact && <div style={{ flex: 1, minHeight: 8 }} />}
+              <button
+                type="submit"
+                style={{ ..._s.sendBtn, padding: compact ? "13px" : "12px", marginTop: compact ? 4 : "auto", width: "100%", fontSize: compact ? 16 : undefined }}
+                disabled={busy}
+              >
                 {busy ? t.loggingIn : t.signIn}
               </button>
             </form>
@@ -496,7 +518,7 @@ export function SignupRolePicker({ t, lang, setLang, onPick, onSwitchToLogin, s:
       <Header t={t} lang={lang} setLang={setLang} s={_s} theme={theme} setTheme={setTheme} />
       <div style={authPageWrap(compact, _s.authWrap)}>
         <AuthLogoBlock compact={compact} bigLogoStyle={_s.bigLogo} />
-        <div style={{ display: "flex", flexDirection: "row", alignItems: "stretch", gap: compact ? 10 : 16, width: "100%" }}>
+        <div style={authTwinRow(compact)}>
           <div style={twinPanel}>
             <div style={panelHeading}>{t.signupPanelTitle}</div>
             <div style={{ fontSize: compact ? 18 : 22, fontWeight: 800, color: _s.authTitle?.color || "#60a5fa", marginBottom: 4 }}>
@@ -742,7 +764,7 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
       <Header t={t} lang={lang} setLang={setLang} s={_s} theme={theme} setTheme={setTheme} />
       <div style={authPageWrap(compact, _s.authWrap)}>
         <AuthLogoBlock compact={compact} bigLogoStyle={_s.bigLogo} />
-        <div style={{ display: "flex", flexDirection: "row", alignItems: "stretch", gap: compact ? 10 : 16, width: "100%" }}>
+        <div style={authTwinRow(compact)}>
           <div style={twinPanel}>
             <div style={panelHeading}>{t.signupPanelTitle}</div>
             <div style={{ fontSize: compact ? 16 : 20, fontWeight: 800, color: "#60a5fa", marginBottom: compact ? 8 : 10 }}>
