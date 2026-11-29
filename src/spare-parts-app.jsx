@@ -62,8 +62,6 @@ import {
   reconcileShopWithCloud,
   getSyncDashboardStatus,
   getCloudSyncBlockReason,
-  shouldAutoPullShop,
-  getShopCloudPulledAt,
   sortPulledRecords,
   getFailingSyncSamples,
   SHOP_PULL_COLLECTIONS,
@@ -206,6 +204,7 @@ import s4LogoUrl from "./assets/s4-logo.png";
 import { TR } from "./i18n/translations.js";
 import { takeFreshRunSignOut } from "./auth/sessionPerRun.js";
 import { touchOfflineSession, SESSION_IDLE_MS } from "./auth/authSession.js";
+import { keepsSlidingSession } from "./utils/mobileRuntime.js";
 import { shouldOfferCloudSignup } from "./offline/cloudAccessPolicy.js";
 import { useFirebaseAuthReady } from "./auth/useFirebaseAuthReady.js";
 import { localIsoDate } from "./utils/localIsoDate.js";
@@ -766,11 +765,6 @@ export default function App() {
     setProfile(result.profile);
     saveCachedProfile(result.user.uid, result.profile);
 
-    const resolvedShopId = result.shop?.id || result.profile?.shopId || "";
-    if (resolvedShopId && typeof sessionStorage !== "undefined" && !getShopCloudPulledAt(resolvedShopId)) {
-      try { sessionStorage.setItem(`s4-force-cloud-pull:${resolvedShopId}`, "1"); } catch {}
-    }
-
     if (result.shop?.id) {
       saveCachedShop(result.shop.id, result.shop);
       setShop(result.shop);
@@ -887,7 +881,7 @@ export default function App() {
         if (boot.shop) saveCachedShop(boot.shop.id, boot.shop);
 
         // Desktop/website: closing the software logs out (see auth/sessionPerRun.js).
-        // Mobile APK: keep the 16h sliding offline session across app closes.
+        // Mobile APK + PWA + phone: keep the 16h sliding offline session across closes.
         if (takeFreshRunSignOut()) {
           await logoutLocalAuth();
           try { await signOut(auth); } catch {}
@@ -896,7 +890,11 @@ export default function App() {
         if (cancelled) return;
         if (restored) {
           applyAuthResult(restored);
-        } else if (window.Capacitor?.isNativePlatform?.() === true || /^https:\/\/localhost\b/i.test(String(window.location?.href || ""))) {
+          // Older mobile logins may have null expiry — start the 16h idle clock now.
+          if (keepsSlidingSession() && !restored.session?.expiresAt) {
+            touchOfflineSession(new Date(Date.now() + SESSION_IDLE_MS).toISOString()).catch(() => {});
+          }
+        } else if (keepsSlidingSession()) {
           // The 16h mobile session expired (or there wasn't one) — clear any half-signed-in server token.
           try { await signOut(auth); } catch {}
         }
@@ -911,19 +909,11 @@ export default function App() {
     return () => { cancelled = true; clearTimeout(bootTimer); };
   }, []);
 
-  // Mobile only: while signed in and in the foreground, keep sliding the 16h idle timeout
-  // forward every few minutes, so the session only starts expiring once the user actually
-  // leaves the app (closed or backgrounded) rather than counting from the moment they logged in.
+  // Mobile APK/PWA/phone: while signed in and visible, slide the 16h idle timeout forward
+  // so expiry only starts after the user leaves (closed / backgrounded), not from login time.
   useEffect(() => {
     if (!user || typeof window === "undefined") return undefined;
-    // Prefer Capacitor; fall back to same shell detection as sessionPerRun (localhost / Capacitor UA).
-    let native = false;
-    try {
-      native = window.Capacitor?.isNativePlatform?.() === true
-        || /^https?:\/\/localhost\b/i.test(String(window.location?.href || ""))
-        || /^capacitor:\/\//i.test(String(window.location?.href || ""));
-    } catch { native = false; }
-    if (!native) return undefined;
+    if (!keepsSlidingSession()) return undefined;
     const extend = () => {
       if (document.visibilityState === "visible") {
         touchOfflineSession(new Date(Date.now() + SESSION_IDLE_MS).toISOString()).catch(() => {});

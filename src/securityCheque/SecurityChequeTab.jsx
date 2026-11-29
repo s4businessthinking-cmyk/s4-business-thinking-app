@@ -4,10 +4,10 @@ import { subscribeShopCollection } from "../offline/realtimeSync";
 import { logAudit } from "../utils/auditLog.js";
 import { usePmMobile, usePmFitHeight, SI_CSS } from "../sales-invoice/siSkin.js";
 import PartyPickerWindow, { VENDOR_PICKER_COLS, CUSTOMER_PICKER_COLS } from "../components/PartyPickerWindow.jsx";
-import { readDocFile, openDocFile } from "../utils/docFiles.js";
+import { readDocFiles, openDocFile } from "../utils/docFiles.js";
 import { acquireScanImage } from "../utils/scanImage.js";
 import { printSecurityChequeReceipt } from "./securityChequeReceipt.js";
-import { saveSecurityChequeDocs } from "./securityChequeDocs.js";
+import { saveSecurityChequeDocs, normalizeSecurityChequeDocs, hasSecurityChequeDocs } from "./securityChequeDocs.js";
 import {
   PARTY_TYPES, DIRECTIONS, STATUSES, ID_TYPES, SECURITY_CHEQUE_DOC_FLAGS,
   emptySecurityCheque, validateSecurityCheque, liveSecurityCheques, isStale, r2,
@@ -19,6 +19,56 @@ const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
 const money = (v, cur) => `${cur} ${r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const label = (list, key, bn) => (list.find((x) => x.key === key) || {})[bn ? "bn" : "en"] || key;
+
+/** Many PDFs/images in one slot — each PDF keeps every page; pick adds, never replaces silently. */
+function MultiDocAttach({ bn, label: lbl, hint, items = [], onChange }) {
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef(null);
+  const list = Array.isArray(items) ? items : [];
+  const L = (b, e) => (bn ? b : e);
+  const addFiles = async (e) => {
+    const files = e.target.files;
+    e.target.value = "";
+    if (!files?.length) return;
+    setBusy(true);
+    try {
+      const added = await readDocFiles(files, L);
+      if (!added.length) return;
+      onChange([
+        ...list,
+        ...added.map((x) => ({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          file: x.file,
+          fileName: x.fileName,
+        })),
+      ]);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ marginTop: 8 }}>
+      {lbl ? <span style={{ fontSize: 11, fontWeight: 800, color: "#334155", marginBottom: 4, display: "block" }}>{lbl}</span> : null}
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <input ref={inputRef} type="file" accept="application/pdf,image/*" multiple style={{ display: "none" }} onChange={addFiles} />
+        <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}>
+          {busy ? "…" : (bn ? "যোগ করুন (একাধিক)" : "Add (multiple)")}
+        </button>
+        {list.length > 0 && <span style={{ fontSize: 12, color: "#334155" }}>{list.length} {bn ? "ফাইল" : "file(s)"}</span>}
+      </div>
+      {list.map((item) => (
+        <div key={item.id} style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginTop: 6, padding: "6px 8px", background: "#f8fafc", borderRadius: 8, border: "1px solid #e2e8f0" }}>
+          <span style={{ fontSize: 12, color: "#334155", flex: 1, minWidth: 120 }}>{item.fileName || (bn ? "ফাইল সংযুক্ত" : "File attached")}</span>
+          <button type="button" onClick={() => openDocFile({ file: item.file, label: item.fileName })} style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 11.5 }}>{bn ? "দেখুন" : "View"}</button>
+          <button type="button" onClick={() => onChange(list.filter((x) => x.id !== item.id))} style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid #fecaca", background: "#fff", color: "#b91c1c", cursor: "pointer", fontSize: 11.5 }}>{bn ? "সরান" : "Remove"}</button>
+        </div>
+      ))}
+      {hint ? <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 4 }}>{hint}</div> : null}
+    </div>
+  );
+}
 
 function PhotoField({ label: lbl, value, onChange, bn, kind = "id" }) {
   const [busy, setBusy] = useState(false);
@@ -85,85 +135,11 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
   const [docs, setDocs] = useState({});
   const [busy, setBusy] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [receiptFileChanged, setReceiptFileChanged] = useState(false);
-  const [receiptBusy, setReceiptBusy] = useState(false);
-  const receiptFileRef = useRef(null);
-  const [signedCopyChanged, setSignedCopyChanged] = useState(false);
-  const [signedCopyBusy, setSignedCopyBusy] = useState(false);
-  const signedCopyFileRef = useRef(null);
-  const [agreementChanged, setAgreementChanged] = useState(false);
-  const [agreementBusy, setAgreementBusy] = useState(false);
-  const agreementFileRef = useRef(null);
-  const [evidenceChanged, setEvidenceChanged] = useState(false);
-  const [evidenceBusy, setEvidenceBusy] = useState(false);
-  const evidenceFileRef = useRef(null);
+  const [docsDirty, setDocsDirty] = useState(false);
 
-  const pickReceiptFile = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setReceiptBusy(true);
-    try {
-      const data = await readDocFile(file, (b, en) => (bn ? b : en));
-      setDocs((d) => ({ ...d, receiptFile: data }));
-      set("receiptFileName", file.name);
-      setReceiptFileChanged(true);
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setReceiptBusy(false);
-    }
-  };
-
-  const pickSignedCopy = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setSignedCopyBusy(true);
-    try {
-      const data = await readDocFile(file, (b, en) => (bn ? b : en));
-      setDocs((d) => ({ ...d, signedReceiptCopy: data }));
-      set("signedReceiptCopyFileName", file.name);
-      setSignedCopyChanged(true);
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setSignedCopyBusy(false);
-    }
-  };
-
-  const pickAgreementFile = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setAgreementBusy(true);
-    try {
-      const data = await readDocFile(file, (b, en) => (bn ? b : en));
-      setDocs((d) => ({ ...d, agreementFile: data }));
-      set("agreementFileName", file.name);
-      setAgreementChanged(true);
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setAgreementBusy(false);
-    }
-  };
-
-  const pickEvidenceFile = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setEvidenceBusy(true);
-    try {
-      const data = await readDocFile(file, (b, en) => (bn ? b : en));
-      setDocs((d) => ({ ...d, returnEvidence: data }));
-      set("returnEvidenceFileName", file.name);
-      setEvidenceChanged(true);
-    } catch (err) {
-      alert(err.message);
-    } finally {
-      setEvidenceBusy(false);
-    }
+  const setDocList = (listKey, next) => {
+    setDocs((d) => normalizeSecurityChequeDocs({ ...d, [listKey]: next }));
+    setDocsDirty(true);
   };
 
   useEffect(() => {
@@ -210,16 +186,18 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
     { k: bn ? "বন্ধের অনুরোধ" : "Closure requests", v: all.filter((r) => r.closureRequested && !r.closureApproved && r.status === "held").length },
   ];
 
-  const openNew = () => { setEditId(null); setForm(emptySecurityCheque()); setDocs({}); setReceiptFileChanged(false); setSignedCopyChanged(false); setAgreementChanged(false); setEvidenceChanged(false); };
+  const openNew = () => { setEditId(null); setForm(emptySecurityCheque()); setDocs(normalizeSecurityChequeDocs({})); setDocsDirty(false); };
   const openEdit = (r) => {
     setEditId(r.id); setForm({ ...r });
-    setDocs(docsByRecordId[r.id] || {});
-    setReceiptFileChanged(false);
-    setSignedCopyChanged(false);
-    setAgreementChanged(false);
-    setEvidenceChanged(false);
+    setDocs(normalizeSecurityChequeDocs(docsByRecordId[r.id] || {}, {
+      receiptFile: r.receiptFileName,
+      signedReceiptCopy: r.signedReceiptCopyFileName,
+      agreementFile: r.agreementFileName,
+      returnEvidence: r.returnEvidenceFileName,
+    }));
+    setDocsDirty(false);
   };
-  const closeForm = () => { setEditId(null); setForm(null); setDocs({}); setReceiptFileChanged(false); setSignedCopyChanged(false); setAgreementChanged(false); setEvidenceChanged(false); };
+  const closeForm = () => { setEditId(null); setForm(null); setDocs(normalizeSecurityChequeDocs({})); setDocsDirty(false); };
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -233,13 +211,18 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
     setBusy(true);
     try {
       const amount = parseFloat(String(form.amount).replace(/,/g, "")) || 0;
-      const hasDocs = ["idFront", "idBack", "chequePhoto", "receiptFile", "signedReceiptCopy", "agreementFile", "returnEvidence"].some((k) => docs[k]);
+      const docsNorm = normalizeSecurityChequeDocs(docs);
+      const hasDocs = hasSecurityChequeDocs(docsNorm);
       const payload = {
         ...form, shopId, amount, hasDocs,
-        chequeCopy: !!(form.chequeCopy || docs.chequePhoto),
-        idCopy: !!(form.idCopy || docs.idFront || docs.idBack),
-        signedReceipt: !!(form.signedReceipt || docs.signedReceiptCopy),
-        agreementCopy: !!(form.agreementCopy || docs.agreementFile),
+        chequeCopy: !!(form.chequeCopy || docsNorm.chequePhoto),
+        idCopy: !!(form.idCopy || docsNorm.idFront || docsNorm.idBack),
+        signedReceipt: !!(form.signedReceipt || docsNorm.signedReceiptCopy || (docsNorm.signedReceiptCopies || []).length),
+        agreementCopy: !!(form.agreementCopy || docsNorm.agreementFile || (docsNorm.agreementFiles || []).length),
+        receiptFileName: (docsNorm.receiptFiles || []).map((x) => x.fileName).filter(Boolean).join(", ") || form.receiptFileName || "",
+        signedReceiptCopyFileName: (docsNorm.signedReceiptCopies || []).map((x) => x.fileName).filter(Boolean).join(", ") || form.signedReceiptCopyFileName || "",
+        agreementFileName: (docsNorm.agreementFiles || []).map((x) => x.fileName).filter(Boolean).join(", ") || form.agreementFileName || "",
+        returnEvidenceFileName: (docsNorm.returnEvidenceFiles || []).map((x) => x.fileName).filter(Boolean).join(", ") || form.returnEvidenceFileName || "",
         updatedAt: new Date().toISOString(), updatedBy: user?.uid || "",
       };
       let id = editId;
@@ -252,23 +235,11 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
         id = created?.documentId || created?.data?.id || "";
         if (!id) throw new Error("create returned no id");
       }
-      await saveSecurityChequeDocs({ id, shopId }, docs, user?.uid || "");
+      await saveSecurityChequeDocs({ id, shopId }, docsNorm, user?.uid || "");
       await logAudit({ shopId, user, profile, action: editId ? "update" : "create", collection: "securityCheques", docId: id, docNo: form.chequeNo, amount, note: form.party });
-      if (receiptFileChanged && docs.receiptFile) {
-        await logAudit({ shopId, user, profile, action: "receiptAttached", collection: "securityCheques", docId: id, docNo: form.receiptNo, note: `${form.party} — ${form.receiptFileName}` });
-        setReceiptFileChanged(false);
-      }
-      if (signedCopyChanged && docs.signedReceiptCopy) {
-        await logAudit({ shopId, user, profile, action: "signedCopyAttached", collection: "securityCheques", docId: id, docNo: form.chequeNo, note: `${form.party} — ${form.signedReceiptCopyFileName}` });
-        setSignedCopyChanged(false);
-      }
-      if (agreementChanged && docs.agreementFile) {
-        await logAudit({ shopId, user, profile, action: "agreementAttached", collection: "securityCheques", docId: id, docNo: form.chequeNo, note: `${form.party} — ${form.agreementFileName}` });
-        setAgreementChanged(false);
-      }
-      if (evidenceChanged && docs.returnEvidence) {
-        await logAudit({ shopId, user, profile, action: "returnEvidenceAttached", collection: "securityCheques", docId: id, docNo: form.chequeNo, note: `${form.party} — ${form.returnEvidenceFileName}` });
-        setEvidenceChanged(false);
+      if (docsDirty && hasDocs) {
+        await logAudit({ shopId, user, profile, action: "docsAttached", collection: "securityCheques", docId: id, docNo: form.chequeNo, note: form.party });
+        setDocsDirty(false);
       }
       toast?.(bn ? "সেভ হয়েছে" : "Saved");
       closeForm();
@@ -422,7 +393,7 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
                   </td>
                   <td style={{ padding: "7px 8px", display: "flex", gap: 4 }}>
                     <button type="button"onClick={() => openEdit(r)} style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 11.5 }}>{bn ? "খুলুন" : "Open"}</button>
-                    <button type="button"onClick={() => printSecurityChequeReceipt(r, shop, lang, cur, docsByRecordId[r.id] || {})} style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 11.5 }}>{bn ? "A4 রসিদ" : "A4 receipt"}</button>
+                    <button type="button"onClick={() => printSecurityChequeReceipt(r, shop, lang, cur, normalizeSecurityChequeDocs(docsByRecordId[r.id] || {}))} style={{ padding: "4px 8px", borderRadius: 6, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 11.5 }}>{bn ? "A4 রসিদ" : "A4 receipt"}</button>
                   </td>
                 </tr>
               );
@@ -501,21 +472,12 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
                   <span style={lblStyle}>{bn ? "চুক্তি / ক্রেডিট শর্ত" : "Agreement / credit terms"}</span>
                   <input style={fieldStyle} value={form.terms} onChange={(e) => set("terms", e.target.value)} />
                 </div>
-                <div style={{ marginTop: 8 }}>
-                  <span style={lblStyle}>{bn ? "চুক্তির কপি (ঐচ্ছিক, PDF/ছবি)" : "Agreement document (optional, PDF/image)"}</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <input ref={agreementFileRef} type="file"accept="application/pdf,image/*"style={{ display: "none" }} onChange={pickAgreementFile} />
-                    <button type="button"onClick={() => agreementFileRef.current?.click()} disabled={agreementBusy} style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}>
-                      {agreementBusy ? "…" : (docs.agreementFile ? (bn ? "বদলান" : "Replace") : (bn ? "আপলোড" : "Upload"))}
-                    </button>
-                    {docs.agreementFile && (
-                      <>
-                        <span style={{ fontSize: 12, color: "#334155" }}> {form.agreementFileName || (bn ? "ফাইল সংযুক্ত" : "File attached")}</span>
-                        <button type="button"onClick={() => openDocFile({ file: docs.agreementFile, label: form.agreementFileName })} style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 11.5 }}>{bn ? "দেখুন" : "View"}</button>
-                      </>
-                    )}
-                  </div>
-                </div>
+                <MultiDocAttach
+                  bn={bn}
+                  label={bn ? "চুক্তির কপি (ঐচ্ছিক — একাধিক PDF/ছবি, সব পেজ রাখা হয়)" : "Agreement documents (optional — multiple PDF/images, every page kept)"}
+                  items={docs.agreementFiles}
+                  onChange={(next) => setDocList("agreementFiles", next)}
+                />
               </div>
 
               <div style={card}>
@@ -559,43 +521,34 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
                   <span style={lblStyle}>{bn ? "শিরোনাম / বিবরণ (ঐচ্ছিক)" : "Title / description (optional)"}</span>
                   <input style={fieldStyle} value={form.receiptTitle} onChange={(e) => set("receiptTitle", e.target.value)} />
                 </div>
-                <div style={{ marginTop: 8 }}>
-                  <span style={lblStyle}>{bn ? "রসিদের কপি (PDF, JPG, PNG)" : "Receipt document (PDF, JPG, PNG)"}</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <input ref={receiptFileRef} type="file"accept="application/pdf,image/*"style={{ display: "none" }} onChange={pickReceiptFile} />
-                    <button type="button"onClick={() => receiptFileRef.current?.click()} disabled={receiptBusy} style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}>
-                      {receiptBusy ? "…" : (docs.receiptFile ? (bn ? "বদলান" : "Replace") : (bn ? "আপলোড" : "Upload"))}
-                    </button>
-                    {docs.receiptFile && (
-                      <>
-                        <span style={{ fontSize: 12, color: "#334155" }}> {form.receiptFileName || (bn ? "ফাইল সংযুক্ত" : "File attached")}</span>
-                        <button type="button"onClick={() => openDocFile({ file: docs.receiptFile, label: form.receiptFileName })} style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 11.5 }}>{bn ? "দেখুন" : "View"}</button>
-                      </>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 4 }}>
-                    {bn ? "এই ডকুমেন্ট শুধু সংযুক্তি হিসেবে থাকবে, A4 রসিদে এর ছবি/পেজ দেখানো হবে না — শুধু রসিদ নম্বর ও তারিখ প্রিন্টে যাবে।" : "This document stays attachment-only — its image/pages are never shown on the A4 receipt, only the receipt number and date print there."}
-                  </div>
-                </div>
+                <MultiDocAttach
+                  bn={bn}
+                  label={bn ? "রসিদের কপি (PDF/ছবি — একাধিক, সব পেজ)" : "Receipt documents (PDF/image — multiple, every page)"}
+                  hint={bn ? "শুধু সংযুক্তি — A4 রসিদে ছবি দেখানো হয় না; রসিদ নম্বর/তারিখই প্রিন্টে যায়।" : "Attachment-only — not shown on the A4 receipt; only receipt number/date print there."}
+                  items={docs.receiptFiles}
+                  onChange={(next) => setDocList("receiptFiles", next)}
+                />
 
                 <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px dashed #cbd5e1" }}>
-                  <span style={lblStyle}>{bn ? "সই করা A4 রসিদের কপি (প্রিন্ট করে সই নেওয়ার পর স্ক্যান/ছবি তুলে আপলোড করুন)" : "Signed A4 receipt copy (after printing and getting it signed, scan/photograph and upload it here)"}</span>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <input ref={signedCopyFileRef} type="file"accept="application/pdf,image/*"style={{ display: "none" }} onChange={pickSignedCopy} />
-                    <button type="button"onClick={() => signedCopyFileRef.current?.click()} disabled={signedCopyBusy} style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}>
-                      {signedCopyBusy ? "…" : (docs.signedReceiptCopy ? (bn ? "বদলান" : "Replace") : (bn ? "আপলোড" : "Upload"))}
-                    </button>
-                    {docs.signedReceiptCopy && (
-                      <>
-                        <span style={{ fontSize: 12, color: "#334155" }}> {form.signedReceiptCopyFileName || (bn ? "ফাইল সংযুক্ত" : "File attached")}</span>
-                        <button type="button"onClick={() => openDocFile({ file: docs.signedReceiptCopy, label: form.signedReceiptCopyFileName })} style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 11.5 }}>{bn ? "দেখুন" : "View"}</button>
-                      </>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 4 }}>
-                    {bn ? "এটাও শুধু সংযুক্তি — A4 প্রিন্টে কখনো দেখানো হবে না।" : "This is also attachment-only — never shown on the A4 print."}
-                  </div>
+                  <MultiDocAttach
+                    bn={bn}
+                    label={bn ? "সই করা A4 রসিদের কপি (একাধিক স্ক্যান/PDF)" : "Signed A4 receipt copies (multiple scans/PDFs)"}
+                    hint={bn ? "শুধু সংযুক্তি — A4 প্রিন্টে দেখানো হয় না।" : "Attachment-only — never shown on the A4 print."}
+                    items={docs.signedReceiptCopies}
+                    onChange={(next) => setDocList("signedReceiptCopies", next)}
+                  />
                 </div>
+              </div>
+
+              <div style={card}>
+                <div style={{ fontWeight: 800, fontSize: 12.5, marginBottom: 6 }}>{bn ? "অতিরিক্ত ডকুমেন্ট" : "Extra documents"}</div>
+                <MultiDocAttach
+                  bn={bn}
+                  label={bn ? "আরও ফাইল যোগ করুন (একাধিক PDF/ছবি)" : "Add more files (multiple PDF/images)"}
+                  hint={bn ? "যতগুলো লাগে তত যোগ করতে পারবেন। PDF-এর সব পেজ সংরক্ষিত থাকে।" : "Add as many as you need. Every page of each PDF is kept."}
+                  items={docs.extraFiles}
+                  onChange={(next) => setDocList("extraFiles", next)}
+                />
               </div>
 
               <div style={card}>
@@ -608,7 +561,7 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
               </div>
 
               <div style={card}>
-                <PhotoField bn={bn} kind="cheque"label={bn ? "চেকের ছবি / স্ক্যান" : "Cheque photo / scan"} value={docs.chequePhoto} onChange={(v) => setDocs((d) => ({ ...d, chequePhoto: v }))} />
+                <PhotoField bn={bn} kind="cheque"label={bn ? "চেকের ছবি / স্ক্যান" : "Cheque photo / scan"} value={docs.chequePhoto} onChange={(v) => { setDocs((d) => normalizeSecurityChequeDocs({ ...d, chequePhoto: v })); setDocsDirty(true); }} />
                 <div style={{ fontSize: 10.5, color: "#64748b", marginTop: 4 }}>
                   {bn ? "স্ক্যান চাপলে পিসিতে স্ক্যানার/প্রিন্টার খুলবে, মোবাইলে ক্যামেরা। স্ক্যান হয়ে সরাসরি এই বক্সে বসবে। ফোল্ডার থেকেও বেছে নিতে পারবেন।" : "Scan opens the PC scanner/printer, or the phone camera. The scan lands in this box. You can still pick a file from a folder."}
                 </div>
@@ -616,8 +569,8 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
 
               <div style={card}>
                 <div style={{ display: "flex", gap: 10, flexDirection: mobile ? "column" : "row" }}>
-                  <PhotoField bn={bn} label={bn ? "আইডি কার্ড — সামনে" : "ID card — front"} value={docs.idFront} onChange={(v) => setDocs((d) => ({ ...d, idFront: v }))} />
-                  <PhotoField bn={bn} label={bn ? "আইডি কার্ড — পেছনে" : "ID card — back"} value={docs.idBack} onChange={(v) => setDocs((d) => ({ ...d, idBack: v }))} />
+                  <PhotoField bn={bn} label={bn ? "আইডি কার্ড — সামনে" : "ID card — front"} value={docs.idFront} onChange={(v) => { setDocs((d) => normalizeSecurityChequeDocs({ ...d, idFront: v })); setDocsDirty(true); }} />
+                  <PhotoField bn={bn} label={bn ? "আইডি কার্ড — পেছনে" : "ID card — back"} value={docs.idBack} onChange={(v) => { setDocs((d) => normalizeSecurityChequeDocs({ ...d, idBack: v })); setDocsDirty(true); }} />
                 </div>
               </div>
               <div style={card}>
@@ -629,7 +582,7 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
                 <div style={card}>
                   <div style={{ fontWeight: 800, fontSize: 12.5, marginBottom: 6 }}>{bn ? "রেকর্ড অ্যাকশন" : "Record actions"} — {bn ? "স্ট্যাটাস" : "Status"}: <b>{label(STATUSES, form.status, bn)}</b></div>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {canPrint && <button type="button"onClick={() => printSecurityChequeReceipt(form, shop, lang, cur, docs)} style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}> {bn ? "A4 রসিদ প্রিন্ট" : "Print A4 receipt"}</button>}
+                    {canPrint && <button type="button"onClick={() => printSecurityChequeReceipt(form, shop, lang, cur, normalizeSecurityChequeDocs(docs))} style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}> {bn ? "A4 রসিদ প্রিন্ট" : "Print A4 receipt"}</button>}
                     {form.status === "held" && !form.closureRequested && (
                       <button type="button"onClick={() => requestClosure(form).then((next) => openEdit(next || form))} style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}>{bn ? "বন্ধের অনুরোধ" : "Request closure"}</button>
                     )}
@@ -651,19 +604,12 @@ export default function SecurityChequeTab({ lang = "en", shopId, user, profile, 
                   </div>
                   {isOwner && (
                     <div style={{ marginTop: 10, paddingTop: 10, borderTop: "1px dashed #cbd5e1" }}>
-                      <span style={lblStyle}>{bn ? "ফেরতের প্রমাণ (ঐচ্ছিক — চেক ফেরত দেওয়ার স্বীকৃতি/ছবি)" : "Return evidence (optional — the signed return acknowledgement/photo)"}</span>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <input ref={evidenceFileRef} type="file"accept="application/pdf,image/*"style={{ display: "none" }} onChange={pickEvidenceFile} />
-                        <button type="button"onClick={() => evidenceFileRef.current?.click()} disabled={evidenceBusy} style={{ padding: "7px 12px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 12 }}>
-                          {evidenceBusy ? "…" : (docs.returnEvidence ? (bn ? "বদলান" : "Replace") : (bn ? "আপলোড" : "Upload"))}
-                        </button>
-                        {docs.returnEvidence && (
-                          <>
-                            <span style={{ fontSize: 12, color: "#334155" }}> {form.returnEvidenceFileName || (bn ? "ফাইল সংযুক্ত" : "File attached")}</span>
-                            <button type="button"onClick={() => openDocFile({ file: docs.returnEvidence, label: form.returnEvidenceFileName })} style={{ padding: "5px 10px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", cursor: "pointer", fontSize: 11.5 }}>{bn ? "দেখুন" : "View"}</button>
-                          </>
-                        )}
-                      </div>
+                      <MultiDocAttach
+                        bn={bn}
+                        label={bn ? "ফেরতের প্রমাণ (ঐচ্ছিক — একাধিক)" : "Return evidence (optional — multiple)"}
+                        items={docs.returnEvidenceFiles}
+                        onChange={(next) => setDocList("returnEvidenceFiles", next)}
+                      />
                     </div>
                   )}
                 </div>

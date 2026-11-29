@@ -15,9 +15,44 @@ const safeImg = (src) => (/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/
 
 export const chequeAmountOfVoucher = (v) => n2(v?.chequeAmount ?? v?.totalAmount);
 
+/** Approximate decoded byte length of a data URL (base64 payload × 0.75). */
+export function dataUrlByteLength(dataUrl) {
+  const s = String(dataUrl || "");
+  const i = s.indexOf(",");
+  if (i < 0) return 0;
+  return Math.floor((s.length - i - 1) * 0.75);
+}
+
+function canvasFromImage(img, maxSide) {
+  const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round((img.width || 1) * scale));
+  canvas.height = Math.max(1, Math.round((img.height || 1) * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/** Shrink until under maxBytes (when set); always returns JPEG data URL. */
+export function compressLoadedImage(img, { maxSide = 1100, quality = 0.62, maxBytes = 0 } = {}) {
+  let side = maxSide;
+  let q = quality;
+  let best = "";
+  for (let step = 0; step < 8; step += 1) {
+    const out = canvasFromImage(img, side).toDataURL("image/jpeg", q);
+    best = out;
+    if (!maxBytes || dataUrlByteLength(out) <= maxBytes) return out;
+    q = Math.max(0.32, q - 0.08);
+    side = Math.max(560, Math.round(side * 0.82));
+  }
+  return best;
+}
+
 // Phone photos are several MB; documents live inside the voucher record, so
 // images are scaled down and re-encoded before they are stored.
-export function compressImage(file, { maxSide = 1100, quality = 0.62 } = {}) {
+export function compressImage(file, { maxSide = 1100, quality = 0.62, maxBytes = 0 } = {}) {
   return new Promise((resolve, reject) => {
     if (!file) { resolve(""); return; }
     const reader = new FileReader();
@@ -25,20 +60,21 @@ export function compressImage(file, { maxSide = 1100, quality = 0.62 } = {}) {
     reader.onload = () => {
       const img = new Image();
       img.onerror = () => reject(new Error("Unsupported image"));
-      img.onload = () => {
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#fff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", quality));
-      };
+      img.onload = () => resolve(compressLoadedImage(img, { maxSide, quality, maxBytes }));
       img.src = reader.result;
     };
     reader.readAsDataURL(file);
+  });
+}
+
+/** Re-encode an existing image data URL (used after PDF rasterize). */
+export function compressDataUrl(dataUrl, { maxSide = 1100, quality = 0.62, maxBytes = 0 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (!dataUrl) { resolve(""); return; }
+    const img = new Image();
+    img.onerror = () => reject(new Error("Unsupported image"));
+    img.onload = () => resolve(compressLoadedImage(img, { maxSide, quality, maxBytes }));
+    img.src = dataUrl;
   });
 }
 

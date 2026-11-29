@@ -19,6 +19,7 @@ import { useWarrantyAlerts } from "../returns/useWarrantyAlerts.js";
 import { useShopFinance } from "../dashboard/shopFinance.js";
 import { backupBeforeExit } from "../backup/backupOnExit.js";
 import { isCloudAccessAllowedSync } from "../offline/cloudAccessPolicy.js";
+import { keepsSlidingSession } from "../utils/mobileRuntime.js";
 import { loadCustomersForLedgerShop, loadVendorsForLedgerShop } from "../branch-transfer/companyPartyLoader.js";
 import { mergeSharedParties, resolvePartyParentShopId } from "../branch-transfer/companyPartyScope.js";
 
@@ -61,23 +62,15 @@ export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransfer
     };
 
     runAutoUpload();
-    // Desktop: 15s keeps cloud fresh. Mobile/native: 90s — syncNow every 15s was a main lag source on phones.
-    const mobile = (() => {
-      try { return !!window.Capacitor?.isNativePlatform?.() || !!window.matchMedia?.("(pointer: coarse)").matches; }
-      catch { return false; }
-    })();
-    const timer = window.setInterval(runAutoUpload, mobile ? 90_000 : 30_000);
+  // Mobile/APK/PWA: 90s — syncNow every 30s was a main lag source on phones.
+    const timer = window.setInterval(runAutoUpload, keepsSlidingSession() ? 90_000 : 30_000);
 
     return () => window.clearInterval(timer);
   }, [shopId, user?.uid]);
 
-  // Cold-start / catch-up pull only. Continuous freshness is now handled by the
-  // real-time onSnapshot listeners above and the background collection sync
-  // below — this just covers a brand-new install (empty local catalog) or a
-  // very stale local cache, and re-runs once when a genuine Firebase Auth
-  // session becomes available (it can't do anything useful before that).
-  // Manual "Cloud Download"in Settings > Sync (runCloudDownload) remains the
-  // user-triggered fallback for a full re-pull at any time.
+  // One-time full cloud download when this device has no local shop data (install / reinstall).
+  // After that, Firestore listeners + syncNow keep changes incremental — not a full pull every login.
+  // Manual "Cloud Download" in Settings > Sync remains the user-triggered full re-pull.
   useEffect(() => {
     if (!shopId || !authSyncReady) return;
     let cancelled = false;
@@ -103,8 +96,14 @@ export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransfer
 
     tryAutoPull({ force: false });
 
+    const onBackOnline = () => {
+      if (typeof navigator !== "undefined" && navigator.onLine) tryAutoPull({ force: false });
+    };
+    window.addEventListener("online", onBackOnline);
+
     return () => {
       cancelled = true;
+      window.removeEventListener("online", onBackOnline);
     };
   }, [shopId, isOwner, isOrderManager, user?.uid, authSyncReady]);
 
@@ -198,8 +197,15 @@ export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransfer
     const backgroundCollections = SHOP_PULL_COLLECTIONS.filter(
       (name) => !["products", "companies", "customers", "vendors", "orders", "users"].includes(name)
     );
+    const hotBackground = ["purchaseInvoices", "salesInvoices", "purchasePayments", "salesReceipts"];
+    const hotCollections = backgroundCollections.filter((name) => hotBackground.includes(name));
+    const coldCollections = backgroundCollections.filter((name) => !hotBackground.includes(name));
 
-    const unsubscribers = backgroundCollections.map((collectionName) =>
+    let unsubscribers = [];
+    let cancelled = false;
+    let timer = null;
+
+    const wireListener = (collectionName) =>
       subscribeShopCollection({
         collectionName,
         shopId,
@@ -209,10 +215,32 @@ export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransfer
             setLastCloudPullAt(new Date().toISOString());
           }
         },
-      })
-    );
+      });
 
-    return () => unsubscribers.forEach((unsub) => unsub());
+    const startHotListeners = () => {
+      if (cancelled) return;
+      unsubscribers.push(...hotCollections.map((name) => wireListener(name)));
+    };
+
+    const startColdListeners = () => {
+      if (cancelled) return;
+      unsubscribers.push(...coldCollections.map((name) => wireListener(name)));
+    };
+
+    // Mobile/APK: bills sync immediately; defer the rest so login stays responsive.
+    if (keepsSlidingSession()) {
+      startHotListeners();
+      timer = setTimeout(startColdListeners, 15_000);
+    } else {
+      startHotListeners();
+      startColdListeners();
+    }
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      unsubscribers.forEach((unsub) => unsub());
+    };
   }, [shopId]);
 
   useEffect(() => {
@@ -225,15 +253,6 @@ export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransfer
         window.S4Offline?.syncNow?.().catch((err) =>
           console.warn("[S4 Sync] auth restore upload failed", err)
         );
-        const forceKey = `s4-force-cloud-pull:${shopId}`;
-        const forced = typeof sessionStorage !== "undefined" && sessionStorage.getItem(forceKey) === "1";
-        (forced ? Promise.resolve(true) : shouldAutoPullShop(shopId)).then((shouldPull) => {
-          if (!shouldPull) return null;
-          if (forced && typeof sessionStorage !== "undefined") {
-            try { sessionStorage.removeItem(forceKey); } catch {}
-          }
-          return runCloudDownload({ silent: !forced });
-        }).catch((err) => console.warn("[S4 Sync] auth restore cloud pull failed", err));
       }
     });
   }, [shopId]);

@@ -358,7 +358,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
                 <button type="button"className="pm-btn-secondary"onClick={() => setDocForm(null)}>{L("বাদ", "Cancel")}</button>
                 <button type="button"className="pm-btn pm-btn--primary"disabled={busy || !docForm.file} onClick={saveDoc}> {L("ডকুমেন্ট সেভ", "Save document")}</button>
               </div>
-              <div className="si-hint"style={{ marginLeft: 0 }}>{L("মোবাইলে ক্যামেরা দিয়ে সরাসরি ছবি তোলা যায়। ছবি নিজে থেকে ছোট করে রাখা হয়, PDF সর্বোচ্চ ১.৫ MB। মেয়াদ দিলে শেষ হওয়ার ৩০ দিন আগে নোটিফিকেশন আসবে।", "On a phone you can take the photo with the camera. Photos are shrunk automatically, PDFs up to 1.5 MB. With an expiry date you get a notification 30 days before.")}</div>
+              <div className="si-hint"style={{ marginLeft: 0 }}>{L("মোবাইলে ক্যামেরা দিয়ে সরাসরি ছবি তোলা যায়। ছবি নিজে থেকে ছোট হয়; PDF-এর সব পেজ রাখা হয়। মেয়াদ দিলে শেষ হওয়ার ৩০ দিন আগে নোটিফিকেশন আসবে।", "On a phone you can take the photo with the camera. Photos are shrunk; every PDF page is kept. With an expiry date you get a notification 30 days before.")}</div>
             </div>
           )}
           {!partnerDocs.length && !docForm && <div className="si-empty">{L("এখনো কোনো ডকুমেন্ট নেই", "No documents yet")}</div>}

@@ -1,6 +1,6 @@
 import { unitFactorFor } from "../inventory/unitConversion.js";
 
-export const PURCHASE_OPTION_DEFAULTS = { refNo: false, multiCurrency: false, batchVendor: false, batchMrp: false, batchCost: false, enablePrint: false };
+export const PURCHASE_OPTION_DEFAULTS = { refNo: false, multiCurrency: false, batchVendor: false, batchMrp: false, batchCost: false, batchExpiry: false, enablePrint: false };
 
 export const PURCHASE_OPTION_LABELS = [
   ["enablePrint", "Enable printing the Purchase Invoice", "ক্রয় ইনভয়েস প্রিন্ট করার অপশন চালু করো"],
@@ -9,6 +9,7 @@ export const PURCHASE_OPTION_LABELS = [
   ["batchVendor", "Ask to maintain separate stock when purchased from a different vendor", "অন্য সাপ্লায়ার থেকে কিনলে আলাদা stock রাখার কথা জিজ্ঞেস করো"],
   ["batchMrp", "Ask to maintain separate stock when the M.R.P of a product changes", "M.R.P বদলালে আলাদা stock রাখার কথা জিজ্ঞেস করো"],
   ["batchCost", "Ask to maintain separate stock when the Landing Cost of a product changes", "Landing Cost বদলালে আলাদা stock রাখার কথা জিজ্ঞেস করো"],
+  ["batchExpiry", "Show expiry date on separate-stock (batch) lines", "আলাদা stock (ব্যাচ) লাইনে Expiry / মেয়াদ তারিখ দেখাও"],
 ];
 
 export function purchaseOptionsOf(shop) {

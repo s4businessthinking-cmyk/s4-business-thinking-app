@@ -1,6 +1,10 @@
 import initSqlJs from "sql.js";
 import { v4 as uuidv4 } from "uuid";
 import { migrateLocalAuthSchema } from "../auth/schemaMigration";
+import {
+  SHOP_CACHE_SIGNAL_COLLECTIONS,
+  sqliteShopRowExistsSql,
+} from "./shopLocalCachePolicy.js";
 
 const DB_NAME = "s4_business_thinking_offline_sqlite_v1";
 const DB_STORE = "sqlite";
@@ -177,6 +181,11 @@ export async function persistOfflineDb() {
     invalidateInvoiceRowsCache();
   } catch { /* stock cache is optional */ }
   return result;
+}
+
+/** Coalesce many small SQLite edits (e.g. session touch) into one IndexedDB write. */
+export function scheduleOfflineDbPersist(delayMs = 1500) {
+  schedulePersist(delayMs);
 }
 
 function initSchema() {
@@ -630,6 +639,37 @@ export async function listLocalCollectionNames() {
      ORDER BY collection_name`
   );
   return rows.map((row) => String(row.name || "")).filter(Boolean);
+}
+
+function localCollectionHasShopRow(collectionName, shopId) {
+  return query(sqliteShopRowExistsSql(), [collectionName, shopId]).length > 0;
+}
+
+/** True when this device already holds offline rows for the shop (not only products). */
+export async function shopHasLocalCache(shopId) {
+  if (!shopId) return false;
+  await bootOfflineSqlite();
+
+  const shopRow = query(
+    `SELECT 1 AS hit
+     FROM local_records
+     WHERE collection_name = 'shops' AND document_id = ? AND deleted = 0
+     LIMIT 1`,
+    [shopId]
+  );
+  if (shopRow.length) return true;
+
+  const checked = new Set(SHOP_CACHE_SIGNAL_COLLECTIONS);
+  for (const collectionName of SHOP_CACHE_SIGNAL_COLLECTIONS) {
+    if (localCollectionHasShopRow(collectionName, shopId)) return true;
+  }
+
+  const extras = await listLocalCollectionNames();
+  for (const collectionName of extras) {
+    if (collectionName === "shops" || checked.has(collectionName)) continue;
+    if (localCollectionHasShopRow(collectionName, shopId)) return true;
+  }
+  return false;
 }
 
 export async function enqueueSync(collectionName, documentId, operation, payload, options = {}) {

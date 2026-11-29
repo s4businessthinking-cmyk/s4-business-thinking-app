@@ -2,6 +2,8 @@
 // Security_Cheque_Handover_Receipt_A4.pdf exactly, filled in with the record's data.
 // Printed via the app's normal print pipeline (printWithSettings), same as every
 // other voucher/list print in this app.
+// Layout heights are tuned so cheque copy + ID front/back + conditions + signatures
+// stay on a single A4 page (no second-page spill when photos are attached).
 import { printWithSettings } from "../print/printSettings.js";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -31,39 +33,48 @@ export function buildSecurityChequeReceiptHTML(record, shop, lang = "en", cur = 
   const conditions = CONDITIONS[bn ? "bn" : "en"];
   const dash = "________________________";
   const row2 = (l1, v1, l2, v2) => `<tr><th>${esc(l1)}</th><td>${esc(v1 || dash)}</td><th>${esc(l2)}</th><td>${l2 ? esc(v2 || dash) : ""}</td></tr>`;
-  // A captured photo or PDF fills the box (scaled to fit, never stretching it); otherwise show the placeholder text.
+  // Images only in the print boxes (PDF embed forced a second page). PDF attachments stay in the form, not here.
   const photoBox = (src, placeholder) => {
     if (!src) return placeholder;
-    return String(src).startsWith("data:application/pdf") ? `<embed src="${esc(src)}"type="application/pdf" />` : `<img src="${esc(src)}"alt="" />`;
+    if (!String(src).startsWith("data:image/")) {
+      return bn ? "সংযুক্তি আছে (প্রিন্টে ছবি নয়)" : "Attachment on file (not shown as image)";
+    }
+    return `<img src="${esc(src)}"alt="" />`;
   };
 
   return `<!doctype html><html lang="${bn ? "bn" : "en"}"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
-@page{size:A4 portrait;margin:10mm}
-body{font-family:"Segoe UI",Arial,sans-serif;font-size:11px;color:#111;margin:0}
-.wrap{max-width:190mm;margin:auto}
-h2{text-align:center;font-size:15px;margin:0 0 8px}
-.meta{font-size:10.5px;margin-bottom:6px}
-.partyline{border:1px solid #444;padding:6px 8px;margin:6px 0;font-size:10.5px}
-.typeline{border:1px solid #444;border-top:0;padding:6px 8px;margin:0 0 6px;font-size:10.5px;display:flex;gap:18px;flex-wrap:wrap}
-.topboxes{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:6px 0}
-.topbox{border:1.5px solid #222;padding:4px 8px;min-height:12mm}
-.topbox b{display:block;font-size:8px;text-transform:uppercase;margin-bottom:3px}
-.topbox span{font-size:13px;font-weight:bold}
-table.detail{width:100%;border-collapse:collapse;margin:5px 0}
-table.detail th,table.detail td{border:1px solid #555;padding:4px 6px;text-align:left;font-size:10.5px}
+@page{size:A4 portrait;margin:8mm}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{font-family:"Segoe UI",Arial,sans-serif;font-size:10px;color:#111}
+.wrap{max-width:194mm;margin:0 auto}
+h2{text-align:center;font-size:13px;margin:0 0 4px;line-height:1.2}
+.meta{font-size:9.5px;margin-bottom:3px}
+.partyline{border:1px solid #444;padding:3px 6px;margin:3px 0;font-size:9.5px}
+.typeline{border:1px solid #444;border-top:0;padding:3px 6px;margin:0 0 3px;font-size:9.5px;display:flex;gap:14px;flex-wrap:wrap}
+.topboxes{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:3px 0}
+.topbox{border:1.5px solid #222;padding:2px 6px;min-height:9mm}
+.topbox b{display:block;font-size:7.5px;text-transform:uppercase;margin-bottom:1px}
+.topbox span{font-size:12px;font-weight:bold}
+table.detail{width:100%;border-collapse:collapse;margin:3px 0}
+table.detail th,table.detail td{border:1px solid #555;padding:2px 5px;text-align:left;font-size:9.5px}
 table.detail th{width:16%;background:#f1f5f9}
 table.detail td{width:34%}
-.chequearea{border:1.5px dashed #333;width:100%;height:55mm;display:flex;align-items:center;justify-content:center;text-align:center;margin:5px 0;font-size:11px;color:#555;overflow:hidden;padding:0}
-.chequearea img,.chequearea embed{width:100%;height:100%;object-fit:contain;background:#fff;display:block}
-.idrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:5px 0}
-.idbox{width:100%;aspect-ratio:85.6 / 54;max-height:54mm;border:1.5px dashed #333;display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;color:#555;overflow:hidden;padding:0}
-.idbox img,.idbox embed{width:100%;height:100%;object-fit:contain;background:#fff;display:block}
-.conditions{font-size:9.5px;line-height:1.3;margin:5px 0}
-.conditions ol{margin:3px 0 3px 18px;padding:0}
-.siggrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:8px}
-.sig{border-top:1px solid #333;padding-top:4px;font-size:9.5px}
-.footnote{font-size:8.5px;margin-top:8px;color:#444}
+.seclabel{font-weight:800;font-size:9.5px;margin:2px 0 1px}
+.chequearea{position:relative;border:1.5px dashed #333;width:100%;height:40mm;display:flex;align-items:center;justify-content:center;text-align:center;margin:2px 0 3px;font-size:10px;color:#555;overflow:hidden;padding:0}
+.idrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:2px 0 3px}
+.idbox{position:relative;width:100%;height:32mm;border:1.5px dashed #333;display:flex;align-items:center;justify-content:center;text-align:center;font-size:9px;color:#555;overflow:hidden;padding:0}
+.chequearea img,.idbox img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;background:#fff;display:block}
+.conditions{font-size:8.5px;line-height:1.25;margin:2px 0}
+.conditions ol{margin:2px 0 2px 16px;padding:0}
+.siggrid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:4px}
+.sig{border-top:1px solid #333;padding-top:2px;font-size:8.5px}
+.footnote{font-size:7.5px;margin-top:4px;color:#444}
+@media print{
+  .wrap{page-break-inside:avoid}
+  .chequearea,.idbox,.siggrid{page-break-inside:avoid}
+}
 </style></head><body><div class="wrap">
 <h2>${esc(title)}</h2>
 <div class="meta">${bn ? "রেফারেন্স" : "Reference"}: <b>${esc(record.id)}</b> &nbsp;&nbsp;&nbsp; ${bn ? "তারিখ" : "Date"}: <b>${esc(new Date().toISOString().slice(0, 10).split("-").reverse().join("/"))}</b></div>
@@ -82,14 +93,14 @@ ${row2(bn ? "প্রতিনিধির নাম / পদ" : "Representativ
 ${row2(bn ? "দায়িত্বে থাকা কর্মী" : "Responsible staff", record.staff, bn ? "ক্রেডিট / ব্যবসায়িক শর্ত" : "Credit / business terms", record.terms)}
 ${row2(bn ? "রসিদ নম্বর" : "Receipt number", record.receiptNo, bn ? "রসিদের তারিখ" : "Receipt date", fmtDay(record.receiptDate))}
 </table>
-<div style="font-weight:800;font-size:10.5px;margin-top:4px">${bn ? "চেকের কপি — বড় সংযুক্তি এলাকা" : "CHEQUE COPY — LARGE ATTACHMENT AREA"}</div>
-<div class="chequearea${docs.chequePhoto ? "filled" : ""}">${photoBox(docs.chequePhoto, bn ? "চেকের কপি এখানে রাখুন" : "PLACE / PASTE CHEQUE COPY HERE")}</div>
-<div style="font-weight:800;font-size:10.5px;margin-top:4px">${bn ? "প্রতিনিধির আইডি কার্ড — সামনে ও পেছনে" : "REPRESENTATIVE ID CARD — FRONT AND BACK"}</div>
+<div class="seclabel">${bn ? "চেকের কপি — বড় সংযুক্তি এলাকা" : "CHEQUE COPY — LARGE ATTACHMENT AREA"}</div>
+<div class="chequearea${docs.chequePhoto ? " filled" : ""}">${photoBox(docs.chequePhoto, bn ? "চেকের কপি এখানে রাখুন" : "PLACE / PASTE CHEQUE COPY HERE")}</div>
+<div class="seclabel">${bn ? "প্রতিনিধির আইডি কার্ড — সামনে ও পেছনে" : "REPRESENTATIVE ID CARD — FRONT AND BACK"}</div>
 <div class="idrow">
-<div class="idbox${docs.idFront ? "filled" : ""}">${photoBox(docs.idFront, bn ? "আইডি কার্ড সামনে" : "ID CARD FRONT")}</div>
-<div class="idbox${docs.idBack ? "filled" : ""}">${photoBox(docs.idBack, bn ? "আইডি কার্ড পেছনে" : "ID CARD BACK")}</div>
+<div class="idbox${docs.idFront ? " filled" : ""}">${photoBox(docs.idFront, bn ? "আইডি কার্ড সামনে" : "ID CARD FRONT")}</div>
+<div class="idbox${docs.idBack ? " filled" : ""}">${photoBox(docs.idBack, bn ? "আইডি কার্ড পেছনে" : "ID CARD BACK")}</div>
 </div>
-<div class="conditions"><b>${bn ? "শর্ত / স্বীকৃতি" : "CONDITIONS / ACKNOWLEDGEMENT"}</b><ol>${conditions.map((c, i) => `<li>${esc(c)}</li>`).join("")}</ol></div>
+<div class="conditions"><b>${bn ? "শর্ত / স্বীকৃতি" : "CONDITIONS / ACKNOWLEDGEMENT"}</b><ol>${conditions.map((c) => `<li>${esc(c)}</li>`).join("")}</ol></div>
 <div class="siggrid">
 <div class="sig"><b>${bn ? "চেক হস্তান্তরকারী / গ্রহণকারী" : "Cheque handed over / received by"}</b><br>${bn ? "নাম" : "Name"}: ${dash}<br>${bn ? "সই" : "Signature"}: ______________ ${bn ? "তারিখ" : "Date"}: ______</div>
 <div class="sig"><b>${bn ? "কোম্পানির অনুমোদিত প্রতিনিধি" : "Company authorised representative"}</b><br>${bn ? "নাম" : "Name"}: ${dash}<br>${bn ? "সই / সিল" : "Signature / stamp"}: ______ ${bn ? "তারিখ" : "Date"}: ______</div>

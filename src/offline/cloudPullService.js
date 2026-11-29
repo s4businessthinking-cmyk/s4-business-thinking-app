@@ -19,6 +19,7 @@ import {
   getLocalRecords,
   getFailingSyncGroups,
   bulkEnqueueUpsert,
+  shopHasLocalCache,
 } from "./sqliteDb";
 import {
   getProductCatalogMaintenance,
@@ -26,8 +27,13 @@ import {
 } from "./productCatalogSync.js";
 import { CLOUD_NOT_LICENSED, isCloudAccessAllowedSync } from "./cloudAccessPolicy.js";
 import { listOwnerCompanyFiles } from "../branch-transfer/branchCompanyFile.js";
+import { evaluateShopCloudPullPolicy, MAX_AUTO_HEAL_CLOUD_PULLS } from "./cloudPullPolicy.js";
 
 const CLOUD_PULL_META_PREFIX = "s4-cloud-pull-v1";
+const CLOUD_PULL_HEAL_PREFIX = "s4-cloud-pull-heal-v1";
+const CLOUD_PULL_HEAL_ATTEMPTS_PREFIX = "s4-cloud-pull-heal-attempts-v1";
+
+export { MAX_AUTO_HEAL_CLOUD_PULLS } from "./cloudPullPolicy.js";
 
 export const SHOP_PULL_COLLECTIONS = [
   "products",
@@ -176,29 +182,104 @@ export function getShopCloudPulledAt(shopId) {
   }
 }
 
+function cloudPullHealKey(shopId) {
+  return `${CLOUD_PULL_HEAL_PREFIX}:${shopId}`;
+}
+
+export function markShopCloudPullNeedsHeal(shopId) {
+  if (!shopId || typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(cloudPullHealKey(shopId), new Date().toISOString());
+  } catch {}
+}
+
+export function clearShopCloudPullNeedsHeal(shopId) {
+  if (!shopId || typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem(cloudPullHealKey(shopId));
+  } catch {}
+}
+
+export function getShopCloudPullNeedsHeal(shopId) {
+  if (!shopId || typeof localStorage === "undefined") return false;
+  try {
+    return !!localStorage.getItem(cloudPullHealKey(shopId));
+  } catch {
+    return false;
+  }
+}
+
+function cloudPullHealAttemptsKey(shopId) {
+  return `${CLOUD_PULL_HEAL_ATTEMPTS_PREFIX}:${shopId}`;
+}
+
+export function getShopCloudHealPullAttempts(shopId) {
+  if (!shopId || typeof localStorage === "undefined") return 0;
+  try {
+    return Math.max(0, Number(localStorage.getItem(cloudPullHealAttemptsKey(shopId)) || 0));
+  } catch {
+    return 0;
+  }
+}
+
+function incrementShopCloudHealPullAttempts(shopId) {
+  if (!shopId || typeof localStorage === "undefined") return 0;
+  try {
+    const next = getShopCloudHealPullAttempts(shopId) + 1;
+    localStorage.setItem(cloudPullHealAttemptsKey(shopId), String(next));
+    return next;
+  } catch {
+    return 0;
+  }
+}
+
+export function clearShopCloudHealPullAttempts(shopId) {
+  if (!shopId || typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem(cloudPullHealAttemptsKey(shopId));
+  } catch {}
+}
+
+export { evaluateShopCloudPullPolicy } from "./cloudPullPolicy.js";
+
+export async function countShopProductsLocal(shopId) {
+  if (!shopId) return 0;
+  const localProducts = await getLocalRecords("products");
+  return localProducts.filter((row) => {
+    const recordShopId = String(row.data?.shopId || "").trim();
+    return recordShopId === String(shopId) && !row.data?.deleted;
+  }).length;
+}
+
 export async function shouldAutoPullShop(shopId) {
   if (!shopId || !isOnline()) return false;
 
+  let hasLocalCache = false;
   try {
-    const localProducts = await getLocalRecords("products");
-    const shopProductCount = localProducts.filter((row) => {
-      const recordShopId = String(row.data?.shopId || "").trim();
-      return recordShopId === String(shopId) && !row.data?.deleted;
-    }).length;
-    if (shopProductCount === 0) return true;
+    hasLocalCache = await shopHasLocalCache(shopId);
   } catch {
-    // If local DB check fails, still try a first-time / stale pull below.
+    // Unreadable local DB — one pull to hydrate (e.g. first open after install).
+    return true;
   }
 
-  const pulledAt = getShopCloudPulledAt(shopId);
-  if (!pulledAt) return true;
-
-  const ageMs = Date.now() - new Date(pulledAt).getTime();
-  if (!Number.isFinite(ageMs) || ageMs < 0) return true;
-  // Refresh shop catalog periodically so salesman/PC keeps local SQLite warm.
-  if (ageMs > 6 * 60 * 60 * 1000) return true;
-
-  return false;
+  const hasPullMeta = !!getShopCloudPulledAt(shopId);
+  let needsHealPartialPull = getShopCloudPullNeedsHeal(shopId);
+  if (needsHealPartialPull && getShopCloudHealPullAttempts(shopId) >= MAX_AUTO_HEAL_CLOUD_PULLS) {
+    clearShopCloudPullNeedsHeal(shopId);
+    clearShopCloudHealPullAttempts(shopId);
+    needsHealPartialPull = false;
+  }
+  const localRowCount = hasLocalCache ? 1 : 0;
+  const policy = evaluateShopCloudPullPolicy({
+    localRowCount,
+    hasPullMeta,
+    needsHealPartialPull,
+  });
+  if (policy.stampMetaOnly) markShopCloudPulled(shopId);
+  if (policy.needsFullPull && needsHealPartialPull) {
+    incrementShopCloudHealPullAttempts(shopId);
+  }
+  return policy.needsFullPull;
 }
 
 function normalizeFirestoreDoc(docSnap) {
@@ -352,12 +433,14 @@ export async function pullShopFromCloud(shopId, options = {}) {
   }
 
   const totalDocs = results.reduce((sum, row) => sum + Number(row.count || 0), 0);
-  const failed = results.filter((row) => !row.ok).length;
+  const failed = results.filter((row) => !row.ok && !row.optional).length;
 
-  // One denied collection (e.g. rules not deployed yet) must not re-trigger the
-  // full auto-pull on every reload; the product catalog is what it keeps warm.
-  if (results.some((row) => row.collection === "products" && row.ok)) {
+  if (failed === 0) {
     markShopCloudPulled(shopId);
+    clearShopCloudPullNeedsHeal(shopId);
+    clearShopCloudHealPullAttempts(shopId);
+  } else {
+    markShopCloudPullNeedsHeal(shopId);
   }
 
   return {

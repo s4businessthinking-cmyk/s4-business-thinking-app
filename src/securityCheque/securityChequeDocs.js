@@ -4,17 +4,29 @@
 import { offlineUpsert, offlineGetById, offlineCacheCloudRecord } from "../offline/offlineRepository";
 import { doc, getDoc } from "../backend/firestore";
 import { db } from "../firebase-config";
+import {
+  DOC_LIST_FIELDS,
+  DOC_SINGLE_FIELDS,
+  hasSecurityChequeDocs,
+  normalizeSecurityChequeDocs,
+} from "./securityChequeDocsShape.js";
 
 const COL = "securityChequeDocs";
-const DOC_FIELDS = ["idFront", "idBack", "chequePhoto", "receiptFile", "signedReceiptCopy", "agreementFile", "returnEvidence"];
 
-export const hasSecurityChequeDocs = (docs = {}) => DOC_FIELDS.some((k) => !!docs[k]);
+export {
+  DOC_LIST_FIELDS,
+  DOC_SINGLE_FIELDS,
+  hasSecurityChequeDocs,
+  normalizeSecurityChequeDocs,
+};
 
 export async function saveSecurityChequeDocs(record, docs, uid = "") {
+  const n = normalizeSecurityChequeDocs(docs);
   const saved = {
     shopId: record.shopId,
     securityChequeId: record.id,
-    ...Object.fromEntries(DOC_FIELDS.map((k) => [k, docs[k] || ""])),
+    ...Object.fromEntries(DOC_SINGLE_FIELDS.map((k) => [k, n[k] || ""])),
+    ...Object.fromEntries(DOC_LIST_FIELDS.map((k) => [k, n[k] || []])),
     updatedAt: new Date().toISOString(),
     updatedBy: uid,
   };
@@ -34,11 +46,11 @@ export async function loadSecurityChequeDocs(record) {
       if (snap.exists()) {
         const data = snap.data();
         offlineCacheCloudRecord(COL, record.id, data).catch(() => {});
-        return data;
+        return normalizeSecurityChequeDocs(data);
       }
     } catch (error) {
       console.warn("[S4 SecurityCheque] load docs failed", error);
     }
   }
-  return local?.data || {};
+  return normalizeSecurityChequeDocs(local?.data || {});
 }

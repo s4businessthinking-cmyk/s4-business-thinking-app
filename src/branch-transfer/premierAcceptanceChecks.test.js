@@ -90,9 +90,10 @@ test("consolidated elimination when IC purchase exists", () => {
   const receipt = {
     id: "r1",
     sequence: 1,
+    receivedAt: "2026-11-20T12:00:00.000Z",
     lines: [{ productId: "p", acceptedQty: 1, unitCost: 80 }],
   };
-  const transfer = { transferNo: "BT-2", branchName: "Branch 1", shopId: "hq" };
+  const transfer = { id: "bt-2", transferNo: "BT-2", branchName: "Branch 1", shopId: "hq" };
   const journal = buildHqInterCompanyJournal({ transfer, receipt, branchName: "Branch 1", actor: {} });
   const childPi = buildChildCompanyReceiptInvoice({ transfer, receipt, childShopId: "c1", actor: {} });
   childPi.invoiceDate = "2026-11-20";

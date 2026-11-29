@@ -1,4 +1,5 @@
-import { readDocFile } from "./docFiles.js";
+import { compressDataUrl } from "../vouchers/chequeDocs.js";
+import { DOC_TARGET_BYTES, readDocFile } from "./docFiles.js";
 
 const isNative = () => typeof window !== "undefined" && !!window.Capacitor?.isNativePlatform?.();
 const isPhone = () => {
@@ -142,7 +143,7 @@ export async function fitScanImage(dataUrl, kind = "id") {
     const dw = Math.max(1, Math.round(b.w * fit));
     const dh = Math.max(1, Math.round(b.h * fit));
     fctx.drawImage(src, b.x, b.y, b.w, b.h, Math.round((outW - dw) / 2), Math.round((outH - dh) / 2), dw, dh);
-    return fitted.toDataURL("image/jpeg", 0.72);
+    return compressDataUrl(fitted.toDataURL("image/jpeg", 0.72), { maxSide: outW, quality: 0.72, maxBytes: DOC_TARGET_BYTES });
   } catch {
     return String(imageUrl).startsWith("data:image/") ? imageUrl : dataUrl;
   }

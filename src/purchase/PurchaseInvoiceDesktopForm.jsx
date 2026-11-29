@@ -628,7 +628,7 @@ export default function PurchaseInvoiceDesktopForm({
                   <td style={{ ...td, textAlign: "left", whiteSpace: "normal", fontWeight: 600 }}>
                     {it.name}
                     {it.batchNo && <span title={bn ? "আলাদা stock (ব্যাচ)" : "Separate stock (batch)"} style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: "#fff", background: "#7c3aed", borderRadius: 8, padding: "0 6px" }}> {it.batchNo}</span>}
-                    {it.batchNo && (
+                    {purchaseOptions.batchExpiry && it.batchNo && (
                       <label onClick={(e) => e.stopPropagation()} style={{ marginLeft: 6, fontSize: 10.5, color: "#5b21b6", whiteSpace: "nowrap" }} title={bn ? "এই ব্যাচ শেষ যেদিন বিক্রি করা যাবে (ঐচ্ছিক)" : "Last day this batch may be sold (optional)"}>
                         {bn ? "মেয়াদ" : "Expiry"}{" "}
                         <DateField disabled={locked} value={it.expiryDate || ""} onChange={(e) => { const v = e.target.value; setLines((prev) => prev.map((x) => (x.id === it.id ? { ...x, expiryDate: v } : x))); }}

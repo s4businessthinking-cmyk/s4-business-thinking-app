@@ -3,6 +3,7 @@ import {
   executeSql,
   persistOfflineDb,
   queryRows,
+  scheduleOfflineDbPersist,
 } from "../offline/sqliteDb";
 
 function nowIso() {
@@ -158,7 +159,8 @@ export async function touchOfflineSession(expiresAt) {
     [expiresAt, JSON.stringify(session), nowIso(), row.id]
   );
 
-  await persistOfflineDb();
+  // Defer full DB export — avoids UI jank on mobile every 10 min / on focus.
+  scheduleOfflineDbPersist(2000);
   return true;
 }
 
