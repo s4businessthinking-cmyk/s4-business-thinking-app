@@ -51,7 +51,13 @@ const live = (d, shopId) => isLive(d, shopId) && d.status !== "cancelled" && d.s
 const liveSales = (list, shopId) => (list || []).filter((inv) => live(inv, shopId) && inv.docKind !== "quotation" && inv.invoiceType !== "delivery");
 const livePurchases = (list, shopId) => (list || []).filter((inv) => live(inv, shopId) && !inv.internalTransfer && inv.sourceType !== "branch_transfer");
 const sumAlloc = (vouchers, id) => vouchers.filter((v) => !v.isRefund).reduce((t, v) => t + (v.allocations || []).filter((a) => a.invoiceId === id).reduce((x, a) => x + n(a.amount), 0), 0);
-const sumApplied = (rets, id) => rets.filter((r) => r.invoiceId === id).reduce((t, r) => t + n(r.appliedToInvoice), 0);
+// Prefer appliedAllocations (cross-bill return credit). Fallback: source-invoice appliedToInvoice.
+const sumApplied = (rets, id) => (rets || []).reduce((t, r) => {
+  if (Array.isArray(r.appliedAllocations) && r.appliedAllocations.length) {
+    return t + r.appliedAllocations.reduce((s, a) => (a?.invoiceId === id ? s + n(a.amount) : s), 0);
+  }
+  return r.invoiceId === id ? t + n(r.appliedToInvoice) : t;
+}, 0);
 
 /**
  * data: { salesInvoices, purchaseInvoices, salesReturns, purchaseReturns, receipts, payments, expenses, accountVouchers,

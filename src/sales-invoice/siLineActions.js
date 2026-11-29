@@ -6,7 +6,7 @@ import { offlineCreate } from "../offline/offlineRepository";
 import { siN2, siProductRateRows } from "./salesInvoiceShared.js";
 
 export function createSiLineActions({ canManageCustomers, customers, isDN, isQuote, kind, lang, onCustomerCreated, products, setShowCustPicker, setSiBatchAsk, setSiCurrent, setSiEditLineId, setSiForm, setSiLines, shopId, siCurrent, siEditLineId, siEmptyCurrent, siForm, siLines, siNameRef, siCodeRef, siQtyRef, t, toast, user }) {
-  const siUpd=(k,v)=>setSiForm(p=>({...p,[k]:v}));
+  const siUpd=(k,v)=>setSiForm(p=>(k && typeof k==="object" && v===undefined ? { ...p, ...k } : { ...p, [k]:v }));
   const siAddLine=()=>setSiLines(p=>[...p,siEmptyLine()]);
   const siFindProduct = (productId) => productId ? products.find(p=>p.id===productId) : null;
   // Re-price a line for a new unit / customer type. Hand-typed rates stay unless forceAuto.

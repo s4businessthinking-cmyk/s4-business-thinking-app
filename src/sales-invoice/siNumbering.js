@@ -7,6 +7,7 @@ import { doc, runTransaction } from "../backend/firestore";
 import { isOpeningBill } from "../utils/openingBill.js";
 import { branchForNewBill } from "../branch-transfer/userBranchDefaults.js";
 import { activeBranchForBilling } from "../branch-transfer/branchSession.js";
+import { clearSiSuspended } from "./siSuspendedDraft.js";
 
 export function createSiNumbering({ DOC_PREFIX, customers, editInvId, invoices, isDN, isOwner, isQuote, isSO, kind, lang, profile, serialField, serialRe, setEditInvId, setSiCurrent, setSiForm, setSiInvoiceNo, setSiLines, setSiView, setSourceQuote, shop, shopId, siEmptyCurrent, siInvoiceNo, siLoadedPaidRef, siSnapRef, team, toast, user }) {
   const siMaxLocalSerial = () => invoices.reduce((mx, inv) => {
@@ -100,6 +101,10 @@ export function createSiNumbering({ DOC_PREFIX, customers, editInvId, invoices, 
       creditDays:siN2(inv.creditDays)>0?String(inv.creditDays):"",
       hideCodeInPrint:!!inv.hideCodeInPrint,
       validUntil:inv.validUntil||"",
+      // Do not pre-check advance: leftover avail is only unspent refund; prior advanceApplied is kept on save.
+      applyPartyAdvance: false,
+      partyAdvanceAmt: "",
+      amountPaidBeforeAdvance: "",
     });
     setSiLines((inv.items||[]).map(it=>({ id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`, productId:it.productId||null, name:it.name||"", code:it.code||"", brand:it.brand||"", qty:String(it.qty||""), unit:it.unit||"Pcs", unitPrice:String(it.unitPrice||""), serialNo:it.serialNo||"", discountPerc:String(it.discountPerc||"0"), discountFlat:siN2(it.discountFlat)>0?String(it.discountFlat):"", vatPerc:it.vatPerc!=null&&it.vatPerc!==""?String(it.vatPerc):"5", batchNo:it.batchNo||"", ...(it.isService?{ isService:true }:{}) })));
     setSiCurrent(siEmptyCurrent());
@@ -107,6 +112,7 @@ export function createSiNumbering({ DOC_PREFIX, customers, editInvId, invoices, 
   // viewOnly: load any saved document into the desktop form read-only (it shows Edit only where siCanEditDoc allows).
   const siOpenEdit=(inv, { viewOnly=false }={})=>{
     if (!viewOnly && isOpeningBill(inv)) { toast(lang==="bn" ? "এটা Opening Balance বিল — কাস্টমার মাস্টার থেকে শুরুর ব্যালেন্স বদলান।" : "This is an Opening Balance bill — change the opening balance in Customer Master.", "err"); return; }
+    clearSiSuspended(shopId, kind);
     siSnapRef.current = "pending";
     siLoadDoc(inv);
     setSiInvoiceNo(inv.invoiceNo);

@@ -219,6 +219,7 @@ import { _globalS, LOGO_URL, APP_NAME, THEMES, getStyles } from "./shared/appSha
 
 const _erpS = getStyles(THEMES.erp);
 const _erpDarkS = getStyles(THEMES.erpDark);
+import BillHoldLeaveModal from "./components/BillHoldLeaveModal.jsx";
 import { Header } from "./components/AppHeader.jsx";
 import { ShopSetupWizard, SetupScreen, SignupRolePicker, SignupForm, LoginScreen, VerifyGate, ChangePasswordScreen } from "./auth/AuthScreens.jsx";
 import { InviteCodeRow, PermToggle } from "./team/TeamControls.jsx";
@@ -310,8 +311,18 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
   const tabRef = useRef(tab);
   tabRef.current = tab;
   const setTab = (next) => {
-    if (next !== tabRef.current && billLeaveGuard.current && !billLeaveGuard.current.leave()) return;
-    setTabState(next);
+    if (next === tabRef.current) return;
+    const leave = billLeaveGuard.current?.leave;
+    if (!leave) {
+      setTabState(next);
+      return;
+    }
+    const result = leave();
+    if (result && typeof result.then === "function") {
+      result.then((ok) => { if (ok) setTabState(next); });
+      return;
+    }
+    if (result) setTabState(next);
   };
 
   // A Bangla IME (phonetic typing) can fire a synthetic Ctrl/Meta keydown while composing a
@@ -346,9 +357,13 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
       if (!(isOwner || perms.managePurchase === true)) return;
       event.preventDefault();
       if (document.querySelector("[data-si-modal-open]")) return;
-      if (tabRef.current !== "purchase" && billLeaveGuard.current && !billLeaveGuard.current.leave()) return;
-      setTabState("purchase");
-      setPiNewReq(Date.now());
+      const go = () => { setTabState("purchase"); setPiNewReq(Date.now()); };
+      if (tabRef.current === "purchase") { go(); return; }
+      const leave = billLeaveGuard.current?.leave;
+      if (!leave) { go(); return; }
+      const result = leave();
+      if (result && typeof result.then === "function") result.then((ok) => { if (ok) go(); });
+      else if (result) go();
     };
     window.addEventListener("keydown", onPurchaseShortcut);
     return () => window.removeEventListener("keydown", onPurchaseShortcut);
@@ -366,9 +381,13 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
       if (!(isOwner || perms.manageSales === true)) return;
       event.preventDefault();
       if (document.querySelector("[data-si-modal-open]")) return;
-      if (tabRef.current !== "sales" && billLeaveGuard.current && !billLeaveGuard.current.leave()) return;
-      setTabState("sales");
-      setSiNewReq(Date.now());
+      const go = () => { setTabState("sales"); setSiNewReq(Date.now()); };
+      if (tabRef.current === "sales") { go(); return; }
+      const leave = billLeaveGuard.current?.leave;
+      if (!leave) { go(); return; }
+      const result = leave();
+      if (result && typeof result.then === "function") result.then((ok) => { if (ok) go(); });
+      else if (result) go();
     };
     window.addEventListener("keydown", onSalesShortcut);
     return () => window.removeEventListener("keydown", onSalesShortcut);
@@ -704,7 +723,12 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
     );
   }
 
-  return renderMainLayout({ activeBranch, canSeeProductCost, closeMenu, closeOrderSupplierPicker, closePriceEditor, companyFiles, currentTabLabel, customers, erpDark, erpSkin, findOrderSupplier, getOrderDisplayNo, globalSearchCan, globalSearchCanAny, goBack, handleGlobalSearchNavigate, handleLogout: logoutWithBranch, homeShopId, isDesktop, isOwner, lang, licenseAccess, licenseAccessLoading, ledgerShopId: shopId, localShop, menuOpen, minTab, notificationItems, onSwitchBranch: isOwner && branchTransferSettings?.companyFilePerBranch !== true ? switchBranchSession : undefined, onSwitchCompanyFile: isOwner ? switchCompanyFile : undefined, orderReceive, orderReceiveSaving, orders, pageMax, pmOverSales, priceEditorInputRef, priceEditorTarget, priceEditorValue, printSettingsOpen, products, profile, refreshLicenseAccess, s, saveOrderReceive, savePriceEditor, searchOrderSuppliers, selectFromMenu, selectOrderSupplierFromPicker, setLang, setLocalShop, setMinTab, setOrderReceive, setPageMax, setPriceEditorValue, setPrintSettingsOpen, setSiColorPrint, setSiShowCode, setSupplierPickerQuery, setTab, setTheme, shopId, siColorPrint, siShowCode, supplierPickerInputRef, supplierPickerQuery, supplierPickerTarget, syncState, t, tab, tabContent, tabLabelOf, th, theme, toast, unread, user, vendors, visibleTabs });
+  return (
+    <>
+      <BillHoldLeaveModal />
+      {renderMainLayout({ activeBranch, canSeeProductCost, closeMenu, closeOrderSupplierPicker, closePriceEditor, companyFiles, currentTabLabel, customers, erpDark, erpSkin, findOrderSupplier, getOrderDisplayNo, globalSearchCan, globalSearchCanAny, goBack, handleGlobalSearchNavigate, handleLogout: logoutWithBranch, homeShopId, isDesktop, isOwner, lang, licenseAccess, licenseAccessLoading, ledgerShopId: shopId, localShop, menuOpen, minTab, notificationItems, onSwitchBranch: isOwner && branchTransferSettings?.companyFilePerBranch !== true ? switchBranchSession : undefined, onSwitchCompanyFile: isOwner ? switchCompanyFile : undefined, orderReceive, orderReceiveSaving, orders, pageMax, pmOverSales, priceEditorInputRef, priceEditorTarget, priceEditorValue, printSettingsOpen, products, profile, refreshLicenseAccess, s, saveOrderReceive, savePriceEditor, searchOrderSuppliers, selectFromMenu, selectOrderSupplierFromPicker, setLang, setLocalShop, setMinTab, setOrderReceive, setPageMax, setPriceEditorValue, setPrintSettingsOpen, setSiColorPrint, setSiShowCode, setSupplierPickerQuery, setTab, setTheme, shopId, siColorPrint, siShowCode, supplierPickerInputRef, supplierPickerQuery, supplierPickerTarget, syncState, t, tab, tabContent, tabLabelOf, th, theme, toast, unread, user, vendors, visibleTabs })}
+    </>
+  );
 }
 
 // ─── ROOT ────────────────────────────────────────────────────

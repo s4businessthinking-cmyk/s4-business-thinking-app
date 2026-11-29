@@ -20,6 +20,9 @@ import { splitRack } from "./rackLocation.js";
 import { dropdownMouseDown, shouldPreserveTextSelection } from "../utils/dropdownSelectionGuard.js";
 import { siIsSettledPay } from "./salesInvoiceShared.js";
 import DateField from "../components/DateField.jsx";
+import PartyAdvanceApply, { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
+import { isForeignSale } from "./siForex.js";
+import { partyReturnCredit } from "../returns/returnsDomain.js";
 import InvoiceBankSelect from "../ledger/InvoiceBankSelect.jsx";
 import { isInvoiceBankPayMethod } from "../ledger/invoiceBankPay.js";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
@@ -196,6 +199,7 @@ export default function SalesInvoiceDesktopForm({
   shop = null,
   user = null,
   profile = null,
+  billReturns = [],
 }) {
   const { siCalcLine, siFmt2, siN2, siUnitOptionsFor, SI_PAY, SI_STATUSES } = helpers;
   const bn = lang === "bn";
@@ -211,6 +215,13 @@ export default function SalesInvoiceDesktopForm({
   const isCash = siIsSettledPay(form.paymentMethod, form.cashPartial);
   const cur = form.currency || "AED";
   const [fetchingRate, setFetchingRate] = useState(false);
+  const fxBill = isForeignSale(form.currency, baseCurrency);
+  const partyAdvanceAvail = useMemo(
+    () => (kind === "sales" && !isQuote && !isDN && !fxBill
+      ? partyReturnCredit(billReturns, form.customerId, form.customerName)
+      : 0),
+    [kind, isQuote, isDN, fxBill, billReturns, form.customerId, form.customerName]
+  );
 
   const localCodeRef = useRef(null);
   const codeRef = codeRefProp || localCodeRef;
@@ -902,6 +913,48 @@ export default function SalesInvoiceDesktopForm({
               </div>
             </div>
           )}
+          {!isDelivery && !isQuote && !locked && !isCash && partyAdvanceAvail > 0.009 && (() => {
+            const priorAdv = siN2(savedInvoice?.advanceApplied);
+            const addCap = Math.max(0, totals.grand - priorAdv);
+            if (!(Math.min(partyAdvanceAvail, addCap) > 0.009)) return null;
+            return (
+            <PartyAdvanceApply
+              available={partyAdvanceAvail}
+              apply={!!form.applyPartyAdvance}
+              applyAmount={form.partyAdvanceAmt}
+              billTotal={addCap}
+              lang={lang}
+              cur={cur}
+              style={{ marginTop: 4 }}
+              onToggle={(on, maxUse) => {
+                // One patch so check/uncheck never loses amountPaidBeforeAdvance mid-batch.
+                if (on) {
+                  const nextPaid = Math.max(siN2(form.amountPaid), priorAdv + maxUse);
+                  setField({
+                    amountPaidBeforeAdvance: form.amountPaid,
+                    applyPartyAdvance: true,
+                    partyAdvanceAmt: String(maxUse),
+                    amountPaid: nextPaid ? siFmt2(nextPaid) : "",
+                  });
+                } else {
+                  setField({
+                    applyPartyAdvance: false,
+                    partyAdvanceAmt: "",
+                    amountPaid: form.amountPaidBeforeAdvance ?? "",
+                    amountPaidBeforeAdvance: "",
+                  });
+                }
+              }}
+              onAmountChange={(v) => {
+                const use = advanceUseAmount(true, v, partyAdvanceAvail, addCap);
+                const base = form.amountPaidBeforeAdvance != null && form.amountPaidBeforeAdvance !== ""
+                  ? siN2(form.amountPaidBeforeAdvance) : siN2(form.amountPaid);
+                const nextPaid = Math.max(base, priorAdv + use);
+                setField({ partyAdvanceAmt: v, amountPaid: nextPaid ? siFmt2(nextPaid) : "" });
+              }}
+            />
+            );
+          })()}
         </div>
       </div>
       </fieldset>

@@ -1,5 +1,6 @@
 import { START_TABS } from "../team/UserDefaultsEditor.jsx";
 import { billLeaveGuard, deviceSerialTag, nsmatch, reserveShopSerial } from "../shared/appShared.jsx";
+import { runBillLeaveGuard } from "../utils/billHoldLeave.js";
 import { branchTransferMenuLabel } from "../branch-transfer/BranchTransferNative.jsx";
 import { chequeTypeIcon, chequeTypeLabel } from "../dashboard/ChequeDueAlert.jsx";
 import { alertText as employeeAlertText } from "../employees/employeeAlerts.js";
@@ -144,22 +145,25 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
   const selectFromMenu = (k) => {
     const branchKey = String(k || "").startsWith("sales@branch:") ? k : null;
     const targetTab = branchKey ? "sales" : k;
-    if (targetTab !== tab && billLeaveGuard.current && !billLeaveGuard.current.leave()) { closeMenu(); return; }
-    if (menuHistRef.current) {
-      menuHistRef.current = false;
-      if (targetTab !== "dashboard" && !navHistRef.current.pushed) navHistRef.current.pushed = true;
-      else { navHistRef.current.ignorePop = true; window.history.back(); }
-    }
-    setMenuOpen(false);
-    setSettingsPage(null);
-    if (branchKey) {
-      const branchId = branchKey.slice("sales@branch:".length);
-      const br = (branchSalesLinks || []).find((b) => b.id === branchId);
-      setSiBranchSalesPrefill?.({ branchId, branchName: br?.name || branchId, at: Date.now() });
-      setTabState("sales");
-      return;
-    }
-    setTabState(k);
+    const apply = () => {
+      if (menuHistRef.current) {
+        menuHistRef.current = false;
+        if (targetTab !== "dashboard" && !navHistRef.current.pushed) navHistRef.current.pushed = true;
+        else { navHistRef.current.ignorePop = true; window.history.back(); }
+      }
+      setMenuOpen(false);
+      setSettingsPage(null);
+      if (branchKey) {
+        const branchId = branchKey.slice("sales@branch:".length);
+        const br = (branchSalesLinks || []).find((b) => b.id === branchId);
+        setSiBranchSalesPrefill?.({ branchId, branchName: br?.name || branchId, at: Date.now() });
+        setTabState("sales");
+        return;
+      }
+      setTabState(k);
+    };
+    if (targetTab === tab) { apply(); return; }
+    runBillLeaveGuard(billLeaveGuard.current?.leave, apply);
   };
   const stPage = settingsPage || (isDesktop ? "profile" : null);
   const goBack = () => {

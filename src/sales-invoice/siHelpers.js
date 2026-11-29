@@ -115,6 +115,7 @@ export function siEmptyForm() {
     invoiceDate:siToday(),
     customerId:"", customerName:"", customerMobile:"", customerAddress:"", customerTrn:"", customerType:"",
     paymentMethod:"cash", amountPaid:"", cashPartial:false, paymentBank:"",
+    applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"",
     deliveryNoteNo:"", vehicleNo:"",
     note:"",
     refNo:"", salesmanId:"", salesmanName:"", currency:"AED", exchangeRate:"", stockLocation:"main", stockLocationName:"Main",

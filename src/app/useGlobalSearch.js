@@ -1,4 +1,5 @@
 import { billLeaveGuard } from "../shared/appShared.jsx";
+import { runBillLeaveGuard } from "../utils/billHoldLeave.js";
 import { useCallback, useEffect, useMemo } from "react";
 
 export function useGlobalSearch({ can, globalFocusProductId, isDesktop, isOwner, perms, products, setGlobalFocusCustomerId, setGlobalFocusProductId, setGlobalFocusVendorId, setGlobalOpenPurchaseInvoiceId, setGlobalOpenSalesInvoiceId, setTabState, startProductEdit, tab, tabRef }) {
@@ -15,54 +16,55 @@ export function useGlobalSearch({ can, globalFocusProductId, isDesktop, isOwner,
   );
 
   const handleGlobalSearchNavigate = useCallback((hit) => {
-    const goTab = (next) => {
-      if (tabRef.current !== next && billLeaveGuard.current && !billLeaveGuard.current.leave()) return false;
-      setTabState(next);
-      return true;
+    const goTab = (next, then) => {
+      if (tabRef.current === next) {
+        then?.();
+        return;
+      }
+      runBillLeaveGuard(billLeaveGuard.current?.leave, () => {
+        setTabState(next);
+        then?.();
+      });
     };
     if (hit.kind === "product") {
       const canFindProduct = isOwner || can("viewProducts") || can("manageSales") || can("managePurchase");
       if (!canFindProduct) return;
       if (!products.some((x) => x.id === hit.id)) return;
       if (hit.purchaseInvoiceId && (isOwner || can("managePurchase"))) {
-        if (!goTab("purchase")) return;
-        setGlobalOpenPurchaseInvoiceId(hit.purchaseInvoiceId);
+        goTab("purchase", () => setGlobalOpenPurchaseInvoiceId(hit.purchaseInvoiceId));
         return;
       }
       if (isOwner || can("viewProducts")) {
-        if (!goTab("products")) return;
-        // Tab-change effect clears pm form; open product after switch (like customer/vendor focus).
-        if (tabRef.current === "products") startProductEdit(products.find((x) => x.id === hit.id));
-        else setGlobalFocusProductId(hit.id);
+        goTab("products", () => {
+          // Tab-change effect clears pm form; open product after switch (like customer/vendor focus).
+          if (tabRef.current === "products") startProductEdit(products.find((x) => x.id === hit.id));
+          else setGlobalFocusProductId(hit.id);
+        });
       } else if (can("manageSales")) {
-        if (!goTab("sales")) return;
+        goTab("sales");
       } else if (can("managePurchase")) {
-        if (!goTab("purchase")) return;
+        goTab("purchase");
       }
       return;
     }
     if (hit.kind === "customer") {
       if (!(isOwner || can("manageCustomers"))) return;
-      if (!goTab("customers")) return;
-      setGlobalFocusCustomerId(hit.id);
+      goTab("customers", () => setGlobalFocusCustomerId(hit.id));
       return;
     }
     if (hit.kind === "vendor") {
       if (!(isOwner || can("viewVendors") || can("manageVendors"))) return;
-      if (!goTab("vendors")) return;
-      setGlobalFocusVendorId(hit.id);
+      goTab("vendors", () => setGlobalFocusVendorId(hit.id));
       return;
     }
     if (hit.kind === "salesInvoice") {
       if (!(isOwner || can("manageSales"))) return;
-      if (!goTab("sales")) return;
-      setGlobalOpenSalesInvoiceId(hit.id);
+      goTab("sales", () => setGlobalOpenSalesInvoiceId(hit.id));
       return;
     }
     if (hit.kind === "purchaseInvoice") {
       if (!(isOwner || can("managePurchase"))) return;
-      if (!goTab("purchase")) return;
-      setGlobalOpenPurchaseInvoiceId(hit.id);
+      goTab("purchase", () => setGlobalOpenPurchaseInvoiceId(hit.id));
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [products, isOwner, perms.viewProducts, perms.viewVendors, perms.manageVendors, perms.manageCustomers, perms.manageSales, perms.managePurchase]);

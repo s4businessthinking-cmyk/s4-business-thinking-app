@@ -136,8 +136,6 @@ export function SetupScreen({ t, lang, setLang, s:sp, theme, setTheme }) {
 export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, onLoginSuccess, onSwitchToSignup, onEmailVerificationRequired }) {
   const _s = sp||_globalS;
   const [cloudSignupAllowed, setCloudSignupAllowed] = useState(false);
-  const [trialDaysLeft, setTrialDaysLeft] = useState(null);
-  const [trialStatus, setTrialStatus] = useState("");
   const [username,setUsername]=useState("");
   const [pw,setPw]=useState("");
   const [busy,setBusy]=useState(false);
@@ -148,9 +146,6 @@ export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, on
     const online = typeof navigator === "undefined" ? true : navigator.onLine;
     const access = await getLocalAccessStatus();
     setCloudSignupAllowed(shouldOfferCloudSignup(access, { online }));
-    setTrialStatus(access?.trialStatus || access?.trial?.status || "");
-    const days = access?.trial?.daysRemaining;
-    setTrialDaysLeft(typeof days === "number" ? days : null);
   };
 
   useEffect(() => {
@@ -227,19 +222,6 @@ export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, on
             <div style={{ fontSize: compact ? 11 : 13, color: "#cbd5e1", marginBottom: compact ? 8 : 10, lineHeight: 1.4 }}>
               {t.welcomeBackSub}
             </div>
-            {trialStatus === "TRIAL_ACTIVE" && trialDaysLeft != null && (
-              <div
-                style={{
-                  marginBottom: compact ? 10 : 12,
-                  fontSize: compact ? 10 : 12,
-                  color: "#4ade80",
-                  fontWeight: 700,
-                  lineHeight: 1.4,
-                }}
-              >
-                {(t.trialLoginBanner || "").replace("{days}", String(trialDaysLeft))}
-              </div>
-            )}
             <form
               onSubmit={submit}
               style={{ display: "flex", flexDirection: "column", flex: 1, margin: 0, padding: 0, border: "none", background: "transparent" }}

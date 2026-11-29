@@ -20,6 +20,8 @@ import { printPurchaseInvoice } from "./purchasePrint.js";
 import { piToday } from "./purchaseShared.js";
 import { runDesktopBillShortcuts } from "../utils/desktopFormShortcuts.js";
 import DateField from "../components/DateField.jsx";
+import PartyAdvanceApply, { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
+import { partyReturnCredit } from "../returns/returnsDomain.js";
 import InvoiceBankSelect from "../ledger/InvoiceBankSelect.jsx";
 import { isInvoiceBankPayMethod } from "../ledger/invoiceBankPay.js";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
@@ -143,6 +145,7 @@ export default function PurchaseInvoiceDesktopForm({
   onSelectProduct, onChangeCurrentUnit, onAddCurrent, onDelLine, onPickVendor, onCheckDuplicate,
   onConfirm, onSaveDraft, onClose, onNew, onOpenInvoice, onOpenProductMaster, onCancelInvoice, onDeleteInvoice, toast, canEditInvoice = () => true, onProductPatched, canPrint = false,
   purchaseOptions = PURCHASE_OPTION_DEFAULTS, baseCurrency = "AED", onSaveOptions, sourceNote = "",
+  billReturns = [],
 }) {
   const { piCalcLine, piFmt2, piN2, PI_PAY_METHODS, PI_STATUSES, PI_UNITS } = helpers;
   const bn = lang === "bn";
@@ -159,6 +162,10 @@ export default function PurchaseInvoiceDesktopForm({
     applyPurchaseScan(res, { pickVendor: onPickVendor, setField, setLines, toast, lang });
   };
   const foreign = isForeign(form, baseCurrency);
+  const partyAdvanceAvail = useMemo(
+    () => (!foreign ? partyReturnCredit(billReturns, form.vendorId, form.vendorName) : 0),
+    [foreign, billReturns, form.vendorId, form.vendorName]
+  );
   const billCur = foreign ? String(form.currency).toUpperCase() : baseCurrency;
   const fxRate = rateOf(form, baseCurrency);
   const showRef = purchaseOptions.refNo || !!String(form.refNo || "").trim();
@@ -760,6 +767,48 @@ export default function PurchaseInvoiceDesktopForm({
             <span style={{ color: C.green }}>Paid {piFmt2(paid)}</span>
             <span style={{ color: balance > 0.01 ? C.red : C.green }}>Bal. {piFmt2(balance)}</span>
           </div>
+          {!locked && form.paymentMethod !== "cash" && partyAdvanceAvail > 0.009 && (() => {
+            const priorAdv = piN2(savedInvoice?.advanceApplied);
+            const addCap = Math.max(0, totals.grand - priorAdv);
+            if (!(Math.min(partyAdvanceAvail, addCap) > 0.009)) return null;
+            return (
+            <PartyAdvanceApply
+              available={partyAdvanceAvail}
+              apply={!!form.applyPartyAdvance}
+              applyAmount={form.partyAdvanceAmt}
+              billTotal={addCap}
+              lang={lang}
+              cur={billCur}
+              style={{ marginTop: 4 }}
+              onToggle={(on, maxUse) => {
+                // One patch so check/uncheck never loses amountPaidBeforeAdvance mid-batch.
+                if (on) {
+                  const nextPaid = Math.max(piN2(form.amountPaid), priorAdv + maxUse);
+                  setField({
+                    amountPaidBeforeAdvance: form.amountPaid,
+                    applyPartyAdvance: true,
+                    partyAdvanceAmt: String(maxUse),
+                    amountPaid: nextPaid ? piFmt2(nextPaid) : "",
+                  });
+                } else {
+                  setField({
+                    applyPartyAdvance: false,
+                    partyAdvanceAmt: "",
+                    amountPaid: form.amountPaidBeforeAdvance ?? "",
+                    amountPaidBeforeAdvance: "",
+                  });
+                }
+              }}
+              onAmountChange={(v) => {
+                const use = advanceUseAmount(true, v, partyAdvanceAvail, addCap);
+                const base = form.amountPaidBeforeAdvance != null && form.amountPaidBeforeAdvance !== ""
+                  ? piN2(form.amountPaidBeforeAdvance) : piN2(form.amountPaid);
+                const nextPaid = Math.max(base, priorAdv + use);
+                setField({ partyAdvanceAmt: v, amountPaid: nextPaid ? piFmt2(nextPaid) : "" });
+              }}
+            />
+            );
+          })()}
         </div>
       </div>
       </fieldset>

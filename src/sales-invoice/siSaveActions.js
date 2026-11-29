@@ -1,7 +1,7 @@
 import { applyInvoiceStockEffect, STOCK_AFFECTING_INVOICE_STATUSES, unlinkedStockOk } from "../shared/appShared.jsx";
 import { afterInvoiceSaved } from "../share/autoWhatsApp.js";
 import { logAudit } from "../utils/auditLog.js";
-import { offlineCreate, offlineGetById, offlineUpdate } from "../offline/offlineRepository";
+import { offlineCreate, offlineGetById, offlinePatch, offlineUpdate } from "../offline/offlineRepository";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { siAddDays, siDeliveryLines, siResolveRate, sourceDocOf } from "./siHelpers.js";
 import { siCalcLine, siCalcTotals, siFmt2, siInvoiceExtras, siIsSettledPay, siN2 } from "./salesInvoiceShared.js";
@@ -17,6 +17,9 @@ import { batchStockByProduct } from "../inventory/batchStock";
 import { batchExpirySettingsOf, expiredSaleLines } from "../inventory/batchExpiry.js";
 import { serialLineProblems, serialProblemText, serialSettingsOf, splitSerials } from "./serialRules.js";
 import { invoicePaymentBankField } from "../ledger/ledgerShopOpts.js";
+import { applyPartyReturnCreditToInvoice } from "../returns/returnsCreditSettle.js";
+import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditToInvoice } from "../returns/returnsDomain.js";
+import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 
 export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=(status, invoiceNoOverride, extras={})=>{
@@ -117,9 +120,25 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       toast(lang==="bn"?"পরিশোধিত টাকা মোট বিলের চেয়ে বেশি বা ঋণাত্মক হতে পারে না!":"Amount paid cannot exceed the grand total or be negative!","err"); return null;
     }
     // plain cash invoice: auto fully paid | delivery: confirmed | credit/partial-cash: normal; receipts already posted on the bill always stay counted
+    // Advance = leftover return credit (shop currency only — skip foreign / draft / full-cash so credit is not burned twice).
+    const advanceAvail = (!isDelivery && !isQuote && kind === "sales" && !fxOn && !plainCash)
+      ? partyReturnCredit(billReturns, siForm.customerId, siForm.customerName)
+      : 0;
+    const priorAdvance = priorDoc ? siN2(priorDoc.advanceApplied) : 0;
+    // Shrinking the bill below already-applied advance would leave return allocations > amountPaid (phantom ledger).
+    if (!isDelivery && !isQuote && kind === "sales" && priorAdvance > grand + 0.01) {
+      toast(lang === "bn"
+        ? `এই বিলে অগ্রিম ${siFmt2(priorAdvance)} কাটা আছে — নতুন মোট ${siFmt2(grand)}-এর বেশি। মোট বাড়ান বা আলাদা বিল ব্যবহার করুন।`
+        : `This bill already has ${siFmt2(priorAdvance)} advance applied — more than the new total ${siFmt2(grand)}. Raise the total or use another bill.`, "err");
+      return null;
+    }
+    // Checkbox amount = NEW credit this save; stamp = prior + new (edit can stack leftover credit), never above grand.
+    const advanceAdd = status === "draft" ? 0
+      : advanceUseAmount(siForm.applyPartyAdvance, siForm.partyAdvanceAmt, advanceAvail, Math.max(0, grand - priorAdvance));
+    const advanceAppliedTotal = parseFloat(siFmt2(Math.min(priorAdvance + advanceAdd, Math.max(grand, 0))));
     const paid = isDelivery || isQuote ? 0
                : plainCash  ? parseFloat(siFmt2(grand))
-               : Math.min(Math.max(trackedPaid,receiptsOnBill,0), Math.max(grand,0));
+               : Math.min(Math.max(trackedPaid, receiptsOnBill, advanceAppliedTotal, 0), Math.max(grand, 0));
     const bal  = isDelivery || isQuote ? 0 : Math.max(0, grand - paid);
     const derivedStatus = isQuote ? (status==="confirmed" ? "open" : status)
                         : isDN ? status
@@ -157,6 +176,11 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       creditDays:Math.max(0, Math.round(siN2(siForm.creditDays))),
       dueDate:!isDelivery && !isQuote && siN2(siForm.creditDays)>0 && siForm.invoiceDate ? siAddDays(siForm.invoiceDate, Math.round(siN2(siForm.creditDays))) : "",
       hideCodeInPrint:!!siForm.hideCodeInPrint,
+      advanceApplied: advanceAppliedTotal,
+      // Clear stuck "return" when the bill is no longer fully closed by advance; never wipe warranty.
+      ...(advanceAdd > 0.009 && bal < 0.01 ? { settleKind: "return" }
+        : (advanceAppliedTotal > 0.009 && bal < 0.01 ? { settleKind: "return" }
+        : (priorDoc?.settleKind === "return" ? { settleKind: "" } : {}))),
       // Arabic name / address of the customer for the printed bill (print/arabicPrint.js), from the customer master
       ...(()=>{ const c = siForm.customerId ? (customers||[]).find(x=>x.id===siForm.customerId) : null;
         return { customerNameAr:String(c?.customerNameAr||"").trim(), customerAddressAr:String(c?.addressAr||"").trim() }; })(),
@@ -277,6 +301,9 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     const priorInvoice = editInvId ? invoices.find(inv => inv.id === editInvId) : null;
     let savedInvoice;
     const deferPersist = { deferPersist: true };
+    const siAdvanceDelta = Math.max(0, siN2(payload.advanceApplied) - siN2(priorInvoice?.advanceApplied));
+    const pendingAdvance = kind === "sales" && !isQuote && !isDN && payload.status !== "draft" && siAdvanceDelta > 0.009;
+    const okToast = successMessage || (editInvId ? t.si_updated : successMessage);
 
     if (editInvId) {
       const result = await offlineUpdate(COL, editInvId, {
@@ -288,7 +315,7 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       savedInvoice = { ...result.data, id: editInvId };
       setInvoices(prev => prev.map(inv => inv.id === editInvId ? savedInvoice : inv));
       setSelInv(prev => prev && prev.id === editInvId ? savedInvoice : prev);
-      toast(successMessage || t.si_updated);
+      if (!pendingAdvance) toast(okToast || t.si_updated);
       if (priorInvoice && priorInvoice.status !== "draft") {
         logAudit({ shopId, user, profile, action:"edit", collection:COL, docId:editInvId, docNo:payload.invoiceNo, amount:payload.grandTotal,
           note:`${payload.customerName||""} · ${siFmt2(priorInvoice.grandTotal)} → ${siFmt2(payload.grandTotal)}` });
@@ -302,7 +329,46 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
 
       savedInvoice = { ...result.data, id: result.documentId };
       setInvoices(prev => [savedInvoice, ...prev]);
-      toast(successMessage);
+      if (!pendingAdvance) toast(successMessage);
+    }
+
+    if (pendingAdvance) {
+      let appliedAmt = 0;
+      try {
+        const plan = await applyPartyReturnCreditToInvoice({
+          returns: billReturns,
+          partyId: payload.customerId,
+          partyName: payload.customerName,
+          invoiceId: savedInvoice.id,
+          invoiceNo: payload.invoiceNo,
+          amount: siAdvanceDelta,
+          returnCol: "salesReturns",
+          user,
+        });
+        appliedAmt = siN2(plan?.applied);
+      } catch (err) {
+        console.warn("[S4 SI] apply party advance failed", err);
+        appliedAmt = 0;
+      }
+      const short = Math.max(0, siAdvanceDelta - appliedAmt);
+      if (short > 0.01) {
+        const fix = invoiceAfterAdvanceShortfall({ ...savedInvoice, ...payload, id: savedInvoice.id }, short);
+        if (fix) {
+          try {
+            await offlinePatch(COL, savedInvoice.id, { ...fix, updatedAt: new Date().toISOString(), updatedBy: user?.uid || "" }, savedInvoice, { deferPersist: true });
+            savedInvoice = { ...savedInvoice, ...payload, ...fix };
+            setInvoices((prev) => prev.map((inv) => (inv.id === savedInvoice.id ? savedInvoice : inv)));
+            setSelInv((prev) => (prev && prev.id === savedInvoice.id ? savedInvoice : prev));
+          } catch (rollErr) {
+            console.warn("[S4 SI] advance shortfall rollback failed", rollErr);
+          }
+        }
+        toast?.(lang === "bn"
+          ? "অগ্রিম পুরো কাটা যায়নি — বিল থেকে অপ্রয়োগকৃত অংশ সরিয়ে দেওয়া হয়েছে"
+          : "Advance could not be fully applied — unapplied portion was removed from the bill", "err");
+      } else {
+        toast(okToast || successMessage || t.si_updated);
+      }
     }
 
     // Goods on an invoice made from a delivery note already left stock with the delivery note.
@@ -415,6 +481,25 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       // every new Confirm for up to several seconds; bumpShopSiSerial still advances the shop
       // counter after a successful local save.
       if (!editInvId) p.invoiceNo = siInvoiceNo;
+      // Pre-flight: refuse Confirm if return credit cannot cover the advance (no half-saved bill).
+      const priorAdv = editInvId ? siN2(invoices.find((inv) => inv.id === editInvId)?.advanceApplied) : 0;
+      const advDelta = Math.max(0, siN2(p.advanceApplied) - priorAdv);
+      if (status !== "draft" && kind === "sales" && !isQuote && !isDN && advDelta > 0.009) {
+        const pre = planApplyReturnCreditToInvoice({
+          returns: billReturns,
+          partyId: p.customerId,
+          partyName: p.customerName,
+          invoiceId: editInvId || "new",
+          invoiceNo: p.invoiceNo,
+          amount: advDelta,
+        });
+        if (siN2(pre.applied) + 0.01 < advDelta) {
+          toast(lang === "bn"
+            ? "জমা অগ্রিম যথেষ্ট নয় — পরিমাণ কমান বা রিটার্ন চেক করুন"
+            : "Not enough return credit available — lower the advance or check returns", "err");
+          return;
+        }
+      }
       await saveSalesInvoiceOffline(p, editInvId ? t.si_updated : successMsg, options);
     } catch(e) {
       toast(e.message,"err");

@@ -64,6 +64,7 @@ import { UAE_BANKS } from "../cheque/chequeConfig.js";
 import VendorMasterScreen from "../vendor-master/VendorMasterScreen.jsx";
 import VouchersTab from "../vouchers/VouchersTab.jsx";
 import { billLeaveGuard, nextPartyCode } from "../shared/appShared.jsx";
+import { runBillLeaveGuard } from "../utils/billHoldLeave.js";
 import { printPaymentVoucher } from "../sales-invoice/salesInvoiceShared.js";
 
 export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItToInvoice, addProduct, applyGroupToMember, branchAdminShopId = "", branchLocked = false, branchTransferSettings, btInbox, calcMode, can, canManageProducts, canSeeProductCost, canStaffSupplierArea, canStaffVouchers, canUseBranchTransfer, cancelEdit, cancelEditOrder, chequeHandoverReq, chequePrefill, clearAllShopProducts, clearingProducts, closeTeamMember, cloudPullBusy, cloudUploadBusy, confirmPmDiscard, cos, createEmptyPmForm, createBranchCounterLogin, createMainCounterLogin, createStaffMember, currentItem, customers, delCo, delIt, deleteInviteCode, deleteProduct, editId, editNm, editPh, editProduct, editingOrderId, empFocus, employeeAlertList, exportProductsCsv, exportWeighingBarcodeCsv, fetchProducts, filterOrders, filterOrdersByStatusPage, filteredProducts, finance, finishProductReplacement, generateNewCode, getFilteredProducts, globalFocusCustomerId, globalFocusVendorId, globalOpenPurchaseInvoiceId, globalOpenReturnInvoiceId, globalOpenWarrantyClaimId, globalOpenSalesInvoiceId, globalSearchCan, grnIncoming, groupByDay, hErr, handleEnterAdd, handleGlobalSearchNavigate, handleLogout, homeShopId = "", importProductRecords, inviteCodes, isDesktop, isOrderManager, isOwner, items, lang, lastCloudPullAt, loadPmForm, localShop, makeShopNo, mergeShopRecord, nameRef, newNm, newPh, note, onSwitchBranch, openEmployeeAlert, orderModuleEnabled, orderSettingsSaving, orders, ownerLockedPanel, ownerUnlocked, partnerAlertList, patchProductInList, periodLock, piNewReq, piNewVendor, piVoucherReq, pinModal, pmCatFilter, pmEditId, pmForm, pmOverSales, pmPickForSales, pmReset, pmSearch, pmUpd, printProductBarcodes, productMaintenance, productReplacementActive, products, productsLoading, profile, purchaseSource, quoteToConvert, refreshSyncDashboard, reloadCustomersFromOffline, reloadVendorsFromOffline, removeBlankProducts, renderOrderPageTabs, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveEdit, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, savingProduct, searchQ, securityChequeAlertList, securityChequeFocusParty, selectProductToOrder, sendOrder, setBranchTransferSettings, setSecurityChequeFocusParty, setCalcMode, setChequeHandoverReq, setChequePrefill, setCustomers, setEditNm, setEditPh, setEmpFocus, setGlobalFocusCustomerId, setGlobalFocusVendorId, setGlobalOpenPurchaseInvoiceId, setGlobalOpenReturnInvoiceId, setGlobalOpenWarrantyClaimId, setGlobalOpenSalesInvoiceId, setGrnIncoming, setLang, setLocalShop, setMenuOpen, setNewNm, setNewPh, setNote, setOwnerUnlocked, setPiNewReq, setPiNewVendor, setPiVoucherReq, setPinModal, setPmCatFilter, setPmEditId, setPmOverSales, setPmSearch, setPmShowAdd, setPrintSettingsOpen, setPurchaseSource, setQuoteToConvert, setSearchQ, setSettingsPage, setShowAdd, setSiBranchSalesPrefill, setSiNewCustomer, setSiNewReq, setSiVoucherReq, setStaffForm, setStaffPwReset, setTab, setTabState, setTheme, setVendors, setWaStyle, settingsPage, shopId, showAdd, siBranchSalesPrefill, siColorPrint, siNewCustomer, siNewReq, siShowCode, siVoucherReq, stPage, staffForm, staffPwReset, staffQuickNavKeys, staffSaving, startEdit, startProductEdit, syncDashboard, syncRefreshKey, syncState, t, tab, tabRef, team, teamEmployees, th, theme, toast, unread, updCurrentItem, user, userGroups, vendors, waStyle, windowWidth }) {
@@ -196,15 +197,21 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           nextCode={()=>nextPartyCode(shopId, "customers", customers)}
           nextVendorCode={()=>nextPartyCode(shopId, "vendors", vendors)}
           onGoToSales={(customer)=>{
-            if (tabRef.current !== "sales" && billLeaveGuard.current && !billLeaveGuard.current.leave()) return;
-            setTabState("sales");
-            setSiNewCustomer(customer||null);
-            setSiNewReq(Date.now());
+            const go = () => {
+              setTabState("sales");
+              setSiNewCustomer(customer||null);
+              setSiNewReq(Date.now());
+            };
+            if (tabRef.current === "sales") { go(); return; }
+            runBillLeaveGuard(billLeaveGuard.current?.leave, go);
           }}
           onGoToSecurityCheques={(isOwner||can("manageSecurityCheques")) ? (customer)=>{
-            if (tabRef.current !== "securityCheque" && billLeaveGuard.current && !billLeaveGuard.current.leave()) return;
-            setSecurityChequeFocusParty({ id: customer?.id||"", type: "customer" });
-            setTabState("securityCheque");
+            const go = () => {
+              setSecurityChequeFocusParty({ id: customer?.id||"", type: "customer" });
+              setTabState("securityCheque");
+            };
+            if (tabRef.current === "securityCheque") { go(); return; }
+            runBillLeaveGuard(billLeaveGuard.current?.leave, go);
           } : undefined}
           renderImport={(close)=>(
             <ExcelImportModal t={t} lang={lang} th={th} shopId={shopId} user={user}
@@ -235,15 +242,21 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           canPurchase={isOwner||can("managePurchase")}
           actorName={profile?.personName||""}
           onGoToPurchase={(isOwner||can("managePurchase")) ? (vendor)=>{
-            if (tabRef.current !== "purchase" && billLeaveGuard.current && !billLeaveGuard.current.leave()) return;
-            setTabState("purchase");
-            setPiNewVendor(vendor||null);
-            setPiNewReq(Date.now());
+            const go = () => {
+              setTabState("purchase");
+              setPiNewVendor(vendor||null);
+              setPiNewReq(Date.now());
+            };
+            if (tabRef.current === "purchase") { go(); return; }
+            runBillLeaveGuard(billLeaveGuard.current?.leave, go);
           } : undefined}
           onGoToSecurityCheques={(isOwner||can("manageSecurityCheques")) ? (vendor)=>{
-            if (tabRef.current !== "securityCheque" && billLeaveGuard.current && !billLeaveGuard.current.leave()) return;
-            setSecurityChequeFocusParty({ id: vendor?.id||"", type: "vendor" });
-            setTabState("securityCheque");
+            const go = () => {
+              setSecurityChequeFocusParty({ id: vendor?.id||"", type: "vendor" });
+              setTabState("securityCheque");
+            };
+            if (tabRef.current === "securityCheque") { go(); return; }
+            runBillLeaveGuard(billLeaveGuard.current?.leave, go);
           } : undefined}
           renderImport={(close)=>(
             <ExcelImportModal t={t} lang={lang} th={th} shopId={shopId} user={user}

@@ -27,9 +27,35 @@ import { salesSpecs } from "../product-master/productSpecs";
 import { billLocationId, hasGodowns } from "../inventory/billLocation.js";
 import { locationPath } from "../inventory/stockLocations.js";
 import DateField from "../components/DateField.jsx";
+import PartyAdvanceApply, { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
+import { partyReturnCredit } from "../returns/returnsDomain.js";
+import { isForeignSale } from "./siForex.js";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
+import { loadSiSuspended } from "./siSuspendedDraft.js";
 
-export function renderSiScreens({ listFilter = null, siLocations = [], siLocStock = null, STATUSES, balance, billReturns, bnL, branchLocked = false, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv = false, canSeeCost, canViewAllInvoices = false, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, onStartReturn, products, profile, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew, siOpenParty, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty = null, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, wideDesktop }) {
+function SiHeldNotice({ t, bnL, onDiscard, onContinue, show, list }) {
+  if (!show) return null;
+  return (
+    <div className="pm-hint" style={{ margin: list ? "8px 0" : "8px 10px 0", padding: "10px 12px", border: "1px solid #f59e0b", background: "#fffbeb", borderRadius: 8, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+      <span style={{ flex: "1 1 200px", color: "#92400e" }}>{t.si_heldBanner}</span>
+      <div style={{ display: "flex", gap: 8 }}>
+        {onContinue && (
+          <button type="button" className="pm-btn pm-btn--primary" style={{ minHeight: 32 }} onClick={onContinue}>
+            {t.bill_continueHeld || (bnL ? "চালিয়ে যান" : "Continue")}
+          </button>
+        )}
+        <button type="button" className="pm-btn pm-btn--danger" style={{ minHeight: 32 }} onClick={onDiscard}>
+          {t.pi_discardSuspended || "Discard"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function renderSiScreens({ listFilter = null, siLocations = [], siLocStock = null, STATUSES, balance, billReturns, bnL, branchLocked = false, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv = false, canSeeCost, canViewAllInvoices = false, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, onStartReturn, products, profile, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siDiscardSuspended, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew, siOpenParty, siSuspendedResume, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty = null, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, wideDesktop }) {
+  const siHeldInStorage = kind === "sales" && !isQuote && !isDN && !!loadSiSuspended(shopId, kind);
+  // Form banner only while actively resumed — not on blank/convert while Hold sits in storage.
+  const siFormHeldNotice = siView === "form" && !editInvId && !!siSuspendedResume && siHeldInStorage;
   // Confirming a document opens a fresh form (or the detail view after an edit), so the print prompt
   // is rendered on every screen, not only on the list.
   const siPrintPrompt = canPrintInv&&siPrintModal&&(
@@ -105,7 +131,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
         {siView==="form"&&siWin.min&&(
           <MinimizedChip lang={lang} onRestore={siWin.restore}
             title={`${isSO?"SALES ORDER":isQuote?"QUOTATION":isDN?"DELIVERY NOTE":"SALES INVOICE"} ${siInvoiceNo||""}`}
-            onClose={()=>{ siLeaveFormToList(); }} />
+            onClose={()=>{ void siLeaveFormToList(); }} />
         )}
         {showCustPicker&&<SiCustomerPicker {...customerPickerProps} />}
         {siPrintPrompt}{siPrintPayPrompt}
@@ -121,8 +147,19 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
           </span>
         </div>
 
+        {kind === "sales" && !isQuote && !isDN && (
+          <SiHeldNotice
+            t={t}
+            bnL={bnL}
+            list
+            show={siView === "list" && siHeldInStorage}
+            onContinue={() => siOpenNew()}
+            onDiscard={siDiscardSuspended}
+          />
+        )}
+
         <div className="si-toolbar">
-          <button type="button"className="pm-btn pm-btn--primary"onClick={()=>{ if (siLeaveMinOk()) siOpenNew(); }} disabled={siSaving}>
+          <button type="button"className="pm-btn pm-btn--primary"onClick={()=>{ void Promise.resolve(siLeaveMinOk()).then((ok)=>{ if (ok) siOpenNew(); }); }} disabled={siSaving}>
             {newLabel}{kind==="sales"&&!siMobile?" (F4)":""}
           </button>
           {kind==="sales"&&canCustBalance&&<button type="button"className="pm-btn-secondary"onClick={()=>setLedgerWin(true)}> {bnL?"কাস্টমার লেজার":"Customer Ledger"}</button>}
@@ -503,7 +540,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
       {siPrintPrompt}{siPrintPayPrompt}
       <div onDoubleClick={siWin.toggleMax} style={docWinTitleChrome(siWin.max)}>
         <strong style={{ color: isSO ? "#0e7490" : isQuote ? "#b45309" : isDN ? "#6d28d9" : "#064e22" }}>{isSO?"SALES ORDER":isQuote?"QUOTATION":isDN?"DELIVERY NOTE":"SALES INVOICE"}{siInvoiceNo?` — ${siInvoiceNo}`:""}</strong>
-        <WindowButtons win={siWin} lang={lang} light onClose={()=>{ siLeaveFormToList(); }} />
+        <WindowButtons win={siWin} lang={lang} light onClose={()=>{ void siLeaveFormToList(); }} />
       </div>
       {siBatchAsk&&<BatchPickModal lang={lang} product={siBatchAsk.product} choices={siBatchAsk.choices} day={siForm?.invoiceDate||""} soonDays={batchExpirySettingsOf(shop).soonDays} onPick={c=>siBatchAsk.resolve(c)} onClose={()=>siBatchAsk.resolve(null)} />}
       {showCustPicker&&(
@@ -515,6 +552,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
       )}
       <style>{SI_CSS}</style>
       <div className="s4-doc-desktop-shell">
+      <SiHeldNotice t={t} bnL={bnL} show={siFormHeldNotice} onDiscard={siDiscardSuspended} />
       <SalesInvoiceDesktopForm
         baseCurrency={String(shop?.currency || "AED").trim().toUpperCase() || "AED"} rateApi={rateApiOf(shop)}
         lang={lang} t={t} shopId={shopId} shop={shop} products={products} customers={siPickCustomers} onSelectCustomer={siSelectCustomer} team={team} invoices={invoices} loyalty={siLoyalty}
@@ -526,13 +564,13 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
         sourceQuoteNo={sourceQuote?.invoiceNo||""}
         sourceIsDN={sourceQuote?.docKind==="delivery"}
         sourceKind={sourceQuote?.docKind||""}
-        onConvertQuote={(isQuote||isDN)&&onConvertQuote ? (inv)=>{ if (siLeaveUnsavedOk()) onConvertQuote(inv); } : undefined}
-        onConvertToDN={isSO&&onConvertToDN ? (inv)=>{ if (siLeaveUnsavedOk()) onConvertToDN(inv); } : undefined}
+        onConvertQuote={(isQuote||isDN)&&onConvertQuote ? (inv)=>{ void Promise.resolve(siLeaveUnsavedOk()).then((ok)=>{ if (ok) onConvertQuote(inv); }); } : undefined}
+        onConvertToDN={isSO&&onConvertToDN ? (inv)=>{ void Promise.resolve(siLeaveUnsavedOk()).then((ok)=>{ if (ok) onConvertToDN(inv); }); } : undefined}
         onSelectProduct={siSelectProduct} onChangeCurrentUnit={siChangeCurrentUnit} onAddCurrent={siAddCurrentItem} onDelLine={siDelLine}
         onOpenCustomerPicker={()=>setShowCustPicker(true)}
         onConfirm={siConfirm} onSaveDraft={siSaveDraft}
-        onClose={()=>{ siLeaveFormToList(); }}
-        onNew={()=>{ if (siLeaveUnsavedOk()) siOpenNew(); }}
+        onClose={()=>{ void siLeaveFormToList(); }}
+        onNew={()=>{ void Promise.resolve(siLeaveUnsavedOk()).then((ok)=>{ if (ok) siOpenNew(null, "", null, { forceBlank: true, keepHeld: true }); }); }}
         onOpenInvoice={siOpenFromDesktop}
         canEditInvoice={siCanEditDoc}
         onCancelInvoice={canCancelInv ? async (inv)=>{ if (await siCancel(inv)) setSiView("detail"); } : undefined}
@@ -545,6 +583,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
         adjustmentReasons={reasonsFor(normalizeAdjustments(shop?.adjustmentReasons), "sales").map((a)=>({ id:a.id, name:rowName(a, bnL) }))}
         onOpenProductMaster={onOpenProductMaster}
         toast={toast}
+        billReturns={billReturns}
         onOpenReminder={siOpenReminderForm}
         reminderForm={siReminderForm}
         onChangeReminder={setSiReminderForm}
@@ -590,7 +629,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
     ...(totals.adjustment?[[bnL?"সমন্বয়":"Adjustment", `${totals.adjustment>0?"+":"-"} ${siFmt2(Math.abs(totals.adjustment))}`]]:[]),
     ...(totals.roundOff?[["Round Off", `${totals.roundOff>0?"+":"-"} ${siFmt2(Math.abs(totals.roundOff))}`]]:[]),
   ];
-  const closeForm = ()=>{ siLeaveFormToList(); };
+  const closeForm = ()=>{ void siLeaveFormToList(); };
 
   return (
     <div ref={siRootRef} className="si-root"style={siRootStyle}>
@@ -604,6 +643,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
         <strong style={{ color:siAccent }}>{formTitle}{sourceQuote?` (${sourceQuote.invoiceNo})`:""}</strong>
         <span>{siInvoiceNo}</span>
       </div>
+      <SiHeldNotice t={t} bnL={bnL} show={siFormHeldNotice} onDiscard={siDiscardSuspended} />
 
       <div className="si-body">
         {mobileTypeOptions.length>1&&fPanel(t.si_invoiceType, <>
@@ -828,6 +868,53 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
               {totals.grand>0&&<div className={`si-paid-box${balance>0.01?" is-due":""}`}><span>{t.si_balanceDue}</span><span>{t.cur} {siFmt2(balance)}</span></div>}
             </>
           )}
+          {kind === "sales" && !isQuote && !isDN && !formIsSettled && !isForeignSale(siForm.currency, shop?.currency || "AED") && (() => {
+            const avail = partyReturnCredit(billReturns, siForm.customerId, siForm.customerName);
+            const priorAdv = editInvId ? siN2(invoices.find((inv) => inv.id === editInvId)?.advanceApplied) : 0;
+            const addCap = Math.max(0, totals.grand - priorAdv);
+            if (!(Math.min(avail, addCap) > 0.009)) return null;
+            return (
+              <PartyAdvanceApply
+                available={avail}
+                apply={!!siForm.applyPartyAdvance}
+                applyAmount={siForm.partyAdvanceAmt}
+                billTotal={addCap}
+                lang={lang}
+                cur={t.cur || "AED"}
+                onToggle={(on, maxUse) => {
+                  if (on) {
+                    setSiForm((p) => ({
+                      ...p,
+                      amountPaidBeforeAdvance: p.amountPaid,
+                      applyPartyAdvance: true,
+                      partyAdvanceAmt: String(maxUse),
+                      amountPaid: (() => {
+                        const next = Math.max(siN2(p.amountPaid), priorAdv + maxUse);
+                        return next ? siFmt2(next) : "";
+                      })(),
+                    }));
+                  } else {
+                    setSiForm((p) => ({
+                      ...p,
+                      applyPartyAdvance: false,
+                      partyAdvanceAmt: "",
+                      amountPaid: p.amountPaidBeforeAdvance ?? "",
+                      amountPaidBeforeAdvance: "",
+                    }));
+                  }
+                }}
+                onAmountChange={(v) => {
+                  const use = advanceUseAmount(true, v, avail, addCap);
+                  setSiForm((p) => {
+                    const base = p.amountPaidBeforeAdvance != null && p.amountPaidBeforeAdvance !== ""
+                      ? siN2(p.amountPaidBeforeAdvance) : siN2(p.amountPaid);
+                    const next = Math.max(base, priorAdv + use);
+                    return { ...p, partyAdvanceAmt: v, amountPaid: next ? siFmt2(next) : "" };
+                  });
+                }}
+              />
+            );
+          })()}
         </>)}
 
         {!isSO&&fPanel(` ${t.si_deliverySection}`, <>

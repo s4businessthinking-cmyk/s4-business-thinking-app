@@ -1,4 +1,7 @@
 import { siCalcLine, siN2, siFmt2, SI_UNITS, SI_STATUSES, SI_PAY, siProductRateRows, siCalcTotals, siInvoiceExtras, printPaymentVoucher, siR2, siUnitOptionsFor, generatePaymentVoucherHTML, generateSalesInvoiceHTML, siIsSettledPay } from "./salesInvoiceShared.js";
+import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
+import { partyReturnCredit } from "../returns/returnsDomain.js";
+import { isForeignSale } from "./siForex.js";
 import { useState, useRef, useMemo, useEffect } from "react";
 import { nsmatch, DEFAULT_PERMISSIONS, reserveShopSerial, deviceSerialTag, nextPartyCode, billLeaveGuard, applyInvoiceStockEffect, unlinkedStockOk, voucherParties, toVoucherView, PI_VOUCHER_METHODS, AutoTA } from "../shared/appShared.jsx";
 import { useEscapeKey, useWindowState, MinimizedChip, WindowButtons } from "../components/WindowChrome.jsx";
@@ -35,6 +38,7 @@ import { printWithSettings, loadPrintSettings, printHtmlDocument } from "../prin
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { withoutPeriodLock } from "../accounts/periodLock.js";
 import { CUSTOMER_PICKER_LIMIT, SO_PREFIX, QT_PREFIX, DN_PREFIX, SI_PREFIX, SO_STATUSES, QT_STATUSES, DN_STATUSES, siEmptyForm, migrateLegacyDeliveryNotes, siAddDays, siToday, QT_VALID_DAYS, qtIsExpired, siEmptyLine, siResolveRate, normCustomerType, printSalesInvoice, siDeliveryLines, sourceDocOf, printMoneyReceipt } from "./siHelpers.js";
+import { clearSiSuspended, loadSiSuspended } from "./siSuspendedDraft.js";
 import { SiCustomerPicker } from "./SiCustomerPicker.jsx";
 import { SiItemsTable } from "./SiItemsTable.jsx";
 import { renderSiScreens } from "./renderSiScreens.jsx";
@@ -107,21 +111,6 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
 
   const { bumpShopSiSerial, reserveSiInvoiceNo, siLoadDoc, siOpenEdit, siOpenNew, siPreviewNextInvoiceNo } = createSiNumbering({ DOC_PREFIX, customers, editInvId, invoices, isDN, isOwner, isQuote, isSO, kind, lang, profile, serialField, serialRe, setEditInvId, setSiCurrent, setSiForm, setSiInvoiceNo, setSiLines, setSiView, setSourceQuote, shop, shopId, siEmptyCurrent, siInvoiceNo, siLoadedPaidRef, siSnapRef, team, toast, user });
   useEffect(()=>{
-    if (!openNewRequest) return;
-    onOpenNewHandled?.();
-    if (kind!=="sales" || siView==="form") return;
-    siOpenNew(openNewCustomer);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openNewRequest]);
-  useEffect(() => {
-    if (!openBranchSalesRequest?.at) return;
-    onOpenBranchSalesHandled?.();
-    if (kind !== "sales") return;
-    const { branchId, branchName } = openBranchSalesRequest;
-    siOpenNew(null, "", branchId ? { stockLocation: branchId, stockLocationName: branchName || branchId } : null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openBranchSalesRequest?.at]);
-  useEffect(()=>{
     if (!voucherRequest) return;
     onVoucherHandled?.();
     if (kind==="sales") setReceiptWin({});
@@ -135,6 +124,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
       onQuoteConvertHandled?.();
       return;
     }
+    // Keep any Hold parked; convert opens its own form.
     siLoadDoc(quoteToConvert);
     // Delivery notes store every line at 0% VAT; the invoice needs each product's real VAT rate.
     if (!isDN && (quoteToConvert.docKind==="delivery" || quoteToConvert.invoiceType==="delivery")) {
@@ -165,10 +155,45 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
 
   const { siAddCurrentItem, siAutoDisc, siChangeCurrentUnit, siDelLine, siFindProduct, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siUpd } = createSiLineActions({ canManageCustomers, customers, isDN, isQuote, kind, lang, onCustomerCreated, products, setShowCustPicker, setSiBatchAsk, setSiCurrent, setSiEditLineId, setSiForm, setSiLines, shopId, siCurrent, siEditLineId, siEmptyCurrent, siForm, siLines, siNameRef, siCodeRef, siQtyRef, t, toast, user });
 
-  const { customerPickerProps, siCanDeleteDoc, siCanEditDoc, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siOpenFromDesktop, siPickCustomers, siPrint, siDocHtml } = useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, editInvId, invoices, isDN, isOwner, isQuote, kind, lang, productFromMaster, receipts, setEditInvId, setLedgerWin, setSelInv, setShowCustPicker, setSiCurrent, setSiForm, setSiInvoiceNo, setSiLines, setSiNavReturn, setSiOpenParty, setSiSearch, setSiView, setSourceQuote, shop, siColorPrint, siCurrent, siEmptyCurrent, siForm, siLines, siMobile, siNavReturn, siOpenEdit, siOpenParty, siPerm, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siShowCode, siSnapRef, siView, siWin, t, user });
+  const { customerPickerProps, siCanDeleteDoc, siCanEditDoc, siApplySuspended, siDiscardSuspended, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siOpenFromDesktop, siPickCustomers, siPrint, siDocHtml, siSuspendedResume, hasSiSuspended } = useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, editInvId, invoices, isDN, isOwner, isQuote, kind, lang, productFromMaster, receipts, setEditInvId, setLedgerWin, setSelInv, setShowCustPicker, setSiCurrent, setSiForm, setSiInvoiceNo, setSiLines, setSiNavReturn, setSiOpenParty, setSiSearch, setSiView, setSourceQuote, shop, shopId, siColorPrint, siCurrent, siEmptyCurrent, siForm, siInvoiceNo, siLines, siMobile, siNavReturn, siOpenEdit, siOpenParty, siPerm, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siShowCode, siSnapRef, siView, siWin, t, toast, user });
+
+  const siOpenNewWrapped = (customer = null, justSavedNo = "", branchOverride = null, opts = null) => {
+    const forceBlank = opts === true || opts?.forceBlank;
+    const keepHeld = !!opts?.keepHeld;
+    if (!forceBlank && !customer && !justSavedNo && !branchOverride && hasSiSuspended?.()) {
+      siApplySuspended(loadSiSuspended(shopId, kind));
+      setSiView("form");
+      return;
+    }
+    if (customer || justSavedNo || (!keepHeld && (forceBlank || branchOverride))) clearSiSuspended(shopId, kind);
+    siOpenNew(customer, justSavedNo, branchOverride);
+  };
+
+  useEffect(()=>{
+    if (!openNewRequest) return;
+    onOpenNewHandled?.();
+    if (kind!=="sales" || siView==="form") return;
+    if (openNewCustomer) siOpenNewWrapped(openNewCustomer);
+    else siOpenNewWrapped();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openNewRequest]);
+  useEffect(() => {
+    if (!openBranchSalesRequest?.at) return;
+    onOpenBranchSalesHandled?.();
+    if (kind !== "sales") return;
+    const { branchId, branchName } = openBranchSalesRequest;
+    // Keep any Hold parked; branch sale opens its own blank bill.
+    siOpenNewWrapped(
+      null,
+      "",
+      branchId ? { stockLocation: branchId, stockLocationName: branchName || branchId } : null,
+      { forceBlank: true, keepHeld: true },
+    );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openBranchSalesRequest?.at]);
 
   useEscapeKey(() => {
-    if (siView==="form") siLeaveFormToList();
+    if (siView==="form") void siLeaveFormToList();
     else if (siView==="detail") siLeaveDetail();
   }, { enabled: siView!=="list" && !siWin.min, level: siView==="form" ? 2 : 1 });
 
@@ -178,7 +203,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     const customer = saved?.customerId ? customers.find(c=>c.id===saved.customerId) : null;
     if (autoWhatsAppDue({ kind, saved, prior, customer })) siAutoShare.startAuto(siWhatsAppDoc(saved), saved.invoiceNo || "");
   };
-  const { siConfirm, siSaveDraft } = createSiSaveActions({ onInvoiceSaved: siOnInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user });
+  const { siConfirm, siSaveDraft } = createSiSaveActions({ onInvoiceSaved: siOnInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew: siOpenNewWrapped, siPrint, siSaveLockRef, sourceQuote, t, toast, user });
 
   const siHasPrintableLines = siLines.some((it) => String(it.name || "").trim());
   const siRequestPrint = (inv) => {
@@ -255,7 +280,18 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   const formIsSettled  = siIsSettledPay(siForm.paymentMethod, siForm.cashPartial);
   const totals=formIsDelivery ? siCalcTotals(siDeliveryLines(siLines), false) : siCalcTotals(siLines, formIsTax, siInvoiceExtras(siForm));
   // cash / bank / card: auto fully paid; delivery: 0; credit / cheque / partial-cash: typed amount
-  const formPaid = formIsDelivery || isQuote ? 0 : formIsSettled ? totals.grand : siN2(siForm.amountPaid);
+  // Live Bal. = max(typed paid, priorAdvance + new advance) — same floor as save.
+  const priorAdvanceLive = editInvId ? siN2(invoices.find((inv) => inv.id === editInvId)?.advanceApplied) : 0;
+  const liveAdvanceAdd = (!formIsDelivery && !isQuote && kind === "sales" && !formIsSettled
+    && !isForeignSale(siForm.currency, shop?.currency || "AED"))
+    ? advanceUseAmount(siForm.applyPartyAdvance, siForm.partyAdvanceAmt,
+      partyReturnCredit(billReturns, siForm.customerId, siForm.customerName),
+      Math.max(0, totals.grand - priorAdvanceLive))
+    : 0;
+  const liveAdvanceTotal = priorAdvanceLive + liveAdvanceAdd;
+  const formPaid = formIsDelivery || isQuote ? 0
+    : formIsSettled ? totals.grand
+    : Math.min(Math.max(siN2(siForm.amountPaid), liveAdvanceTotal), Math.max(totals.grand, 0));
   const balance  = Math.max(0, totals.grand - formPaid);
   // Loyalty points of the bill's customer (read-only) and the customer display window (does nothing unless it is open).
   // W01: the godowns a bill can sell from, and what each holds (nothing loaded for a main-only shop)
@@ -300,7 +336,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
       return { it, net: qty>0 ? (gross - disc)/qty : siN2(it.unitPrice) };
     });
   };
-  const siOpenInvoice = (inv) => { if (!siLeaveMinOk()) return; setSelInv(inv); setSiView("detail"); };
+  const siOpenInvoice = (inv) => { void Promise.resolve(siLeaveMinOk()).then((ok) => { if (ok) { setSelInv(inv); setSiView("detail"); } }); };
   useEffect(() => {
     // openInvoiceId is shared across sales/quotation/delivery/salesOrder (same shared tab, different `kind`) —
     // the id is only ever meaningful within the kind it was set for, so no extra `kind`check is needed here.
@@ -356,5 +392,5 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   };
   const siRootStyle = siFitH && !siMobile ? { height:siFitH } : undefined;
 
-  return <>{renderSiScreens({ listFilter: siListFilter, onStartReturn, siLocations, siLocStock, STATUSES, balance, billReturns, bnL, branchLocked, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv, canSeeCost, canViewAllInvoices: isOwner || canViewAllInvoices, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, products, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew, siOpenParty, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, profile, wideDesktop })}{siAutoShare.dialogs}</>;
+  return <>{renderSiScreens({ listFilter: siListFilter, onStartReturn, siLocations, siLocStock, STATUSES, balance, billReturns, bnL, branchLocked, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv, canSeeCost, canViewAllInvoices: isOwner || canViewAllInvoices, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, products, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew: siOpenNewWrapped, siDiscardSuspended, siSuspendedResume, siOpenParty, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, profile, wideDesktop })}{siAutoShare.dialogs}</>;
 }

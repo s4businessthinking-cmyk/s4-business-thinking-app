@@ -152,23 +152,47 @@ export function planPartyReturnSettlement({
   };
 }
 
-/** Live purchase-return cash credit still owed by a vendor (not yet netted into bill dues). */
-export function vendorReturnCredit(returns, vendorId, vendorName) {
+/**
+ * When return-credit apply falls short after the bill was already saved, strip the unapplied slice
+ * from amountPaid / advanceApplied so ledger cash matches allocations.
+ */
+export function invoiceAfterAdvanceShortfall(inv, shortfall) {
+  const short = r2(Math.max(0, n2(shortfall)));
+  if (!(short > 0.009) || !inv) return null;
+  const amountPaid = r2(Math.max(0, n2(inv.amountPaid) - short));
+  const advanceApplied = r2(Math.max(0, n2(inv.advanceApplied) - short));
+  const balanceDue = r2(Math.max(0, n2(inv.grandTotal) - amountPaid));
+  let status = inv.status;
+  if (!["draft", "cancelled"].includes(String(status || ""))) {
+    status = balanceDue < 0.01 ? "paid" : amountPaid > 0.009 ? "partial" : "confirmed";
+  }
+  const settleKind = advanceApplied > 0.009 && balanceDue < 0.01 ? "return"
+    : (inv.settleKind === "warranty" ? "warranty" : "");
+  return { amountPaid, balanceDue, status, settleKind, advanceApplied };
+}
+
+/** Live return refund credit still on the party (not yet applied to a bill). Vendor or customer. */
+export function partyReturnCredit(returns, partyId, partyName) {
   return r2((returns || []).reduce((t, r) => {
     if (!r || r.status === "cancelled" || !(n2(r.refundAmount) > 0.009)) return t;
-    const match = vendorId ? r.partyId === vendorId : !!vendorName && r.partyName === vendorName;
+    const match = partyId ? r.partyId === partyId : !!partyName && r.partyName === partyName;
     return match ? t + n2(r.refundAmount) : t;
   }, 0));
 }
 
-/** Oldest-first slices of live PR refund credit, for consuming against a cheque/payment. */
-export function takeVendorReturnCredits(returns, vendorId, vendorName, amount) {
+/** @deprecated use partyReturnCredit — same logic for vendors. */
+export function vendorReturnCredit(returns, vendorId, vendorName) {
+  return partyReturnCredit(returns, vendorId, vendorName);
+}
+
+/** Oldest-first slices of live return refund credit (vendor or customer). */
+export function takePartyReturnCredits(returns, partyId, partyName, amount) {
   let left = r2(amount);
   const out = [];
   if (!(left > 0.009)) return out;
   const list = (returns || [])
     .filter((r) => r && r.status !== "cancelled" && n2(r.refundAmount) > 0.009)
-    .filter((r) => (vendorId ? r.partyId === vendorId : !!vendorName && r.partyName === vendorName))
+    .filter((r) => (partyId ? r.partyId === partyId : !!partyName && r.partyName === partyName))
     .sort((a, b) => String(a.returnDate || a.createdAt || "").localeCompare(String(b.returnDate || b.createdAt || "")));
   for (const r of list) {
     if (left <= 0.009) break;
@@ -178,6 +202,52 @@ export function takeVendorReturnCredits(returns, vendorId, vendorName, amount) {
     left = r2(left - take);
   }
   return out;
+}
+
+/** @deprecated use takePartyReturnCredits */
+export function takeVendorReturnCredits(returns, vendorId, vendorName, amount) {
+  return takePartyReturnCredits(returns, vendorId, vendorName, amount);
+}
+
+/**
+ * Apply leftover return refund credit onto a new/open bill (SI or PI) without cash movement.
+ * Caller sets amountPaid on the invoice; this only patches returns so ledger sumApplied matches.
+ */
+export function planApplyReturnCreditToInvoice({
+  returns = [],
+  partyId = null,
+  partyName = "",
+  invoiceId = "",
+  invoiceNo = "",
+  supplierInvoiceNo = "",
+  amount = 0,
+}) {
+  const takes = takePartyReturnCredits(returns, partyId, partyName, amount);
+  const returnPatches = [];
+  let applied = 0;
+  for (const { ret, amount: take } of takes) {
+    applied = r2(applied + take);
+    const prevAllocs = (ret.appliedAllocations || []).length
+      ? ret.appliedAllocations
+      : (n2(ret.appliedToInvoice) > 0.009
+        ? [{ invoiceId: ret.invoiceId, invoiceNo: ret.invoiceNo || "", amount: n2(ret.appliedToInvoice) }]
+        : []);
+    const newRefund = r2(n2(ret.refundAmount) - take);
+    returnPatches.push({
+      id: ret.id,
+      prev: ret,
+      appliedToInvoice: r2(n2(ret.appliedToInvoice) + take),
+      appliedAllocations: mergeAllocations(prevAllocs, [{
+        invoiceId,
+        invoiceNo,
+        supplierInvoiceNo: supplierInvoiceNo || "",
+        amount: take,
+      }]),
+      refundAmount: newRefund,
+      clearRefundVoucher: newRefund <= 0.009,
+    });
+  }
+  return { applied, returnPatches };
 }
 
 function mergeAllocations(prev, add) {

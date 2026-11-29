@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { grnLabel, planPartyReturnSettlement, planSettleLeftoverReturnCredits, poGrnFieldsFromInvoice, returnsAsLedgerVouchers, returnedQtyByLine, validateReturnItems, vendorReturnCredit } from "./returnsDomain.js";
+import { grnLabel, invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditToInvoice, planPartyReturnSettlement, planSettleLeftoverReturnCredits, poGrnFieldsFromInvoice, returnsAsLedgerVouchers, returnedQtyByLine, validateReturnItems, vendorReturnCredit } from "./returnsDomain.js";
 
 describe("returns ledger + qty", () => {
   it("shows refund-only credit notes without settling AR", () => {
@@ -113,5 +113,58 @@ describe("party return settlement → cheque/last balance", () => {
     assert.equal(leftover.invoicePatches[0].balanceDue, 0);
     assert.equal(leftover.invoicePatches[0].status, "paid");
     assert.equal(leftover.invoicePatches[0].settleKind, "return");
+  });
+});
+
+describe("apply leftover return credit onto next SI/PI", () => {
+  it("partyReturnCredit sums live refundAmount for the party only", () => {
+    const returns = [
+      { id: "a", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 30 },
+      { id: "b", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 20 },
+      { id: "c", status: "cancelled", partyId: "c1", partyName: "A", refundAmount: 99 },
+      { id: "d", status: "confirmed", partyId: "c2", partyName: "B", refundAmount: 40 },
+    ];
+    assert.equal(partyReturnCredit(returns, "c1", "A"), 50);
+    assert.equal(partyReturnCredit(returns, null, "A"), 50);
+    assert.equal(partyReturnCredit(returns, "c2", "B"), 40);
+  });
+
+  it("planApplyReturnCreditToInvoice oldest-first and keeps appliedAllocations for ledger sumApplied", () => {
+    const returns = [
+      { id: "r2", status: "confirmed", partyId: "c1", partyName: "A", invoiceId: "old", invoiceNo: "SI-OLD",
+        appliedToInvoice: 10, refundAmount: 25, returnDate: "2026-02-01",
+        appliedAllocations: [{ invoiceId: "old", invoiceNo: "SI-OLD", amount: 10 }] },
+      { id: "r1", status: "confirmed", partyId: "c1", partyName: "A", invoiceId: "src", invoiceNo: "SI-SRC",
+        appliedToInvoice: 0, refundAmount: 40, returnDate: "2026-01-01" },
+    ];
+    const plan = planApplyReturnCreditToInvoice({
+      returns, partyId: "c1", partyName: "A",
+      invoiceId: "new1", invoiceNo: "SI-NEW", amount: 50,
+    });
+    assert.equal(plan.applied, 50);
+    assert.equal(plan.returnPatches.length, 2);
+    assert.equal(plan.returnPatches[0].id, "r1");
+    assert.equal(plan.returnPatches[0].refundAmount, 0);
+    assert.equal(plan.returnPatches[0].appliedToInvoice, 40);
+    assert.deepEqual(plan.returnPatches[0].appliedAllocations.map((a) => [a.invoiceId, a.amount]), [["new1", 40]]);
+    assert.equal(plan.returnPatches[1].id, "r2");
+    assert.equal(plan.returnPatches[1].refundAmount, 15);
+    assert.equal(plan.returnPatches[1].appliedToInvoice, 20);
+    assert.deepEqual(
+      plan.returnPatches[1].appliedAllocations.map((a) => [a.invoiceId, a.amount]).sort(),
+      [["new1", 10], ["old", 10]],
+    );
+  });
+
+  it("invoiceAfterAdvanceShortfall strips unapplied advance from paid bill", () => {
+    const fix = invoiceAfterAdvanceShortfall({
+      grandTotal: 100, amountPaid: 100, balanceDue: 0, status: "paid",
+      advanceApplied: 40, settleKind: "return",
+    }, 40);
+    assert.equal(fix.amountPaid, 60);
+    assert.equal(fix.advanceApplied, 0);
+    assert.equal(fix.balanceDue, 40);
+    assert.equal(fix.status, "partial");
+    assert.equal(fix.settleKind, "");
   });
 });

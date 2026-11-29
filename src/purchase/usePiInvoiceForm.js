@@ -1,6 +1,7 @@
 import { STALE_DRAFT_MS, cancelStaleClear, scheduleStaleClear } from "../utils/staleDraftClear.js";
 import { STOCK_AFFECTING_INVOICE_STATUSES, billLeaveGuard, piFmt2, piN2 } from "../shared/appShared.jsx";
 import { clearPiSuspended, loadPiSuspended, piSuspendHasContent, savePiSuspended } from "./piSuspendedDraft.js";
+import { askBillHoldLeave } from "../utils/billHoldLeave.js";
 import { batchReasons, nextBatchNo, rateOf } from "./purchaseOptions.js";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
 import { isBranchTransferBill } from "../branch-transfer/branchTransferDomain.js";
@@ -53,10 +54,12 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
   const piOpenNew = (opts) => {
     const justSavedNo = typeof opts === "string" ? opts : opts?.afterSaveNo;
     if (justSavedNo != null && justSavedNo !== false) {
+      clearPiSuspended(shopId);
       piOpenNewBlank(justSavedNo);
       return;
     }
     const forceBlank = opts === true || opts?.forceBlank;
+    const keepHeld = !!opts?.keepHeld;
     if (!forceBlank) {
       const suspended = loadPiSuspended(shopId);
       if (suspended) {
@@ -66,7 +69,7 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
         return;
       }
     }
-    if (forceBlank && loadPiSuspended(shopId)) {
+    if (forceBlank && loadPiSuspended(shopId) && !keepHeld) {
       toast(
         lang === "bn"
           ? "অসমাপ্ত ক্রয় বিল আছে — আগে সেভ/কনফার্ম করুন অথবা Discard চাপুন।"
@@ -75,7 +78,7 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
       );
       return;
     }
-    clearPiSuspended(shopId);
+    if (!keepHeld) clearPiSuspended(shopId);
     piOpenNewBlank();
   };
 
@@ -115,7 +118,7 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
   useEffect(()=>{
     if (!purchaseSource?.doc) return;
     onPurchaseSourceHandled?.();
-    clearPiSuspended(shopId);
+    // Keep any Hold parked; PO/GRN opens a separate blank bill.
     setPiSuspendedResume(false);
     const { kind:srcKind, doc, lines } = purchaseSource;
     setPiInvoiceNo(piPreviewNextInvoiceNo());
@@ -141,7 +144,9 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
     const fxRate = inv.currency && Number(inv.exchangeRate) > 0 ? Number(inv.exchangeRate) : 1;
     const fxBack = (v) => String(parseFloat((Number(v||0)/fxRate).toFixed(4)));
     setPiForm({ invoiceDate:inv.invoiceDate, entryDate:inv.entryDate||String(inv.createdAt||"").slice(0,10)||inv.invoiceDate, supplierInvoiceNo:inv.supplierInvoiceNo||"", refNo:inv.refNo||"", locationId:inv.locationId||"", currency:fxRate!==1?inv.currency:"", exchangeRate:fxRate!==1?String(inv.exchangeRate):"", vendorId:inv.vendorId||"", vendorName:inv.vendorName||"", vendorMobile:inv.vendorMobile||"", vendorAddress:inv.vendorAddress||"", vendorTrn:inv.vendorTrn||"", paymentMethod:inv.paymentMethod||"cash", paymentBank:inv.paymentBank||"", amountPaid:(inv.paymentMethod||"cash")!=="cash"&&inv.amountPaid>0?fxBack(inv.amountPaid):"", note:inv.note||"",
-      adjustment:piN2(inv.adjustment)?(fxRate!==1?String(inv.fcAdjustment ?? fxBack(inv.adjustment)):String(inv.adjustment)):"", adjustmentReasonId:inv.adjustmentReasonId||"", adjustmentReason:inv.adjustmentReason||"" });
+      adjustment:piN2(inv.adjustment)?(fxRate!==1?String(inv.fcAdjustment ?? fxBack(inv.adjustment)):String(inv.adjustment)):"", adjustmentReasonId:inv.adjustmentReasonId||"", adjustmentReason:inv.adjustmentReason||"",
+      // Do not pre-check advance: leftover avail is only unspent refund; prior advanceApplied is kept on save.
+      applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"" });
     setPiLines((inv.items||[]).map(it=>({ id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`, productId:it.productId||null, name:it.name||"", code:it.code||"", brand:it.brand||"", qty:String(it.qty||""), unit:it.unit||"Pcs", unitCost:fxRate!==1?String(it.fcUnitCost ?? fxBack(it.unitCost)):String(it.unitCost||""), discountPerc:String(it.discountPerc??"0"), discountFlat:it.discountFlat?(fxRate!==1?String(it.fcDiscountFlat ?? fxBack(it.discountFlat)):String(it.discountFlat)):"", taxPerc:String(it.taxPerc??"5"), salePrice:String(it.salePrice||""), serialNo:it.serialNo||"", ...(it.batchNo?{ batchNo:it.batchNo, batchReasons:it.batchReasons||[], expiryDate:it.expiryDate||"" }:{}) })));
     setPiCurrent(piEmptyCurrent());
     clearPiSuspended(shopId);
@@ -150,7 +155,7 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
   };
 
   // ── Form helpers ──
-  const piUpd=(k,v)=>setPiForm(p=>({...p,[k]:v}));
+  const piUpd=(k,v)=>setPiForm(p=>(k && typeof k==="object" && v===undefined ? { ...p, ...k } : { ...p, [k]:v }));
   const piDelLine=(id)=>{
     setPiLines(p=>p.filter(it=>it.id!==id));
     if (piEditLineId===id) { setPiEditLineId(null); setPiCurrent(piEmptyCurrent()); }
@@ -231,13 +236,40 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
     if (!editInvoiceId) return piSuspendHasContent(piForm, piLines, piCurrent);
     return piSnapRef.current !== piSnapKey();
   };
-  const piPersistSuspendedIfDirty = () => {
-    if (!piIsDirty()) return;
-    const saved = savePiSuspended(shopId, { piForm, piLines, piCurrent, piInvoiceNo, editInvoiceId });
-    if (saved) setPiSuspendedResume(true);
+  const piClearFormMemory = () => {
+    setPiForm(piEmptyForm());
+    setPiLines([]);
+    setPiCurrent(piEmptyCurrent());
+    setEditInvoiceId(null);
+    setPiSource(null);
+    setPiInvoiceNo("");
+    setVendorSearchQ("");
+    setVendorDropOpen(false);
+    piSnapRef.current = null;
   };
-  const piLeaveUnsavedOk = () => {
-    piPersistSuspendedIfDirty();
+  const piLeaveUnsavedOk = async () => {
+    if (!piIsDirty()) return true;
+    const choice = await askBillHoldLeave({ lang, kind: "purchase" });
+    if (choice === "stay") return false;
+    if (choice === "hold") {
+      const saved = savePiSuspended(shopId, { piForm, piLines, piCurrent, piInvoiceNo, editInvoiceId });
+      if (!saved) {
+        toast(
+          lang === "bn"
+            ? "Hold সেভ হয়নি — বিল এখানেই রাখা হয়েছে।"
+            : "Could not save Hold — bill kept on this screen.",
+          "err",
+        );
+        return false;
+      }
+      // Parked for list Continue — not an active in-form resume.
+      setPiSuspendedResume(false);
+      piClearFormMemory();
+      return true;
+    }
+    clearPiSuspended(shopId);
+    setPiSuspendedResume(false);
+    piClearFormMemory();
     return true;
   };
   const piRestoreLedgerIfNeeded = () => {
@@ -251,8 +283,8 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
     setPiView("list");
     piRestoreLedgerIfNeeded();
   };
-  const piLeaveFormToList = () => {
-    if (!piLeaveUnsavedOk()) return false;
+  const piLeaveFormToList = async () => {
+    if (!(await piLeaveUnsavedOk())) return false;
     setPiView("list");
     piRestoreLedgerIfNeeded();
     return true;
@@ -267,9 +299,9 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
     const inFolder = piMobile && piView==="list" && !!piOpenParty;
     if (piView==="list" && !inPayment && !inFolder) return undefined;
     const guard = {
-      leave: () => piView!=="form" || piLeaveUnsavedOk(),
+      leave: () => (piView !== "form" ? true : piLeaveUnsavedOk()),
       back: () => {
-        if (piView==="form") { piLeaveFormToList(); }
+        if (piView==="form") { void piLeaveFormToList(); }
         else if (piView==="detail") { piLeaveDetail(); }
         else if (inPayment) {
           setPmtView("list"); setSelVoucher(null); setPmtPrefillVendorId(null);
@@ -303,25 +335,15 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
     };
   }, [piView]);
 
-  const prevPiViewRef = useRef(piView);
-  useEffect(() => {
-    const prev = prevPiViewRef.current;
-    if (prev === "form" && piView !== "form" && piIsDirty("form")) {
-      const saved = savePiSuspended(shopId, { piForm, piLines, piCurrent, piInvoiceNo, editInvoiceId });
-      if (saved) setPiSuspendedResume(true);
-    }
-    prevPiViewRef.current = piView;
-  }, [piView, piForm, piLines, piCurrent, piInvoiceNo, editInvoiceId, shopId]);
-
   // A minimized bill must be confirmed away before the list opens another one.
-  const piLeaveMinOk = () => {
+  const piLeaveMinOk = async () => {
     if (!(piWin.min && piView==="form")) return true;
-    if (!piLeaveUnsavedOk()) return false;
+    if (!(await piLeaveUnsavedOk())) return false;
     piWin.restore();
     return true;
   };
   useEscapeKey(() => {
-    if (piView==="form") { piLeaveFormToList(); }
+    if (piView==="form") { void piLeaveFormToList(); }
     else if (piView==="detail") { piLeaveDetail(); }
     else {
       setPmtView("list"); setSelVoucher(null); setPmtPrefillVendorId(null);
@@ -342,8 +364,8 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
     if (st === "draft") return canEditDraftPurchase;
     return canEditConfirmedPurchase;
   };
-  const piOpenFromDesktop = (inv) => {
-    if (!piLeaveUnsavedOk()) return;
+  const piOpenFromDesktop = async (inv) => {
+    if (!(await piLeaveUnsavedOk())) return;
     // Every saved bill (paid, cancelled, opening balance, branch transfer too) opens on the desktop form read-only,
     // so < > keep stepping through them; the form shows Edit only where piCanEditInv allows.
     piOpenEdit(inv, { viewOnly:true });

@@ -19,6 +19,8 @@ import ProductInvoiceEntryInfo from "../sales-invoice/ProductInvoiceEntryInfo.js
 import { ProductTypeaheadInput } from "../components/ProductTypeaheadInput.jsx";
 import PurchaseInvoiceDesktopForm from "./PurchaseInvoiceDesktopForm.jsx";
 import { fmtDate } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
+import PartyAdvanceApply, { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
+import { partyReturnCredit } from "../returns/returnsDomain.js";
 import StockBadge from "../inventory/StockBadge.jsx";
 import { UAE_BANKS, amountToWordsAED } from "../cheque/chequeConfig.js";
 import { bankChoicesForShop, shopBankAccountName } from "../ledger/ledgerShopOpts.js";
@@ -39,20 +41,30 @@ import DateField from "../components/DateField.jsx";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
 import { loadPiSuspended } from "./piSuspendedDraft.js";
 
-function PiSuspendedNotice({ t, onDiscard, show }) {
+function PiSuspendedNotice({ t, bnL, onDiscard, onContinue, show, list }) {
   if (!show) return null;
   return (
-    <div className="pm-hint" style={{ margin: "8px 10px 0", padding: "10px 12px", border: "1px solid #f59e0b", background: "#fffbeb", borderRadius: 8, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+    <div className="pm-hint" style={{ margin: list ? "8px 0" : "8px 10px 0", padding: "10px 12px", border: "1px solid #f59e0b", background: "#fffbeb", borderRadius: 8, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
       <span style={{ flex: "1 1 200px", color: "#92400e" }}>{t.pi_suspendedBanner}</span>
-      <button type="button" className="pm-btn pm-btn--danger" style={{ minHeight: 32 }} onClick={onDiscard}>
-        {t.pi_discardSuspended}
-      </button>
+      <div style={{ display: "flex", gap: 8 }}>
+        {onContinue && (
+          <button type="button" className="pm-btn pm-btn--primary" style={{ minHeight: 32 }} onClick={onContinue}>
+            {t.bill_continueHeld || (bnL ? "চালিয়ে যান" : "Continue")}
+          </button>
+        )}
+        <button type="button" className="pm-btn pm-btn--danger" style={{ minHeight: 32 }} onClick={onDiscard}>
+          {t.pi_discardSuspended}
+        </button>
+      </div>
     </div>
   );
 }
 
 export function renderPiScreens({ listFilter = null, onStartReturn, onProductPatched, onScanBill, balance, billReturns, bnL, can, canManagePurchase, canVendorPayments, canViewSupplierLedger, chqHandover, chqHandoverSaving, chqWizard, editInvoiceId, filteredVendorOpts, getRelatedPayments, getVendorOpenInvoices, invoices, isDesktop, isOwner, lang, onOpenChequePrinter, onOpenProductMaster, openChequeHandover, openVoucherInChequePrinter, paid, payments, piAccent, piAddCurrentItem, piBadge, piBaseCur, piBtTag, piCanEditInv, piCancelInv, piCancelPaymentVoucher, piChangeCurrentUnit, piClearVendor, piConfirm, piCurrent, piDelLine, piDelete, piDeletePaymentVoucher, piDiscardSuspended, piEarlyDuplicateCheck, piEditLine, piEditLineId, piFiltered, piForm, piFormatPaymentNo, piGoToMakePayment, piGroupMode, piInvoiceNo, piKPIs, piLeaveDetail, piLeaveFormToList, piLeaveMinOk, piLeaveUnsavedOk, piLedgerHidden, piLedgerPartyKey, setPiLedgerPartyKey, piLines, piLoading, piMatchBlock, piMaxLocalPaymentSerial, piMobile, piMoneyInvoices, piNameRef, piOpenEdit, piOpenFromDesktop, piOpenInvoice, piOpenNew, piOpenParty, piPickVendor, piQtyRef, piRootRef, piRootStyle, piRowDue, piSaveChequeHandover, piSaveDraft, piSavePaymentVoucher, piSaving, piSearch, piSelectProduct, piSetVoucherChequeStatus, piSource, piStatusF, piSubTab, piSuspendedResume, piUpd, piView, piWin, pickVendors, pmtEditSnapshot, pmtLoading, pmtPrefillInvoiceId, pmtPrefillVendorId, pmtSaving, pmtView, printChequeHandover, printChequePaymentVoucher, products, purchaseOpts, savePurchaseOptions, selInvoice, selVoucher, setChqHandover, setChqWizard, setPiCurrent, setPiEditLineId, setPiForm, setPiGroupMode, setPiLedgerHidden, setPiLines, setPiNavReturn, setPiOpenParty, setPiSearch, setPiStatusF, setPiSubTab, setPiView, setPmtEditSnapshot, setPmtPrefillInvoiceId, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, setVendorDropOpen, setVendorSearchQ, setBillReturns, setInvoices, shop, shopId, t, th, toast, totals, user, vendorDropOpen, vendorSearchQ, vendorSearchRef, vendors, wideDesktop, withSupRefs }) {
-  const piSuspendedNotice = (piView === "form" && !editInvoiceId && (piSuspendedResume || !!loadPiSuspended(shopId)));
+  const piHeldInStorage = !!loadPiSuspended(shopId);
+  // Form banner only while actively resumed — not on blank/PO bill while Hold sits in storage.
+  const piSuspendedNotice = (piView === "form" && !editInvoiceId && !!piSuspendedResume && piHeldInStorage);
+  const piListHeldNotice = piView === "list" && piSubTab === "invoices" && piHeldInStorage;
   const applyVendorReturnCreditSettle = async (p) => {
     const plan = await settleLeftoverVendorReturnCredits({
       returns: billReturns,
@@ -117,7 +129,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
         {piView==="form"&&piWin.min&&(
           <MinimizedChip lang={lang} onRestore={piWin.restore}
             title={`PURCHASE INVOICE ${piInvoiceNo||""}`}
-            onClose={()=>{ piLeaveFormToList(); }} />
+            onClose={()=>{ void piLeaveFormToList(); }} />
         )}
 
         {!pmtSubView&&(
@@ -127,10 +139,21 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
           </div>
         )}
 
+        {!pmtSubView && (
+          <PiSuspendedNotice
+            t={t}
+            bnL={bnL}
+            list
+            show={piListHeldNotice}
+            onContinue={() => piOpenNew()}
+            onDiscard={piDiscardSuspended}
+          />
+        )}
+
         {!pmtSubView&&(
           <div className="si-toolbar">
             {canManagePurchase&&piSubTab==="invoices"&&(
-              <button type="button"className="pm-btn pm-btn--primary"onClick={()=>{ if (piLeaveMinOk()) piOpenNew(); }} disabled={piSaving}>
+              <button type="button"className="pm-btn pm-btn--primary"onClick={()=>{ void Promise.resolve(piLeaveMinOk()).then((ok)=>{ if (ok) piOpenNew(); }); }} disabled={piSaving}>
                 {piSaving?"...":(bnL?"+ নতুন ইনভয়েস":"+ New Invoice")}{!piMobile&&!piSaving?" (F3)":""}
               </button>
             )}
@@ -561,10 +584,10 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
       <style>{SI_CSS}</style>
       <div onDoubleClick={piWin.toggleMax} style={docWinTitleChrome(piWin.max)}>
         <strong style={{ color: "#c2410c" }}>PURCHASE INVOICE{piInvoiceNo?` — ${piInvoiceNo}`:""}</strong>
-        <WindowButtons win={piWin} lang={lang} light onClose={()=>{ piLeaveFormToList(); }} />
+        <WindowButtons win={piWin} lang={lang} light onClose={()=>{ void piLeaveFormToList(); }} />
       </div>
       <div className="s4-doc-desktop-shell">
-      <PiSuspendedNotice t={t} show={piSuspendedNotice} onDiscard={piDiscardSuspended} />
+      <PiSuspendedNotice t={t} bnL={bnL} show={piSuspendedNotice} onDiscard={piDiscardSuspended} />
       <PurchaseInvoiceDesktopForm
         lang={lang} t={t} shopId={shopId} shop={shop} products={products} vendors={pickVendors} invoices={invoices}
         form={piForm} setField={piUpd} lines={piLines} setLines={setPiLines} current={piCurrent} setCurrent={setPiCurrent}
@@ -576,8 +599,8 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
         onSelectProduct={piSelectProduct} onChangeCurrentUnit={piChangeCurrentUnit} onAddCurrent={piAddCurrentItem} onDelLine={piDelLine}
         onPickVendor={(v)=>{ piPickVendor(v); piEarlyDuplicateCheck(); }} onCheckDuplicate={piEarlyDuplicateCheck}
         onConfirm={piConfirm} onSaveDraft={piSaveDraft}
-        onClose={()=>{ piLeaveFormToList(); }}
-        onNew={()=>{ piOpenNew({ forceBlank: true }); }}
+        onClose={()=>{ void piLeaveFormToList(); }}
+        onNew={()=>{ void Promise.resolve(piLeaveUnsavedOk()).then((ok)=>{ if (ok) piOpenNew({ forceBlank: true, keepHeld: true }); }); }}
         onOpenInvoice={piOpenFromDesktop}
         canEditInvoice={piCanEditInv}
         onCancelInvoice={(isOwner||can("deletePurchase")) ? async (inv)=>{ if (await piCancelInv(inv)) setPiView("detail"); } : undefined}
@@ -586,6 +609,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
         onOpenProductMaster={onOpenProductMaster}
         onProductPatched={onProductPatched}
         toast={toast}
+        billReturns={billReturns}
       />
       </div>
     </div>
@@ -606,7 +630,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
   const fField = (label, control) => (
     <div className="si-field"><label className="pm-label">{label}</label>{control}</div>
   );
-  const closeForm = ()=>{ piLeaveFormToList(); };
+  const closeForm = ()=>{ void piLeaveFormToList(); };
   const priorDoc = editInvoiceId ? invoices.find(inv=>inv.id===editInvoiceId) : null;
   const enterAdd = (e)=>{ if (e.key==="Enter") piAddCurrentItem(); };
 
@@ -619,7 +643,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
         <strong style={{ color:piAccent }}>{editInvoiceId?(bnL?"ক্রয় ইনভয়েস এডিট":"EDIT PURCHASE INVOICE"):(bnL?"নতুন ক্রয় ইনভয়েস":"NEW PURCHASE INVOICE")}</strong>
         <span>{piInvoiceNo}</span>
       </div>
-      <PiSuspendedNotice t={t} show={piSuspendedNotice} onDiscard={piDiscardSuspended} />
+      <PiSuspendedNotice t={t} bnL={bnL} show={piSuspendedNotice} onDiscard={piDiscardSuspended} />
       {onScanBill && (
         <button type="button"className="pm-btn"onClick={onScanBill} style={{ margin:"8px 10px 0", minHeight:piMobile?40:28 }}>
            {bnL?"বিল স্ক্যান":"Scan Bill"}
@@ -818,6 +842,53 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
               {totals.grand>0&&<div className={`si-paid-box${balance>0.01?" is-due":""}`}><span>{t.pi_balanceDue}</span><span>{t.cur} {piFmt2(balance)}</span></div>}
             </>
           )}
+          {piForm.paymentMethod !== "cash" && !isForeign(piForm, piBaseCur) && (() => {
+            const avail = partyReturnCredit(billReturns, piForm.vendorId, piForm.vendorName);
+            const priorAdv = editInvoiceId ? piN2(invoices.find((inv) => inv.id === editInvoiceId)?.advanceApplied) : 0;
+            const addCap = Math.max(0, totals.grand - priorAdv);
+            if (!(Math.min(avail, addCap) > 0.009)) return null;
+            return (
+              <PartyAdvanceApply
+                available={avail}
+                apply={!!piForm.applyPartyAdvance}
+                applyAmount={piForm.partyAdvanceAmt}
+                billTotal={addCap}
+                lang={lang}
+                cur={t.cur || "AED"}
+                onToggle={(on, maxUse) => {
+                  if (on) {
+                    setPiForm((p) => ({
+                      ...p,
+                      amountPaidBeforeAdvance: p.amountPaid,
+                      applyPartyAdvance: true,
+                      partyAdvanceAmt: String(maxUse),
+                      amountPaid: (() => {
+                        const next = Math.max(piN2(p.amountPaid), priorAdv + maxUse);
+                        return next ? piFmt2(next) : "";
+                      })(),
+                    }));
+                  } else {
+                    setPiForm((p) => ({
+                      ...p,
+                      applyPartyAdvance: false,
+                      partyAdvanceAmt: "",
+                      amountPaid: p.amountPaidBeforeAdvance ?? "",
+                      amountPaidBeforeAdvance: "",
+                    }));
+                  }
+                }}
+                onAmountChange={(v) => {
+                  const use = advanceUseAmount(true, v, avail, addCap);
+                  setPiForm((p) => {
+                    const base = p.amountPaidBeforeAdvance != null && p.amountPaidBeforeAdvance !== ""
+                      ? piN2(p.amountPaidBeforeAdvance) : piN2(p.amountPaid);
+                    const next = Math.max(base, priorAdv + use);
+                    return { ...p, partyAdvanceAmt: v, amountPaid: next ? piFmt2(next) : "" };
+                  });
+                }}
+              />
+            );
+          })()}
         </>)}
 
         {fPanel(` ${t.pi_note}`, (

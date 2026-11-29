@@ -1,5 +1,5 @@
 import { offlinePatch } from "../offline/offlineRepository";
-import { planSettleLeftoverReturnCredits } from "./returnsDomain.js";
+import { planApplyReturnCreditToInvoice, planSettleLeftoverReturnCredits } from "./returnsDomain.js";
 import { cancelReturnRefundVoucher } from "./returnsRefundVoucher.js";
 
 /**
@@ -60,6 +60,57 @@ export async function settleLeftoverVendorReturnCredits({
       patch.refundVoucherCol = "";
     }
     await offlinePatch("purchaseReturns", p.id, patch, p.prev);
+  }
+
+  return plan;
+}
+
+/**
+ * Apply party return credit onto a confirmed SI/PI id (no cash). Patches salesReturns or purchaseReturns.
+ */
+export async function applyPartyReturnCreditToInvoice({
+  returns = [],
+  partyId = null,
+  partyName = "",
+  invoiceId = "",
+  invoiceNo = "",
+  supplierInvoiceNo = "",
+  amount = 0,
+  returnCol = "purchaseReturns",
+  user = null,
+}) {
+  const plan = planApplyReturnCreditToInvoice({
+    returns,
+    partyId,
+    partyName,
+    invoiceId,
+    invoiceNo,
+    supplierInvoiceNo,
+    amount,
+  });
+  if (!plan.returnPatches.length) return plan;
+
+  const nowIso = new Date().toISOString();
+  const uid = user?.uid || "";
+
+  for (const p of plan.returnPatches) {
+    if (p.clearRefundVoucher) {
+      await cancelReturnRefundVoucher(p.prev, user);
+    }
+    const patch = {
+      appliedToInvoice: p.appliedToInvoice,
+      appliedAllocations: p.appliedAllocations,
+      refundAmount: p.refundAmount,
+      updatedAt: nowIso,
+      updatedBy: uid,
+    };
+    if (p.clearRefundVoucher) {
+      patch.refundMethod = "";
+      patch.refundVoucherId = null;
+      patch.refundVoucherNo = "";
+      patch.refundVoucherCol = "";
+    }
+    await offlinePatch(returnCol, p.id, patch, p.prev);
   }
 
   return plan;

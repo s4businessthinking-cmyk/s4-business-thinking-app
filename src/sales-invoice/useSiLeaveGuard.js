@@ -5,9 +5,13 @@ import { printSalesInvoice, salesInvoiceHtml, siEmptyForm } from "./siHelpers.js
 import { siN2 } from "./salesInvoiceShared.js";
 import { loadPrintSettings } from "../print/printSettings.js";
 import { isOpeningBill } from "../utils/openingBill.js";
-import { useEffect } from "react";
+import { askBillHoldLeave } from "../utils/billHoldLeave.js";
+import { clearSiSuspended, loadSiSuspended, saveSiSuspended, siSuspendHasContent } from "./siSuspendedDraft.js";
+import { useEffect, useState } from "react";
 
-export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, editInvId, invoices, isDN, isOwner, isQuote, kind, lang, productFromMaster, receipts, setEditInvId, setLedgerWin, setSelInv, setShowCustPicker, setSiCurrent, setSiForm, setSiInvoiceNo, setSiLines, setSiNavReturn, setSiOpenParty, setSiSearch, setSiView, setSourceQuote, shop, siColorPrint, siCurrent, siEmptyCurrent, siForm, siLines, siMobile, siNavReturn, siOpenEdit, siOpenParty, siPerm, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siShowCode, siSnapRef, siView, siWin, t, user }) {
+export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, editInvId, invoices, isDN, isOwner, isQuote, kind, lang, productFromMaster, receipts, setEditInvId, setLedgerWin, setSelInv, setShowCustPicker, setSiCurrent, setSiForm, setSiInvoiceNo, setSiLines, setSiNavReturn, setSiOpenParty, setSiSearch, setSiView, setSourceQuote, shop, shopId, siColorPrint, siCurrent, siEmptyCurrent, siForm, siInvoiceNo, siLines, siMobile, siNavReturn, siOpenEdit, siOpenParty, siPerm, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siShowCode, siSnapRef, siView, siWin, t, toast, user }) {
+  const [siSuspendedResume, setSiSuspendedResume] = useState(false);
+
   useEffect(()=>{
     if (productFromMaster?.product && siView==="form") siSelectProduct(productFromMaster.product);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -18,11 +22,70 @@ export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, e
   const siIsDirty = () => {
     if (siView!=="form") return false;
     if (String(siCurrent.name||"").trim()) return true;
-    if (!editInvId) return siLines.length>0;
+    if (!editInvId) return siSuspendHasContent(siForm, siLines, siCurrent);
     return siSnapRef.current!==siSnapKey();
   };
-  const siLeaveUnsavedOk = () =>
-    !siIsDirty() || window.confirm(lang==="bn"?"এই বিলের পরিবর্তন সেভ হয়নি। তবুও চলে যাবেন?":"This bill has unsaved changes. Leave anyway?");
+
+  const siClearFormMemory = () => {
+    setSiForm(siEmptyForm());
+    setSiLines([]);
+    setSiCurrent(siEmptyCurrent());
+    setEditInvId(null);
+    setSourceQuote(null);
+    setSiInvoiceNo("");
+    siSnapRef.current = null;
+  };
+
+  const siApplySuspended = (data) => {
+    if (!data) return;
+    setSiInvoiceNo(data.siInvoiceNo || "");
+    setSiForm({ ...siEmptyForm(), ...(data.siForm || {}) });
+    setSiLines((data.siLines || []).map((it) => ({
+      ...it,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    })));
+    setSiCurrent({ ...siEmptyCurrent(), ...(data.siCurrent || {}) });
+    setEditInvId(data.editInvId || null);
+    setSourceQuote(null);
+    siSnapRef.current = "pending";
+    setSiSuspendedResume(true);
+  };
+
+  const siLeaveUnsavedOk = async () => {
+    if (!siIsDirty()) return true;
+    const choice = await askBillHoldLeave({ lang, kind: kind === "purchase" ? "purchase" : (kind || "sales") });
+    if (choice === "stay") return false;
+    if (choice === "hold") {
+      const saved = saveSiSuspended(shopId, kind, {
+        siForm, siLines, siCurrent, siInvoiceNo, editInvId,
+      });
+      if (!saved) {
+        toast?.(
+          lang === "bn"
+            ? "Hold সেভ হয়নি — বিল এখানেই রাখা হয়েছে।"
+            : "Could not save Hold — bill kept on this screen.",
+          "err",
+        );
+        return false;
+      }
+      // Parked for list Continue — not an active in-form resume.
+      setSiSuspendedResume(false);
+      siClearFormMemory();
+      return true;
+    }
+    clearSiSuspended(shopId, kind);
+    setSiSuspendedResume(false);
+    siClearFormMemory();
+    return true;
+  };
+
+  const siDiscardSuspended = () => {
+    clearSiSuspended(shopId, kind);
+    setSiSuspendedResume(false);
+    siClearFormMemory();
+    setSiView("list");
+  };
+
   const siRestoreLedgerIfNeeded = () => {
     if (siNavReturn !== "ledger") return;
     setSiNavReturn(null);
@@ -33,8 +96,8 @@ export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, e
     setSiView("list");
     siRestoreLedgerIfNeeded();
   };
-  const siLeaveFormToList = () => {
-    if (!siLeaveUnsavedOk()) return false;
+  const siLeaveFormToList = async () => {
+    if (!(await siLeaveUnsavedOk())) return false;
     setSiView("list");
     siRestoreLedgerIfNeeded();
     return true;
@@ -44,9 +107,9 @@ export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, e
     const inFolder = siMobile && siView==="list" && !!siOpenParty;
     if (siView==="list" && !inFolder) return undefined;
     const guard = {
-      leave: () => siView!=="form" || siLeaveUnsavedOk(),
+      leave: () => (siView !== "form" ? true : siLeaveUnsavedOk()),
       back: () => {
-        if (siView==="form") { siLeaveFormToList(); }
+        if (siView==="form") { void siLeaveFormToList(); }
         else if (siView==="detail") { siLeaveDetail(); }
         else setSiOpenParty(null);
         return true;
@@ -63,13 +126,8 @@ export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, e
       return undefined;
     }
     scheduleStaleClear(`si-draft-${kind}`, () => {
-      setSiForm(siEmptyForm());
-      setSiLines([]);
-      setSiCurrent(siEmptyCurrent());
-      setEditInvId(null);
-      setSourceQuote(null);
-      setSiInvoiceNo("");
-      siSnapRef.current = null;
+      if (loadSiSuspended(shopId, kind)) return;
+      siClearFormMemory();
     }, STALE_DRAFT_MS);
     scheduleStaleClear(`si-search-${kind}`, () => setSiSearch(""), STALE_DRAFT_MS);
     return () => {
@@ -78,10 +136,14 @@ export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, e
     };
   }, [siView, kind]);
 
+  useEffect(() => {
+    if (!loadSiSuspended(shopId, kind)) setSiSuspendedResume(false);
+  }, [shopId, kind, siView, siForm, siLines, siInvoiceNo]);
+
   // A minimized bill must be confirmed away before the list opens another one.
-  const siLeaveMinOk = () => {
+  const siLeaveMinOk = async () => {
     if (!(siWin.min && siView==="form")) return true;
-    if (!siLeaveUnsavedOk()) return false;
+    if (!(await siLeaveUnsavedOk())) return false;
     siWin.restore();
     return true;
   };
@@ -120,10 +182,9 @@ export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, e
   const siCanDeleteDoc = (inv) => !!inv && (isOwner
     ? ["draft","cancelled"].includes(inv.status)
     : canCancelInv && inv.status==="draft" && inv.createdBy===user?.uid);
-  const siOpenFromDesktop = (inv) => {
-    if (!siLeaveUnsavedOk()) return;
-    // Every saved document (cancelled, converted, opening balance too) opens on the desktop form read-only, so < >
-    // keep stepping through them; the form shows Edit only where siCanEditDoc allows.
+  const siOpenFromDesktop = async (inv) => {
+    if (!(await siLeaveUnsavedOk())) return;
+    // Every saved document opens on the desktop form read-only; Edit only where siCanEditDoc allows.
     siOpenEdit(inv, { viewOnly:true });
   };
 
@@ -138,5 +199,22 @@ export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, e
     canQuickAdd: canManageCustomers,
     onQuickAdd: siQuickAddCustomer,
   };
-  return { customerPickerProps, siCanDeleteDoc, siCanEditDoc, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siOpenFromDesktop, siPickCustomers, siPrint, siDocHtml };
+  return {
+    customerPickerProps,
+    siCanDeleteDoc,
+    siCanEditDoc,
+    siApplySuspended,
+    siDiscardSuspended,
+    siLeaveDetail,
+    siLeaveFormToList,
+    siLeaveMinOk,
+    siLeaveUnsavedOk,
+    siOpenFromDesktop,
+    siPickCustomers,
+    siPrint,
+    siDocHtml,
+    siSuspendedResume,
+    setSiSuspendedResume,
+    hasSiSuspended: () => !!loadSiSuspended(shopId, kind),
+  };
 }

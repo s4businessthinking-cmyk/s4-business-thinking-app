@@ -18,6 +18,8 @@ import { loadHandoverDocs, saveHandoverDocs, handoverSummary } from "../vouchers
 import { logAudit } from "../utils/auditLog.js";
 import { isOpeningBill } from "../utils/openingBill.js";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
+import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
+import { partyReturnCredit } from "../returns/returnsDomain.js";
 import { inDateRange, listSummary, matchesStatus, statusCounts } from "../utils/docStatusFilter.js";
 import { pendingRows } from "../utils/pendingBills.js";
 import { loadInvoiceRows, computeStockMap } from "../inventory/stockFromInvoices";
@@ -163,18 +165,24 @@ export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vend
 
   const { getVendorOpenInvoices, openChequeHandover, openVoucherInChequePrinter, piMoneyInvoices, piSaveChequeHandover, printChequeHandover, printChequePaymentVoucher, withSupRefs } = usePiCheque({ chequeHandoverRequest, invoices, lang, onChequeHandoverHandled, onOpenChequePrinter, payments, setChqHandover, setChqHandoverSaving, setPayments, setPiSubTab, setPiView, setSelVoucher, shop, t, toast, user });
 
+  const { getRelatedPayments, piCancelPaymentVoucher, piDeletePaymentVoucher, piSavePaymentVoucher, piSetVoucherChequeStatus } = usePiPaymentActions({ canVendorPayments, genPaymentNo, invoices, isOwner, lang, onVoucherHandled, payments, piView, profile, setInvoices, setPayments, setPiSubTab, setPmtPrefillVendorId, setPmtSaving, setPmtView, setSelInvoice, setSelVoucher, shopId, t, toast, user, voucherRequest });
+
+  const { filteredVendorOpts, piAddCurrentItem, piCanEditInv, piChangeCurrentUnit, piClearVendor, piDelLine, piDiscardSuspended, piEditLine, piLeaveDetail, piLeaveFormToList, piLeaveMinOk, piLeaveUnsavedOk, piOpenEdit, piOpenFromDesktop, piOpenNew, piPickVendor, piSelectProduct, piSource, piSuspendedResume, piUpd, piVendorRecord, pickVendors, setPiSource } = usePiInvoiceForm({ canManagePurchase, canViewAllPurchase, canEditDraftPurchase: can("editDraftPurchase"), canEditConfirmedPurchase: can("editConfirmedPurchase"), editInvoiceId, invoices, isOwner, lang, onPurchaseSourceHandled, piBaseCur, piCurrent, piEditLineId, piForm, piInvoiceNo, piLines, piMobile, piNameRef, piNavReturn, piOpenParty, piPreviewNextInvoiceNo, piQtyRef, piSnapRef, piSubTab, piView, piWin, pmtView, productFromMaster, products, purchaseOpts, purchaseSource, setEditInvoiceId, setPiCurrent, setPiEditLineId, setPiForm, setPiInvoiceNo, setPiLedgerHidden, setPiLines, setPiNavReturn, setPiOpenParty, setPiSearch, setPiSubTab, setPiView, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, setVendorDropOpen, setVendorSearchQ, shopId, toast, user, vendorSearchQ, vendors });
+
   useEffect(()=>{
     if (!openNewRequest) return;
     onOpenNewHandled?.();
     if (!(isOwner||canManagePurchase) || piView==="form") return;
     setPiSubTab("invoices");
+    // Vendor-targeted open (F3/master): keep any Hold parked, open blank for that vendor.
+    if (openNewVendor) {
+      piOpenNew({ forceBlank: true, keepHeld: true });
+      piPickVendor(openNewVendor);
+      return;
+    }
     piOpenNew();
-    if (openNewVendor) piPickVendor(openNewVendor);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openNewRequest]);
-  const { getRelatedPayments, piCancelPaymentVoucher, piDeletePaymentVoucher, piSavePaymentVoucher, piSetVoucherChequeStatus } = usePiPaymentActions({ canVendorPayments, genPaymentNo, invoices, isOwner, lang, onVoucherHandled, payments, piView, profile, setInvoices, setPayments, setPiSubTab, setPmtPrefillVendorId, setPmtSaving, setPmtView, setSelInvoice, setSelVoucher, shopId, t, toast, user, voucherRequest });
-
-  const { filteredVendorOpts, piAddCurrentItem, piCanEditInv, piChangeCurrentUnit, piClearVendor, piDelLine, piDiscardSuspended, piEditLine, piLeaveDetail, piLeaveFormToList, piLeaveMinOk, piLeaveUnsavedOk, piOpenEdit, piOpenFromDesktop, piOpenNew, piPickVendor, piSelectProduct, piSource, piSuspendedResume, piUpd, piVendorRecord, pickVendors, setPiSource } = usePiInvoiceForm({ canManagePurchase, canViewAllPurchase, canEditDraftPurchase: can("editDraftPurchase"), canEditConfirmedPurchase: can("editConfirmedPurchase"), editInvoiceId, invoices, isOwner, lang, onPurchaseSourceHandled, piBaseCur, piCurrent, piEditLineId, piForm, piInvoiceNo, piLines, piMobile, piNameRef, piNavReturn, piOpenParty, piPreviewNextInvoiceNo, piQtyRef, piSnapRef, piSubTab, piView, piWin, pmtView, productFromMaster, products, purchaseOpts, purchaseSource, setEditInvoiceId, setPiCurrent, setPiEditLineId, setPiForm, setPiInvoiceNo, setPiLedgerHidden, setPiLines, setPiNavReturn, setPiOpenParty, setPiSearch, setPiSubTab, setPiView, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, setVendorDropOpen, setVendorSearchQ, shopId, toast, user, vendorSearchQ, vendors });
 
   const { piCancelInv, piConfirm, piDelete, piEarlyDuplicateCheck, piGoToMakePayment, piSaveDraft, refreshAverageCosts } = createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, canManagePurchase, canVendorPayments, editInvoiceId, invoices, isOwner, lang, onOpenProductMaster, onProductPatched, payments, piBaseCur, piCurrent, piForm, piInvoiceNo, piLines, piMoneyInvoices, piOpenNew, piSaveLockRef, piSource, piVendorRecord, products, profile, reservePiInvoiceNo, setInvoices, setPiSaving, setPiSource, setPiSubTab, setPiView, setPmtPrefillInvoiceId, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, shop, shopId, t, toast, user });
   // One-time catch-up per shop and device: Avg. Cost of products saved before it followed the purchases.
@@ -215,7 +223,17 @@ export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vend
   const piKPIs = useMemo(() => piVisibleInvoices.reduce((a,inv)=>{ a.total++; if (inv.status==="cancelled"||inv.status==="draft"||isBranchTransferBill(inv)) return a; if (!isOpeningBill(inv)) a.amount+=inv.grandTotal||0; a.paid+=inv.amountPaid||0; a.due+=inv.balanceDue||0; return a; },{ total:0,amount:0,paid:0,due:0 }), [piVisibleInvoices]);
 
   const totals=piCalcTotals(piLines, { adjustment:piForm.adjustment });
-  const paid=piForm.paymentMethod==="cash" ? totals.grand : piN2(piForm.amountPaid), balance=Math.max(0,totals.grand-paid);
+  // Live Bal. = max(typed paid, priorAdvance + new advance) — same floor as save.
+  const priorAdvanceLive = editInvoiceId ? piN2(invoices.find((inv) => inv.id === editInvoiceId)?.advanceApplied) : 0;
+  const liveAdvanceAdd = piForm.paymentMethod !== "cash" && !isForeign(piForm, piBaseCur)
+    ? advanceUseAmount(piForm.applyPartyAdvance, piForm.partyAdvanceAmt,
+      partyReturnCredit(billReturns, piForm.vendorId, piForm.vendorName),
+      Math.max(0, totals.grand - priorAdvanceLive))
+    : 0;
+  const liveAdvanceTotal = priorAdvanceLive + liveAdvanceAdd;
+  const paid = piForm.paymentMethod === "cash" ? totals.grand
+    : Math.min(Math.max(piN2(piForm.amountPaid), liveAdvanceTotal), Math.max(totals.grand, 0));
+  const balance = Math.max(0, totals.grand - paid);
 
   // ══════ LIST VIEW ══════
   const bnL = lang==="bn";
@@ -228,7 +246,7 @@ export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vend
   };
   const piRowDue = (inv) => ["cancelled","draft"].includes(inv.status) || isBranchTransferBill(inv) ? 0 : Math.max(0, piN2(inv.grandTotal) - piN2(inv.amountPaid));
   const piBtTag = (inv) => isBranchTransferBill(inv) ? <span className="si-badge"style={{ color:"#0e7490", marginLeft:4 }} title={bnL?"Branch Transfer — মোট/বাকিতে ধরা হয় না":"Branch Transfer — not in totals/dues"}> Branch</span> : null;
-  const piOpenInvoice = (inv) => { if (!piLeaveMinOk()) return; setSelInvoice(inv); setPiView("detail"); };
+  const piOpenInvoice = (inv) => { void Promise.resolve(piLeaveMinOk()).then((ok) => { if (ok) { setSelInvoice(inv); setPiView("detail"); } }); };
   useEffect(() => {
     if (!openInvoiceId) return;
     const inv = invoices.find((i) => i.id === openInvoiceId);

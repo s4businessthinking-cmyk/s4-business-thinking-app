@@ -16,6 +16,9 @@ import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { serialLineProblems, serialProblemText, serialSettingsOf, splitSerials } from "../sales-invoice/serialRules.js";
 import { invoicePaymentBankField } from "../ledger/ledgerShopOpts.js";
 import { clearPiSuspended } from "./piSuspendedDraft.js";
+import { applyPartyReturnCreditToInvoice } from "../returns/returnsCreditSettle.js";
+import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditToInvoice } from "../returns/returnsDomain.js";
+import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 
 function unmatchedPurchaseNames(items) {
   return (items || []).filter((it) => !it?.productId && !it?.isService && String(it?.name || "").trim()).map((it) => it.name.trim());
@@ -70,7 +73,22 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     const fcPaid = piN2(piForm.amountPaid);
     const typedPaid=piForm.paymentMethod==="cash" ? parseFloat(piFmt2(grand)) : (foreign && Math.abs(fcPaid-fcGrand)<0.01 ? grand : fcPaid*rate);
     if (typedPaid > grand + 0.01) { toast(lang==="bn"?"পরিশোধিত টাকা মোট বিলের চেয়ে বেশি হতে পারে না!":"Amount paid cannot exceed the grand total!","err"); return null; }
-    const paid=Math.min(Math.max(typedPaid,0), grand), balanceDue=Math.max(0,grand-paid);
+    // Advance = leftover purchase-return credit (shop currency only — skip foreign / draft / full-cash).
+    const isCashPay = piForm.paymentMethod === "cash";
+    const advanceAvail = (!foreign && !isCashPay) ? partyReturnCredit(billReturns, piForm.vendorId, piForm.vendorName) : 0;
+    const priorAdvance = priorInv ? piN2(priorInv.advanceApplied) : 0;
+    // Shrinking the bill below already-applied advance would leave return allocations > amountPaid (phantom ledger).
+    if (priorAdvance > grand + 0.01) {
+      toast(lang === "bn"
+        ? `এই বিলে অগ্রিম ${piFmt2(priorAdvance)} কাটা আছে — নতুন মোট ${piFmt2(grand)}-এর বেশি। মোট বাড়ান বা আলাদা বিল ব্যবহার করুন।`
+        : `This bill already has ${piFmt2(priorAdvance)} advance applied — more than the new total ${piFmt2(grand)}. Raise the total or use another bill.`, "err");
+      return null;
+    }
+    // Checkbox amount = NEW credit this save; stamp = prior + new (edit can stack leftover credit), never above grand.
+    const advanceAdd = status === "draft" ? 0
+      : advanceUseAmount(piForm.applyPartyAdvance, piForm.partyAdvanceAmt, advanceAvail, Math.max(0, grand - priorAdvance));
+    const advanceAppliedTotal = parseFloat(piFmt2(Math.min(priorAdvance + advanceAdd, Math.max(grand, 0))));
+    const paid=Math.min(Math.max(typedPaid, advanceAppliedTotal, 0), grand), balanceDue=Math.max(0,grand-paid);
     const derivedStatus = status==="confirmed" ? (balanceDue<0.01?"paid":paid>0?"partial":"confirmed") : status;
     const linkFrom = piSource || priorInv || {};
     const sourceFields = {
@@ -80,7 +98,11 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     };
     // the godown the goods go into (W01; nothing stored for a main-only shop)
     return { ...sourceFields, ...billLocationFields(piForm.locationId||"", billLocationsOf(shop), { prior: priorInv }), shopId, invoiceNo:invoiceNoOverride ?? piInvoiceNo, supplierInvoiceNo:piForm.supplierInvoiceNo.trim(), refNo:String(piForm.refNo||"").trim(), invoiceDate:piForm.invoiceDate, entryDate:piForm.entryDate||piForm.invoiceDate,
-      currency:foreign?String(piForm.currency).trim().toUpperCase():"", exchangeRate:foreign?rate:null, fcGrandTotal:foreign?fcGrand:null, vendorId:piForm.vendorId||null, vendorName:piForm.vendorName.trim(), vendorMobile:piForm.vendorMobile.trim(), vendorAddress:String(piForm.vendorAddress||"").trim(), vendorTrn:String(piForm.vendorTrn||"").trim(), items:builtItems, subtotal:parseFloat(piFmt2(sub)), totalDiscount:parseFloat(piFmt2(disc)), totalTax:parseFloat(piFmt2(tax)), grandTotal:parseFloat(piFmt2(grand)), paymentMethod:piForm.paymentMethod, amountPaid:parseFloat(piFmt2(paid)), balanceDue:parseFloat(piFmt2(balanceDue)), status:derivedStatus, ...invoicePaymentBankField(piForm.paymentMethod, shop, paid, piForm.paymentBank), settleKind: "", note:piForm.note.trim(), createdBy:priorInv?.createdBy||user.uid, createdByName:priorInv?.createdByName||profile.personName,
+      currency:foreign?String(piForm.currency).trim().toUpperCase():"", exchangeRate:foreign?rate:null, fcGrandTotal:foreign?fcGrand:null, vendorId:piForm.vendorId||null, vendorName:piForm.vendorName.trim(), vendorMobile:piForm.vendorMobile.trim(), vendorAddress:String(piForm.vendorAddress||"").trim(), vendorTrn:String(piForm.vendorTrn||"").trim(), items:builtItems, subtotal:parseFloat(piFmt2(sub)), totalDiscount:parseFloat(piFmt2(disc)), totalTax:parseFloat(piFmt2(tax)), grandTotal:parseFloat(piFmt2(grand)), paymentMethod:piForm.paymentMethod, amountPaid:parseFloat(piFmt2(paid)), balanceDue:parseFloat(piFmt2(balanceDue)), status:derivedStatus, ...invoicePaymentBankField(piForm.paymentMethod, shop, paid, piForm.paymentBank),
+      settleKind: advanceAppliedTotal > 0.009 && balanceDue < 0.01 ? "return"
+        : (priorInv?.settleKind === "return" ? "" : (priorInv?.settleKind === "warranty" ? "warranty" : "")),
+      advanceApplied: advanceAppliedTotal,
+      note:piForm.note.trim(), createdBy:priorInv?.createdBy||user.uid, createdByName:priorInv?.createdByName||profile.personName,
       // Adjustment (+/-) after VAT and why (Merge / Masters - adjustment reasons); base currency like the other totals
       adjustment:parseFloat(piFmt2(adjFc * rate)), ...(foreign && adjFc ? { fcAdjustment:adjFc } : {}),
       adjustmentReasonId:adjFc ? (piForm.adjustmentReasonId||"") : "", adjustmentReason:adjFc ? String(piForm.adjustmentReason||"").trim() : "" };
@@ -148,6 +170,9 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     let savedId;
     let savedDoc = null;
     const deferPersist = { deferPersist: true };
+    const piAdvanceDelta = Math.max(0, piN2(payload.advanceApplied) - piN2(priorInvoice?.advanceApplied));
+    const pendingAdvance = payload.status !== "draft" && piAdvanceDelta > 0.009;
+    const okToast = successMessage || (editInvoiceId ? t.pi_updated : successMessage);
 
     if (editInvoiceId) {
       const result = await offlinePatch("purchaseInvoices", editInvoiceId, {
@@ -161,7 +186,7 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
       savedDoc = updated;
       setInvoices(prev => prev.map(inv => inv.id === editInvoiceId ? updated : inv));
       setSelInvoice(prev => prev && prev.id === editInvoiceId ? updated : prev);
-      toast(successMessage || t.pi_updated);
+      if (!pendingAdvance) toast(okToast || t.pi_updated);
       if (priorInvoice && priorInvoice.status !== "draft") {
         logAudit({ shopId, user, profile, action:"edit", collection:"purchaseInvoices", docId:editInvoiceId, docNo:payload.invoiceNo, amount:payload.grandTotal,
           note:`${payload.vendorName||""} · ${piFmt2(priorInvoice.grandTotal)} → ${piFmt2(payload.grandTotal)}` });
@@ -177,7 +202,47 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
       savedId = result.documentId;
       savedDoc = created;
       setInvoices(prev => [created, ...prev]);
-      toast(successMessage);
+      if (!pendingAdvance) toast(successMessage);
+    }
+
+    if (pendingAdvance) {
+      let appliedAmt = 0;
+      try {
+        const plan = await applyPartyReturnCreditToInvoice({
+          returns: billReturns,
+          partyId: payload.vendorId,
+          partyName: payload.vendorName,
+          invoiceId: savedId,
+          invoiceNo: payload.invoiceNo,
+          supplierInvoiceNo: payload.supplierInvoiceNo,
+          amount: piAdvanceDelta,
+          returnCol: "purchaseReturns",
+          user,
+        });
+        appliedAmt = piN2(plan?.applied);
+      } catch (err) {
+        console.warn("[S4 PI] apply party advance failed", err);
+        appliedAmt = 0;
+      }
+      const short = Math.max(0, piAdvanceDelta - appliedAmt);
+      if (short > 0.01) {
+        const fix = invoiceAfterAdvanceShortfall({ ...savedDoc, ...payload, id: savedId }, short);
+        if (fix) {
+          try {
+            await offlinePatch("purchaseInvoices", savedId, { ...fix, updatedAt: new Date().toISOString(), updatedBy: user?.uid || "" }, savedDoc, { deferPersist: true });
+            savedDoc = { ...savedDoc, ...payload, ...fix };
+            setInvoices((prev) => prev.map((inv) => (inv.id === savedId ? savedDoc : inv)));
+            setSelInvoice((prev) => (prev && prev.id === savedId ? savedDoc : prev));
+          } catch (rollErr) {
+            console.warn("[S4 PI] advance shortfall rollback failed", rollErr);
+          }
+        }
+        toast?.(lang === "bn"
+          ? "অগ্রিম পুরো কাটা যায়নি — বিল থেকে অপ্রয়োগকৃত অংশ সরিয়ে দেওয়া হয়েছে"
+          : "Advance could not be fully applied — unapplied portion was removed from the bill", "err");
+      } else {
+        toast(okToast || successMessage || t.pi_updated);
+      }
     }
 
     if (!payload.goodsReceiptId) await applyInvoiceStockEffect({
@@ -427,6 +492,26 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
       if (!piSupplierInvoiceDuplicateOk(payload)) return;
       // Same as sales: keep the preview number — do not block Confirm on Firebase serial reserve.
       if (!editInvoiceId) payload.invoiceNo = piInvoiceNo;
+      // Pre-flight: refuse Confirm if return credit cannot cover the advance (no half-saved bill).
+      const priorAdv = editInvoiceId ? piN2(invoices.find((inv) => inv.id === editInvoiceId)?.advanceApplied) : 0;
+      const advDelta = Math.max(0, piN2(payload.advanceApplied) - priorAdv);
+      if (status !== "draft" && advDelta > 0.009) {
+        const pre = planApplyReturnCreditToInvoice({
+          returns: billReturns,
+          partyId: payload.vendorId,
+          partyName: payload.vendorName,
+          invoiceId: editInvoiceId || "new",
+          invoiceNo: payload.invoiceNo,
+          supplierInvoiceNo: payload.supplierInvoiceNo,
+          amount: advDelta,
+        });
+        if (piN2(pre.applied) + 0.01 < advDelta) {
+          toast(lang === "bn"
+            ? "জমা অগ্রিম যথেষ্ট নয় — পরিমাণ কমান বা রিটার্ন চেক করুন"
+            : "Not enough return credit available — lower the advance or check returns", "err");
+          return;
+        }
+      }
       await savePurchaseInvoiceOffline(payload, editInvoiceId ? t.pi_updated : successMsg);
       if (!editInvoiceId) setPiSource(null);
     } catch(e) {
