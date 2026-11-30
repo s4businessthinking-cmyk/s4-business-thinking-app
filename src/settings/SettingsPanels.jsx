@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { getFailingSyncSamples } from "../offline/cloudPullService";
+import { exportSyncQueueReport, getFailingSyncSamples, repairStuckUploads } from "../offline/cloudPullService";
 import { isAcceptablePassword } from "../auth/passwordRules.js";
 import { updateOwnPassword } from "../auth/userManagementService";
 import { licenseActivationErrorText } from "../auth/licensePayloadRules.js";
@@ -472,6 +472,19 @@ export function HelpSettingsPanel({ t, lang, th, s }) {
 // ─── SYNC SETTINGS ───────────────────────────────────────────
 import { isCloudAccessAllowedSync } from "../offline/cloudAccessPolicy.js";
 
+const SYNC_REPAIR_VERDICTS = {
+  "repair": { bn: "মেরামত করা যাবে", en: "Can be repaired" },
+  "hold:other-user": { bn: "অন্য ইউজারের তৈরি — তার লগইন থেকে আপলোড হবে", en: "Created by another user — upload from that login" },
+  "hold:cancelled-voucher": { bn: "বাতিল ভাউচার, সার্ভারে কখনো যায়নি — মালিকের সিদ্ধান্ত দরকার", en: "Cancelled voucher never uploaded — needs owner review" },
+  "hold:invalid-voucher": { bn: "ভাউচারের তথ্য অসম্পূর্ণ", en: "Voucher details incomplete" },
+  "hold:period-locked": { bn: "লক করা সময়ের এন্ট্রি", en: "Dated inside the locked period" },
+  "skip:delete": { bn: "মুছে ফেলা এন্ট্রি", en: "Delete of a record the server never had" },
+  "skip:no-local-record": { bn: "লোকাল রেকর্ড নেই", en: "No local record" },
+  "skip:deleted-locally": { bn: "লোকালে মুছে ফেলা", en: "Deleted on this device" },
+  "skip:other-shop": { bn: "অন্য দোকানের রেকর্ড", en: "Belongs to another shop" },
+  "skip:other-error": { bn: "অপেক্ষায় / অন্য কারণে আটকে", en: "Waiting, or stuck for another reason" },
+};
+
 export function SyncSettingsPanel({
   t,
   lang,
@@ -496,6 +509,8 @@ export function SyncSettingsPanel({
   const [showFailingDetails, setShowFailingDetails] = useState(false);
   const [failingSamples, setFailingSamples] = useState(null);
   const [failingLoading, setFailingLoading] = useState(false);
+  const [repairBusy, setRepairBusy] = useState(false);
+  const [repairPreview, setRepairPreview] = useState(null);
 
   const cloudLicensed = isCloudAccessAllowedSync();
 
@@ -512,6 +527,72 @@ export function SyncSettingsPanel({
       </div>
     );
   }
+
+  const repairVerdictLabel = (verdict) => {
+    const label = SYNC_REPAIR_VERDICTS[verdict] || SYNC_REPAIR_VERDICTS["skip:other-error"];
+    return lang === "bn" ? label.bn : label.en;
+  };
+
+  const exportQueue = async () => {
+    setRepairBusy(true);
+    try {
+      const report = await exportSyncQueueReport(shopId);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `S4-sync-queue-${String(shopId || "shop").slice(0, 8)}-${report.exportedAt.replace(/[:.]/g, "-")}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      toast?.(lang==="bn" ? `${report.rows.length}টি সারি এক্সপোর্ট হয়েছে` : `Exported ${report.rows.length} rows`);
+    } catch (error) {
+      toast?.(error?.message || String(error), "err");
+    } finally {
+      setRepairBusy(false);
+    }
+  };
+
+  const previewRepair = async () => {
+    setRepairBusy(true);
+    try {
+      const result = await repairStuckUploads(shopId, { dryRun: true });
+      if (!result?.ok) {
+        toast?.(result?.reason === "FIREBASE_AUTH_REQUIRED" ? t.syncNeedEmailLogin : String(result?.reason || "Error"), "err");
+        return;
+      }
+      setRepairPreview(result);
+    } catch (error) {
+      toast?.(error?.message || String(error), "err");
+    } finally {
+      setRepairBusy(false);
+    }
+  };
+
+  const applyRepair = async () => {
+    const count = repairPreview?.counts?.repair || 0;
+    if (!count) return;
+    const question = lang==="bn"
+      ? `${count}টি আটকে থাকা আপলোড লোকাল রেকর্ড থেকে আবার তৈরি হবে এবং পরের সিঙ্কে যাবে। কোনো সারি মুছবে না। এগোবেন?`
+      : `Rebuild ${count} stuck uploads from their local records? They go up on the next sync. No row is deleted.`;
+    if (!window.confirm(question)) return;
+    setRepairBusy(true);
+    try {
+      const result = await repairStuckUploads(shopId, { dryRun: false });
+      if (!result?.ok) {
+        toast?.(String(result?.reason || "Error"), "err");
+        return;
+      }
+      toast?.(lang==="bn" ? `${result.repaired}টি আপলোড মেরামত হয়েছে` : `Repaired ${result.repaired} uploads`);
+      setRepairPreview(null);
+      setFailingSamples(null);
+      onRefresh?.();
+    } catch (error) {
+      toast?.(error?.message || String(error), "err");
+    } finally {
+      setRepairBusy(false);
+    }
+  };
 
   const toggleFailingDetails = async () => {
     const next = !showFailingDetails;
@@ -615,6 +696,45 @@ export function SyncSettingsPanel({
           {lang==="bn"?"রিফ্রেশ":"Refresh"}
         </button>
       </div>
+
+      {isOwner && (
+        <div style={{ marginTop:14, padding:10, borderRadius:8, background:th.bgInp, display:"grid", gap:8 }}>
+          <div style={{ fontSize:12, fontWeight:700, color:th.txtPrimary }}>
+            {lang==="bn" ? "আটকে থাকা আপলোড (মালিক)" : "Stuck uploads (owner)"}
+          </div>
+          <div style={{ display:"flex", gap:8 }}>
+            <button type="button" onClick={exportQueue} disabled={repairBusy} style={{ ...s.stBtn, opacity:repairBusy ? 0.6 : 1 }}>
+              {lang==="bn" ? "সিঙ্ক কিউ এক্সপোর্ট" : "Export sync queue"}
+            </button>
+            <button type="button" onClick={previewRepair} disabled={repairBusy} style={{ ...s.stBtn, opacity:repairBusy ? 0.6 : 1 }}>
+              {lang==="bn" ? "আটকে থাকা আপলোড মেরামত" : "Repair stuck uploads"}
+            </button>
+          </div>
+          {repairPreview && (
+            <div style={{ display:"grid", gap:6 }}>
+              <div style={{ fontSize:11, color:th.txtMuted }}>
+                {lang==="bn" ? "পরীক্ষা (কিছু বদলানো হয়নি):" : "Check only (nothing changed yet):"}
+              </div>
+              {Object.entries(repairPreview.counts).map(([verdict, count]) => (
+                <div key={verdict} style={{ fontSize:11 }}>
+                  <div style={{ color:verdict === "repair" ? "#22c55e" : verdict.startsWith("hold:") ? "#f59e0b" : th.txtMuted, fontWeight:700 }}>
+                    {repairVerdictLabel(verdict)}: {count}
+                  </div>
+                  <div style={{ color:th.txtMuted, wordBreak:"break-all" }}>{(repairPreview.samples[verdict] || []).join(", ")}</div>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={applyRepair}
+                disabled={repairBusy || !repairPreview.counts.repair}
+                style={{ ...s.sendBtn, opacity:repairBusy || !repairPreview.counts.repair ? 0.6 : 1 }}
+              >
+                {lang==="bn" ? `মেরামত করুন (${repairPreview.counts.repair || 0})` : `Apply repair (${repairPreview.counts.repair || 0})`}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {!firebaseCloudReady && isOnline && (
         <div style={{ fontSize:11, color:"#ef4444", marginTop:12, lineHeight:1.5 }}>

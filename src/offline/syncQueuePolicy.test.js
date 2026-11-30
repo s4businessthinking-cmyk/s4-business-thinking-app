@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { isStoredAppendOnlyDenial, mergeDroppedQueuePayload, patchSyncData } from "./syncQueuePolicy.js";
+import {
+  classifyStuckQueueRow,
+  isStoredAppendOnlyDenial,
+  mergeDroppedQueuePayload,
+  patchSyncData,
+  rebuiltQueuePayload,
+} from "./syncQueuePolicy.js";
 
 const SHOP = "9821a39e-4ee9-4160-8504-40580e744b11";
 const row = (operation, data) => ({
@@ -70,5 +76,65 @@ describe("isStoredAppendOnlyDenial", () => {
     assert.equal(isStoredAppendOnlyDenial("salesReceipts", denied("update", "salesReceipts", SHOP), SHOP), false);
     assert.equal(isStoredAppendOnlyDenial("auditLogs", "network error", SHOP), false);
     assert.equal(isStoredAppendOnlyDenial("auditLogs", denied("update", "auditLogs", SHOP), ""), false);
+  });
+});
+
+describe("classifyStuckQueueRow", () => {
+  const UID = "owner-uid";
+  const opts = { shopId: SHOP, uid: UID };
+  const stuck = (collection, id = "d1", operation = "UPDATE") => ({
+    collection_name: collection,
+    document_id: id,
+    operation,
+    last_error: `Missing or insufficient permissions (create ${collection}/${id}, shopId none).`,
+  });
+  const local = (data, deleted = 0) => ({ data_json: JSON.stringify(data), deleted });
+  const receipt = (extra = {}) => ({
+    shopId: SHOP, createdBy: UID, receiptNo: "R-1", customerName: "A", method: "cash",
+    totalAmount: 100, allocations: [{ invoiceId: "i1", amount: 100 }], status: "active", receiptDate: "2026-11-01", ...extra,
+  });
+
+  it("repairs a refused shopId-less create whose local record passes the create rule", () => {
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), local(receipt()), opts), "repair");
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), local(receipt({ shopId: "" })), opts), "repair");
+    assert.equal(classifyStuckQueueRow(stuck("reminders"), local({ createdBy: UID, title: "X" }), opts), "repair");
+  });
+
+  it("skips rows that are not shopId-less create denials", () => {
+    const other = { ...stuck("salesReceipts"), last_error: `Missing or insufficient permissions (create salesReceipts/d1, shopId ${SHOP}).` };
+    assert.equal(classifyStuckQueueRow(other, local(receipt()), opts), "skip:other-error");
+    assert.equal(classifyStuckQueueRow({ ...stuck("salesReceipts"), last_error: "network error" }, local(receipt()), opts), "skip:other-error");
+    assert.equal(classifyStuckQueueRow({ ...stuck("salesReceipts"), last_error: null }, local(receipt()), opts), "skip:other-error");
+  });
+
+  it("skips deletes, missing or deleted local records and other shops", () => {
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts", "d1", "DELETE"), local(receipt()), opts), "skip:delete");
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), null, opts), "skip:no-local-record");
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), local(receipt(), 1), opts), "skip:deleted-locally");
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), local(receipt({ shopId: "other-shop" })), opts), "skip:other-shop");
+  });
+
+  it("holds records another user created", () => {
+    assert.equal(classifyStuckQueueRow(stuck("salesReturns"), local({ shopId: SHOP, createdBy: "staff-uid" }), opts), "hold:other-user");
+    assert.equal(classifyStuckQueueRow(stuck("salesReturns"), local({ shopId: SHOP }), opts), "hold:other-user");
+    assert.equal(classifyStuckQueueRow(stuck("salesReturns"), local({ shopId: SHOP, createdBy: UID }), { shopId: SHOP, uid: "" }), "hold:other-user");
+  });
+
+  it("holds cancelled or incomplete vouchers the create rule would refuse", () => {
+    assert.equal(classifyStuckQueueRow(stuck("purchasePayments"), local(receipt({ paymentNo: "P-1", vendorName: "V", status: "cancelled" })), opts), "hold:cancelled-voucher");
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), local(receipt({ allocations: [] })), opts), "hold:invalid-voucher");
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), local(receipt({ method: "crypto" })), opts), "hold:invalid-voucher");
+  });
+
+  it("holds entries dated inside the locked period", () => {
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), local(receipt()), { ...opts, lockDate: "2026-11-15" }), "hold:period-locked");
+    assert.equal(classifyStuckQueueRow(stuck("salesReceipts"), local(receipt()), { ...opts, lockDate: "2026-10-31" }), "repair");
+  });
+});
+
+describe("rebuiltQueuePayload", () => {
+  it("uploads the full local record tagged for the shop", () => {
+    const out = JSON.parse(rebuiltQueuePayload("salesReceipts", "d1", { receiptNo: "R-1", shopId: "" }, SHOP));
+    assert.deepEqual(out, { collectionName: "salesReceipts", documentId: "d1", data: { receiptNo: "R-1", shopId: SHOP, id: "d1" } });
   });
 });

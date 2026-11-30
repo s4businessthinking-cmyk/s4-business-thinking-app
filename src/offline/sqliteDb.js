@@ -1,6 +1,11 @@
 import initSqlJs from "sql.js";
 import { v4 as uuidv4 } from "uuid";
-import { mergeDroppedQueuePayload } from "./syncQueuePolicy.js";
+import {
+  classifyStuckQueueRow,
+  localRecordData,
+  mergeDroppedQueuePayload,
+  rebuiltQueuePayload,
+} from "./syncQueuePolicy.js";
 import { migrateLocalAuthSchema } from "../auth/schemaMigration";
 import {
   SHOP_CACHE_SIGNAL_COLLECTIONS,
@@ -891,6 +896,81 @@ export async function getFailingSyncGroups(limit = 20) {
     sampleDocumentId: row.sample_document_id,
     maxRetryCount: Number(row.max_retry_count || 0),
   }));
+}
+
+const QUEUE_WITH_LOCAL_SQL = `
+  SELECT q.id, q.collection_name, q.document_id, q.operation, q.payload_json, q.status,
+         q.retry_count, q.last_error, q.created_at, q.updated_at,
+         l.data_json AS local_data_json, l.deleted AS local_deleted, l.dirty AS local_dirty
+  FROM sync_queue q
+  LEFT JOIN local_records l
+    ON l.collection_name = q.collection_name AND l.document_id = q.document_id
+  WHERE q.status IN ('PENDING', 'FAILED')
+  ORDER BY q.collection_name, q.created_at`;
+
+const localRowOf = (row) =>
+  row.local_data_json == null ? null : { data_json: row.local_data_json, deleted: row.local_deleted };
+
+/** Read-only snapshot of every waiting upload beside its local record (support / repair review). */
+export async function exportSyncQueueRows() {
+  await bootOfflineSqlite();
+
+  return query(QUEUE_WITH_LOCAL_SQL).map((row) => {
+    const payload = (() => {
+      try { return JSON.parse(row.payload_json || "{}"); } catch { return {}; }
+    })();
+    const local = localRecordData(localRowOf(row));
+    return {
+      queueId: row.id,
+      collectionName: row.collection_name,
+      documentId: row.document_id,
+      operation: row.operation,
+      status: row.status,
+      retryCount: Number(row.retry_count || 0),
+      lastError: row.last_error || "",
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      payloadShopId: payload?.data?.shopId ?? null,
+      localShopId: local ? local.shopId ?? null : null,
+      localCreatedBy: local ? local.createdBy ?? local.byUid ?? null : null,
+      localStatus: local ? local.status ?? null : null,
+      localDeleted: row.local_deleted == null ? null : Number(row.local_deleted),
+      localDirty: row.local_dirty == null ? null : Number(row.local_dirty),
+      // Kept verbatim so a repair can be put back row by row.
+      payloadJson: row.payload_json,
+    };
+  });
+}
+
+/**
+ * Rebuilds "create ..., shopId none" uploads from the full local record (see classifyStuckQueueRow).
+ * Only the payload and status of a "repair" row change; no row is ever deleted. dryRun reports only.
+ */
+export async function repairShopIdlessQueueRows(shopId, uid, { dryRun = true, lockDate = "", sampleLimit = 5 } = {}) {
+  await bootOfflineSqlite();
+
+  const counts = {};
+  const samples = {};
+  let repaired = 0;
+  const now = new Date().toISOString();
+
+  for (const row of query(QUEUE_WITH_LOCAL_SQL)) {
+    const localRow = localRowOf(row);
+    const verdict = classifyStuckQueueRow(row, localRow, { shopId, uid, lockDate });
+    counts[verdict] = (counts[verdict] || 0) + 1;
+    if (!samples[verdict]) samples[verdict] = [];
+    if (samples[verdict].length < sampleLimit) samples[verdict].push(`${row.collection_name}/${row.document_id}`);
+
+    if (dryRun || verdict !== "repair") continue;
+    db.run(
+      `UPDATE sync_queue SET payload_json = ?, status = 'PENDING', updated_at = ? WHERE id = ?`,
+      [rebuiltQueuePayload(row.collection_name, row.document_id, localRecordData(localRow), shopId), now, row.id]
+    );
+    repaired += 1;
+  }
+
+  if (repaired) await persist();
+  return { ok: true, dryRun, counts, samples, repaired };
 }
 
 /**

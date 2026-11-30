@@ -18,6 +18,8 @@ import {
   getOfflineStatus,
   getLocalRecords,
   getFailingSyncGroups,
+  exportSyncQueueRows,
+  repairShopIdlessQueueRows,
   bulkEnqueueUpsert,
   shopHasLocalCache,
 } from "./sqliteDb";
@@ -27,6 +29,7 @@ import {
 } from "./productCatalogSync.js";
 import { CLOUD_NOT_LICENSED, isCloudAccessAllowedSync } from "./cloudAccessPolicy.js";
 import { APPEND_ONLY_COLLECTIONS } from "./syncQueuePolicy.js";
+import { activePeriodLock } from "../accounts/periodLock.js";
 import { SHOP_SECRETS_COLLECTION, shopSecretsDocId } from "../shared/shopSecrets.js";
 import { listOwnerCompanyFiles } from "../branch-transfer/branchCompanyFile.js";
 import { evaluateShopCloudPullPolicy, MAX_AUTO_HEAL_CLOUD_PULLS } from "./cloudPullPolicy.js";
@@ -671,6 +674,23 @@ export async function getSyncDashboardStatus() {
  */
 export async function getFailingSyncSamples(limit = 20) {
   return getFailingSyncGroups(limit);
+}
+
+export async function exportSyncQueueReport(shopId) {
+  return {
+    shopId: shopId || "",
+    uid: auth?.currentUser?.uid || "",
+    exportedAt: new Date().toISOString(),
+    rows: await exportSyncQueueRows(),
+  };
+}
+
+// Checked as the signed-in cloud user: the server's create rules are evaluated for that uid.
+export async function repairStuckUploads(shopId, { dryRun = true } = {}) {
+  const uid = auth?.currentUser?.uid || "";
+  if (!shopId) return { ok: false, reason: "SHOP_ID_REQUIRED" };
+  if (!uid) return { ok: false, reason: "FIREBASE_AUTH_REQUIRED" };
+  return repairShopIdlessQueueRows(shopId, uid, { dryRun, lockDate: activePeriodLock() || "" });
 }
 
 export function sortPulledRecords(data) {
