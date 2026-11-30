@@ -317,6 +317,11 @@ export default function VendorMasterScreen({
         savedId = result.documentId;
         savedDoc = result.data || payload;
         toast(t.vm_saved);
+        // New entry: clear for the next one as soon as it is stored. The link / opening-bill steps below can take a
+        // while or fail, and must neither keep the saved vendor in the form (a second Save would add it again)
+        // nor wipe what is typed for the next one.
+        loadVendor(null);
+        if (isMobile) setMobileTab("details");
       }
       const link = await syncBothSidesParty({
         from: "vendor", wantBoth: !!form.alsoCustomer, sourceId: savedId, sourceDoc: { ...savedDoc, id: savedId },
@@ -337,11 +342,8 @@ export default function VendorMasterScreen({
       if (navigator.onLine) {
         window.S4Offline?.syncNow?.().catch((err) => console.warn("[S4 Sync] vendor sync failed", err));
       }
-      // New entry: clear for the next one. Edit: keep the saved record open.
-      if (creating) {
-        loadVendor(null);
-        if (isMobile) setMobileTab("list");
-      } else {
+      // Edit: keep the saved record open (a new entry was cleared right after it was stored).
+      if (!creating) {
         holdId.current = savedId;
         const saved = toForm(savedDoc);
         setForm(saved);
@@ -478,7 +480,7 @@ export default function VendorMasterScreen({
         </div>
       )}
 
-      <div className={`vm-grid${isMobile ? `vm-tab-${mobileTab}` : ""}`}>
+      <div className={`vm-grid${isMobile ? ` vm-tab-${mobileTab}` : ""}`}>
         <fieldset className="pm-readonly-wrap"disabled={!canEdit}>
           <div className="vm-col vm-col-details">
             {panel(L("ভেন্ডর তথ্য", "Vendor Details"), <>
