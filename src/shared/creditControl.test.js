@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { creditControlCheck, outstandingOf, overdueBills } from "./creditControl.js";
+import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from "./creditControl.js";
 
 const bills = [
   { invoiceNo: "SI-1", status: "confirmed", balanceDue: 300, dueDate: "2026-11-20" },
@@ -38,4 +38,14 @@ test("overdue bills alone also need the permission", () => {
   const overdue = overdueBills(bills, "2026-11-30");
   assert.equal(creditControlCheck({ limit: 0, outstanding: 550, billDue: 10, overdue }).action, "block");
   assert.equal(creditControlCheck({ limit: 0, outstanding: 550, billDue: 10, overdue, canOverride: true }).action, "confirm");
+});
+
+test("an edit adds new credit only when it raises what the bill owes", () => {
+  const saved = { status: "confirmed", balanceDue: 400 };
+  assert.equal(creditIncrease(saved, 300), -100);
+  assert.equal(creditIncrease(saved, 400), 0);
+  assert.equal(creditIncrease(saved, 450), 50);
+  assert.equal(creditIncrease({ status: "draft", balanceDue: 400 }, 400), 400);
+  assert.equal(creditIncrease({ status: "cancelled", balanceDue: 400 }, 100), 100);
+  assert.equal(creditIncrease(null, 250), 250);
 });

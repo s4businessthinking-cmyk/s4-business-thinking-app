@@ -28,3 +28,12 @@ export function creditControlCheck({ limit = 0, outstanding = 0, billDue = 0, ov
   const action = !overLimit && !late.length ? "ok" : canOverride ? "confirm" : "block";
   return { overLimit, after, overdue: late, action };
 }
+
+/**
+ * How much new credit an edit adds: the bill's due after the edit minus what the saved bill already owed (a draft,
+ * cancelled or deleted bill owed nothing). A new bill passes no prior bill. Zero or less means no new credit.
+ */
+export function creditIncrease(priorBill, billDue) {
+  const priorDue = LIVE(priorBill) ? Math.max(0, Number(priorBill.balanceDue) || 0) : 0;
+  return (Number(billDue) || 0) - priorDue;
+}

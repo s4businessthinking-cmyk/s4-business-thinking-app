@@ -20,7 +20,7 @@ import { invoicePaymentBankField } from "../ledger/ledgerShopOpts.js";
 import { applyPartyReturnCreditToInvoice } from "../returns/returnsCreditSettle.js";
 import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditToInvoice } from "../returns/returnsDomain.js";
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
-import { creditControlCheck, outstandingOf, overdueBills } from "../shared/creditControl.js";
+import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from "../shared/creditControl.js";
 import { localIsoDate } from "../utils/localIsoDate.js";
 
 export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
@@ -192,8 +192,18 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     return fxOn ? saleToBase(built, { rate:fxK, baseCurrency:baseCur }) : built;
   };
 
+  // Every bill of the customer stored on this device, not the list on screen (staff without "view all" see only their
+  // own bills there); the screen list is merged in for bills not stored yet.
+  const siCustomerBills = async (customerId) => {
+    const stored = rowsOf(await offlineList("salesInvoices").catch(() => null))
+      .filter((inv) => inv && inv.shopId === shopId && inv.customerId === customerId);
+    const byId = new Map(stored.map((inv) => [inv.id, inv]));
+    invoices.forEach((inv) => { if (inv.customerId === customerId) byId.set(inv.id, inv); });
+    return [...byId.values()];
+  };
+
   // The customer's master settings: blocked customers can't be billed; cash-only and credit limit ask first.
-  const siCustomerTermsOk = (p) => {
+  const siCustomerTermsOk = async (p) => {
     if (kind!=="sales" || p.status==="draft" || p.invoiceType==="delivery" || !p.customerId) return true;
     const cust = (customers||[]).find(c=>c.id===p.customerId);
     if (!cust) return true;
@@ -207,10 +217,13 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       ? `"${cust.customerName}"শুধু নগদের কাস্টমার। তবুও বাকিতে ${siFmt2(p.balanceDue)} দেবেন?`
       : `"${cust.customerName}"is a cash-only customer. Give ${siFmt2(p.balanceDue)} on credit anyway?`)) return false;
     // Credit control: over the limit or with bills past their due date, only the owner or staff allowed to
-    // override may go on (after confirming); anyone else is stopped.
+    // override may go on (after confirming); anyone else is stopped. An edit that does not raise what this
+    // bill owes adds no new credit and is never stopped.
+    const bills = await siCustomerBills(cust.id);
+    if (editInvId && creditIncrease(bills.find(inv=>inv.id===editInvId) || priorDoc, p.balanceDue) <= 0.01) return true;
     const bn = lang==="bn";
     const limit = siN2(cust.creditLimit);
-    const theirs = invoices.filter(inv=>inv.id!==editInvId && inv.customerId===cust.id);
+    const theirs = bills.filter(inv=>inv.id!==editInvId);
     const outstanding = outstandingOf(theirs);
     const check = creditControlCheck({ limit, outstanding, billDue: p.balanceDue, overdue: overdueBills(theirs, localIsoDate()), canOverride: canOverrideCredit });
     if (check.action==="ok") return true;
@@ -494,7 +507,7 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       }
       const p = siBuild(status, siInvoiceNo, options);
       if (!p) return;
-      if (!siCustomerTermsOk(p)) return;
+      if (!(await siCustomerTermsOk(p))) return;
       if (status!=="draft" && !isQuote && !unlinkedStockOk(p.items, lang)) return;
       if (!(await siStockOk(p))) return;
       if (!(await siExpiryOk(p))) return;
