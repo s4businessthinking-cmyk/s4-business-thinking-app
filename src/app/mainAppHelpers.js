@@ -80,6 +80,7 @@ export const PERMISSIONS_LIST = [
   { key: "printCheques",     bn: "চেক প্রিন্টার ব্যবহার",       en: "Use Cheque Printer" },
   { key: "viewCustomerBalance", bn: "কাস্টমারের বাকি / লেজার দেখা", en: "View Customer Balance / Ledger" },
   { key: "giveDiscount",     bn: "বিক্রয়ে ডিসকাউন্ট দেওয়া",     en: "Give Discount on Sales" },
+  { key: "overrideCreditLimit", bn: "ক্রেডিট লিমিট / মেয়াদ পেরোনো বাকি পার করে বিল", en: "Override Credit Limit / Overdue on Bills" },
   { key: "cancelInvoices",   bn: "ইনভয়েস / রিসিট বাতিল ও ডিলিট", en: "Cancel / Delete Invoices & Receipts" },
   { key: "manageReturns",    bn: "সেলস / পারচেজ রিটার্ন করা",   en: "Sales / Purchase Returns" },
   { key: "stockAdjust",      bn: "স্টক সমন্বয় / দোকানে বদল / খোলা-কিট", en: "Stock Adjust / Shop Stock Swap / Loosen-Bundle" },

@@ -20,6 +20,7 @@ import { applyPartyReturnCreditToInvoice } from "../returns/returnsCreditSettle.
 import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditToInvoice } from "../returns/returnsDomain.js";
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 import { findPiDuplicates, piDuplicateHeaderKey, piSaveDuplicate } from "./piDuplicate.js";
+import { creditControlCheck } from "../shared/creditControl.js";
 
 function unmatchedPurchaseNames(items) {
   return (items || []).filter((it) => !it?.productId && !it?.isService && String(it?.name || "").trim()).map((it) => it.name.trim());
@@ -461,11 +462,19 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
       .filter(inv => inv.id !== editInvoiceId && ["confirmed","partial"].includes(inv.status)
         && (inv.vendorId === vendor.id || String(inv.vendorName||"").trim().toLowerCase() === String(vendor.vendorName||"").trim().toLowerCase()))
       .reduce((sum, inv) => sum + Math.max(0, piN2(inv.balanceDue)), 0);
-    const after = outstanding + piN2(payload.balanceDue);
-    if (after <= limit + 0.01) return true;
-    return window.confirm(bn
-      ? ` "${vendor.vendorName}"-এর ক্রেডিট লিমিট ${piFmt2(limit)}।\nআগের বাকি ${piFmt2(outstanding)} + এই বিলের বাকি ${piFmt2(payload.balanceDue)} = ${piFmt2(after)} — লিমিট ছাড়িয়ে যাচ্ছে।\nতবুও সেভ করবেন?`
-      : ` "${vendor.vendorName}"has a credit limit of ${piFmt2(limit)}.\nDue so far ${piFmt2(outstanding)} + this bill ${piFmt2(payload.balanceDue)} = ${piFmt2(after)} — over the limit.\nSave anyway?`);
+    // Over the limit: only the owner or staff allowed to override may go on (after confirming); anyone else is stopped.
+    const check = creditControlCheck({ limit, outstanding, billDue: piN2(payload.balanceDue), canOverride: can("overrideCreditLimit") });
+    if (check.action === "ok") return true;
+    const msg = bn
+      ? ` "${vendor.vendorName}"-এর ক্রেডিট লিমিট ${piFmt2(limit)}।\nআগের বাকি ${piFmt2(outstanding)} + এই বিলের বাকি ${piFmt2(payload.balanceDue)} = ${piFmt2(check.after)} — লিমিট ছাড়িয়ে যাচ্ছে।`
+      : ` "${vendor.vendorName}"has a credit limit of ${piFmt2(limit)}.\nDue so far ${piFmt2(outstanding)} + this bill ${piFmt2(payload.balanceDue)} = ${piFmt2(check.after)} — over the limit.`;
+    if (check.action === "block") {
+      alert(msg + (bn
+        ? "\n\nসেভ করা যাবে না — মালিক বা ক্রেডিট লিমিট পার করার অনুমতি আছে এমন কেউ এই বিল করতে পারবেন।"
+        : "\n\nThis bill cannot be saved — only the owner or someone allowed to override credit limits can."));
+      return false;
+    }
+    return window.confirm(msg + (bn ? "\nতবুও সেভ করবেন?" : "\nSave anyway?"));
   };
 
   const piSaveRun = async (status, successMsg) => {

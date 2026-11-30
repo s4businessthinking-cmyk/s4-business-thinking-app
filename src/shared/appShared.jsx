@@ -106,6 +106,7 @@ export const DEFAULT_PERMISSIONS = {
   printCheques: false,
   viewCustomerBalance: false,
   giveDiscount: false,
+  overrideCreditLimit: false,
   cancelInvoices: false,
   manageVendors: false,
   manageReturns: false,

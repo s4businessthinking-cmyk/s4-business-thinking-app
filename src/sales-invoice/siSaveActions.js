@@ -20,8 +20,10 @@ import { invoicePaymentBankField } from "../ledger/ledgerShopOpts.js";
 import { applyPartyReturnCreditToInvoice } from "../returns/returnsCreditSettle.js";
 import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditToInvoice } from "../returns/returnsDomain.js";
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
+import { creditControlCheck, outstandingOf, overdueBills } from "../shared/creditControl.js";
+import { localIsoDate } from "../utils/localIsoDate.js";
 
-export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
+export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=(status, invoiceNoOverride, extras={})=>{
     if (String(siCurrent.name||"").trim()) {
       toast(lang==="bn"?"উপরের ঘরে একটা আইটেম আছে যা বিলে যোগ হয়নি — Add চাপুন বা ঘরটা খালি করুন":"An item in the entry row is not added to the bill yet — press Add or clear it","err");
@@ -204,16 +206,33 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     if (cust.paymentType==="cash" && !window.confirm(lang==="bn"
       ? `"${cust.customerName}"শুধু নগদের কাস্টমার। তবুও বাকিতে ${siFmt2(p.balanceDue)} দেবেন?`
       : `"${cust.customerName}"is a cash-only customer. Give ${siFmt2(p.balanceDue)} on credit anyway?`)) return false;
+    // Credit control: over the limit or with bills past their due date, only the owner or staff allowed to
+    // override may go on (after confirming); anyone else is stopped.
+    const bn = lang==="bn";
     const limit = siN2(cust.creditLimit);
-    if (limit>0) {
-      const outstanding = invoices
-        .filter(inv=>inv.id!==editInvId && inv.customerId===cust.id && !["cancelled","draft"].includes(inv.status))
-        .reduce((s,inv)=>s+Math.max(0, siN2(inv.balanceDue)), 0);
-      if (outstanding + p.balanceDue > limit + 0.01 && !window.confirm(lang==="bn"
-        ? `ক্রেডিট লিমিট ছাড়িয়ে যাচ্ছে!\nলিমিট: ${siFmt2(limit)}\nআগের বাকি: ${siFmt2(outstanding)}\nএই বিলের বাকি: ${siFmt2(p.balanceDue)}\nতবুও সেভ করবেন?`
-        : `Credit limit exceeded!\nLimit: ${siFmt2(limit)}\nOutstanding: ${siFmt2(outstanding)}\nThis bill due: ${siFmt2(p.balanceDue)}\nSave anyway?`)) return false;
+    const theirs = invoices.filter(inv=>inv.id!==editInvId && inv.customerId===cust.id);
+    const outstanding = outstandingOf(theirs);
+    const check = creditControlCheck({ limit, outstanding, billDue: p.balanceDue, overdue: overdueBills(theirs, localIsoDate()), canOverride: canOverrideCredit });
+    if (check.action==="ok") return true;
+    const parts = [];
+    if (check.overLimit) parts.push(bn
+      ? `ক্রেডিট লিমিট ছাড়িয়ে যাচ্ছে!\nলিমিট: ${siFmt2(limit)}\nআগের বাকি: ${siFmt2(outstanding)}\nএই বিলের বাকি: ${siFmt2(p.balanceDue)}`
+      : `Credit limit exceeded!\nLimit: ${siFmt2(limit)}\nOutstanding: ${siFmt2(outstanding)}\nThis bill due: ${siFmt2(p.balanceDue)}`);
+    if (check.overdue.length) {
+      const late = check.overdue.slice(0, 3).map(inv=>`${inv.invoiceNo||""} (${String(inv.dueDate).slice(0,10)})`).join(", ");
+      const lateDue = outstandingOf(check.overdue);
+      parts.push(bn
+        ? `মেয়াদ পেরোনো বাকি বিল ${check.overdue.length}টি: ${late}${check.overdue.length>3?" …":""}\nমোট: ${siFmt2(lateDue)}`
+        : `${check.overdue.length} unpaid bill(s) past due: ${late}${check.overdue.length>3?" …":""}\nTotal: ${siFmt2(lateDue)}`);
     }
-    return true;
+    const head = `"${cust.customerName}"\n`;
+    if (check.action==="block") {
+      alert(head + parts.join("\n\n") + (bn
+        ? "\n\nসেভ করা যাবে না — মালিক বা ক্রেডিট লিমিট পার করার অনুমতি আছে এমন কেউ এই বিল করতে পারবেন।"
+        : "\n\nThis bill cannot be saved — only the owner or someone allowed to override credit limits can."));
+      return false;
+    }
+    return window.confirm(head + parts.join("\n\n") + (bn ? "\n\nতবুও সেভ করবেন?" : "\n\nSave anyway?"));
   };
 
   // Selling a batch past its expiry date (inventory/batchExpiry.js): asks first, or refuses when the owner blocks it.

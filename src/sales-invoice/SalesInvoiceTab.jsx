@@ -63,6 +63,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   const isOwner = profile?.role==="owner";
   const siPerm = (key) => isOwner || { ...DEFAULT_PERMISSIONS, ...(profile?.permissions||{}) }[key] === true;
   const canDiscount = siPerm("giveDiscount");
+  const canOverrideCredit = siPerm("overrideCreditLimit");
   const canCancelInv = siPerm("cancelInvoices");
   const canPrintInv = siPerm("printSales");
   const canViewAllInvoices = siPerm("viewAllSalesInvoices");
@@ -203,7 +204,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     const customer = saved?.customerId ? customers.find(c=>c.id===saved.customerId) : null;
     if (autoWhatsAppDue({ kind, saved, prior, customer })) siAutoShare.startAuto(siWhatsAppDoc(saved), saved.invoiceNo || "");
   };
-  const { siConfirm, siSaveDraft } = createSiSaveActions({ onInvoiceSaved: siOnInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isOwner, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew: siOpenNewWrapped, siPrint, siSaveLockRef, sourceQuote, t, toast, user });
+  const { siConfirm, siSaveDraft } = createSiSaveActions({ onInvoiceSaved: siOnInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit, customers, editInvId, invoices, isDN, isOwner, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew: siOpenNewWrapped, siPrint, siSaveLockRef, sourceQuote, t, toast, user });
 
   const siHasPrintableLines = siLines.some((it) => String(it.name || "").trim());
   const siRequestPrint = (inv) => {

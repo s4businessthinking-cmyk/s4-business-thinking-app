@@ -33,6 +33,7 @@ const MATRIX_ROW_DEFS = [
       { key: "editDraftSales", bn: "ড্রাফট এডিট", en: "Edit draft" },
       { key: "editConfirmedSales", bn: "কনফার্মড এডিট", en: "Edit confirmed" },
       { key: "giveDiscount", bn: "ডিসকাউন্ট", en: "Discount" },
+      { key: "overrideCreditLimit", bn: "ক্রেডিট লিমিট পার (বিক্রয় ও ক্রয়)", en: "Override credit limit (sales & purchase)" },
     ] },
   { key: "purchase", group: "transactions", bn: "ক্রয় (ইনভয়েস, PO, রিসিভ)", en: "Purchase (invoice, PO, receive)", view: "managePurchase", add: "managePurchase", edit: "managePurchase", del: "deletePurchase", print: "printPurchase",
     extras: [
