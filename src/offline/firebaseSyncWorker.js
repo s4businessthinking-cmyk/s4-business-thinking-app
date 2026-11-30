@@ -14,6 +14,7 @@ import {
   stampProductCatalogEpoch,
 } from "./productCatalogSync.js";
 import { isCloudAccessAllowedSync } from "./cloudAccessPolicy.js";
+import { isStoredAppendOnlyDenial } from "./syncQueuePolicy.js";
 
 const QUEUED_SYNC_DEBOUNCE_MS = 150;
 
@@ -182,6 +183,10 @@ async function pruneOrphanGlobalSyncQueue() {
     // signed-in user's own shop, so these can never succeed and only starve
     // the real backlog. The local record itself is left untouched.
     if (rowShopId && rowShopId !== activeShopId && isPermissionDeniedMessage(item.last_error)) {
+      drop = true;
+    }
+    // An audit log the server refused to *update* is already stored there (logs are never changed).
+    if (isStoredAppendOnlyDenial(collectionName, item.last_error, activeShopId)) {
       drop = true;
     }
 

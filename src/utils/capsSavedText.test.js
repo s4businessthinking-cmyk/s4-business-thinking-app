@@ -103,4 +103,10 @@ describe("capsSavedText", () => {
     assert.equal(out.permissions, perms);
     assert.equal(out.printDesign, design);
   });
+
+  it("keeps an audit log's collection key as written", () => {
+    const out = capsSavedText({ action: "edit", collection: "purchasePayments", note: "abc traders" });
+    assert.equal(out.collection, "purchasePayments");
+    assert.equal(out.note, "ABC TRADERS");
+  });
 });

@@ -29,7 +29,7 @@ const SKIP_KEY = new Set([
   "role", "theme", "lang", "language", "wastyle",
   "email", "password", "username", "pin", "pinhash", "passwordhash",
   "kind", "type", "applytype", "reversetype", "referencetype", "movementtype",
-  "direction", "entrytype", "collectionname", "operation",
+  "direction", "entrytype", "collection", "collectionname", "operation",
   // a budget line's item key ("sales", "exp:rent", "acc:office rent") is an identifier, not text
   "key",
   "website", "filingurl",

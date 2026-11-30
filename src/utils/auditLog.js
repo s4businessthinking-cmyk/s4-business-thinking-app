@@ -40,6 +40,13 @@ export const AUDIT_COLLECTION_LABELS = {
   shops: { bn: "দোকানের সেটিং", en: "Shop settings" },
 };
 
+// Logs saved before "collection" was kept as-is hold it in capitals (PURCHASEPAYMENTS); map back to the key.
+const AUDIT_COLLECTION_BY_UPPER = new Map(Object.keys(AUDIT_COLLECTION_LABELS).map((k) => [k.toUpperCase(), k]));
+export function auditCollectionKey(value) {
+  const raw = String(value || "");
+  return AUDIT_COLLECTION_BY_UPPER.get(raw.toUpperCase()) || raw;
+}
+
 // Never throws: a failed log must not block the action it records.
 export async function logAudit({ shopId, user, profile, action, collection, docId = "", docNo = "", amount = null, note = "" }) {
   if (!shopId || !user?.uid) return;

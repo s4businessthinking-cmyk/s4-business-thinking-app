@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { subscribeShopCollection } from "../offline/realtimeSync";
-import { AUDIT_ACTIONS, AUDIT_COLLECTION_LABELS } from "../utils/auditLog.js";
+import { AUDIT_ACTIONS, AUDIT_COLLECTION_LABELS, auditCollectionKey } from "../utils/auditLog.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import DateField from "../components/DateField.jsx";
@@ -44,7 +44,7 @@ export default function AuditLogTab({ lang = "en", th, shopId, cur = "৳", isDe
         if (from && day < from) return false;
         if (to && day > to) return false;
         if (action !== "all" && r.action !== action) return false;
-        if (coll !== "all" && r.collection !== coll) return false;
+        if (coll !== "all" && auditCollectionKey(r.collection) !== coll) return false;
         if (person !== "all" && r.byUid !== person) return false;
         if (!q) return true;
         return [r.docNo, r.note, r.byName, r.collection].join(" ").toLowerCase().includes(q);
@@ -58,7 +58,7 @@ export default function AuditLogTab({ lang = "en", th, shopId, cur = "৳", isDe
     return c;
   }, [filtered]);
 
-  const collLabel = (key) => (AUDIT_COLLECTION_LABELS[key]?.[bn ? "bn" : "en"]) || key;
+  const collLabel = (key) => (AUDIT_COLLECTION_LABELS[auditCollectionKey(key)]?.[bn ? "bn" : "en"]) || key;
   const actMeta = (key) => AUDIT_ACTIONS[key] || { bn: key, en: key, color: th.txtMuted };
   const money = (v) => (v == null ? "" : `${cur}${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
 

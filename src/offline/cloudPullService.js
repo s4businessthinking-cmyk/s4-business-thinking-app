@@ -26,6 +26,7 @@ import {
   stampProductCatalogEpoch,
 } from "./productCatalogSync.js";
 import { CLOUD_NOT_LICENSED, isCloudAccessAllowedSync } from "./cloudAccessPolicy.js";
+import { APPEND_ONLY_COLLECTIONS } from "./syncQueuePolicy.js";
 import { SHOP_SECRETS_COLLECTION, shopSecretsDocId } from "../shared/shopSecrets.js";
 import { listOwnerCompanyFiles } from "../branch-transfer/branchCompanyFile.js";
 import { evaluateShopCloudPullPolicy, MAX_AUTO_HEAL_CLOUD_PULLS } from "./cloudPullPolicy.js";
@@ -593,6 +594,9 @@ export async function reconcileShopWithCloud(shopId) {
   for (const collectionName of SHOP_PULL_COLLECTIONS) {
     // Server-kept (erp-server stockBalances); a device never uploads it.
     if (collectionName === "stockBalances") continue;
+    // The cloud list hides these from staff without the view permission and the server refuses any
+    // resend as an update, so "missing" here is not trustworthy; the normal queue uploads them once.
+    if (APPEND_ONLY_COLLECTIONS.has(collectionName)) continue;
     try {
       const [localRecords, cloudSnap] = await Promise.all([
         getLocalRecords(collectionName),

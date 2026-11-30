@@ -18,6 +18,7 @@ import {
 } from "./sqliteDb";
 import { LOCKED_COLLECTIONS, activePeriodLock, assertPeriodOpen } from "../accounts/periodLock.js";
 import { capsSavedText, repairSystemEnums } from "../utils/capsSavedText.js";
+import { patchSyncData } from "./syncQueuePolicy.js";
 
 function nowIso() {
   return new Date().toISOString();
@@ -92,7 +93,7 @@ export async function offlineUpdate(collectionName, documentId, patch = {}, opti
   const syncResult = await enqueueSync(collectionName, documentId, "UPDATE", {
     collectionName,
     documentId,
-    data: { ...incoming, id: documentId, _offline_updated_at: stamp },
+    data: patchSyncData(incoming, record, documentId, stamp),
   }, { skipPersist: !!options.deferPersist });
 
   if (!syncResult?.ok) {
@@ -130,7 +131,7 @@ export async function offlinePatch(collectionName, documentId, patch = {}, base 
   const syncResult = await enqueueSync(collectionName, documentId, "UPDATE", {
     collectionName,
     documentId,
-    data: { ...incoming, id: documentId, _offline_updated_at: stamp },
+    data: patchSyncData(incoming, record, documentId, stamp),
   }, { skipPersist: !!options.deferPersist });
 
   if (!syncResult?.ok) {

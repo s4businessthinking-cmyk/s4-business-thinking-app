@@ -1,5 +1,6 @@
 import initSqlJs from "sql.js";
 import { v4 as uuidv4 } from "uuid";
+import { mergeDroppedQueuePayload } from "./syncQueuePolicy.js";
 import { migrateLocalAuthSchema } from "../auth/schemaMigration";
 import {
   SHOP_CACHE_SIGNAL_COLLECTIONS,
@@ -837,22 +838,30 @@ export async function getOfflineStatus() {
 export async function dedupePendingSyncQueue() {
   await bootOfflineSqlite();
 
+  // created_at is a full ISO string, so it sorts to the millisecond; datetime() would cut it to whole
+  // seconds and let two edits in the same second come back in either order.
   const rows = query(
-    `SELECT id, collection_name, document_id, created_at
+    `SELECT id, collection_name, document_id, operation, payload_json, created_at
      FROM sync_queue
      WHERE status IN ('PENDING', 'FAILED')
-     ORDER BY datetime(created_at) DESC`
+     ORDER BY created_at DESC, rowid DESC`
   );
 
-  const keep = new Set();
+  const keep = new Map();
   let removed = 0;
   for (const row of rows) {
     const key = `${row.collection_name}/${row.document_id}`;
-    if (keep.has(key)) {
+    const kept = keep.get(key);
+    if (kept) {
+      const merged = mergeDroppedQueuePayload(kept, row);
+      if (merged) {
+        kept.payload_json = merged;
+        db.run(`UPDATE sync_queue SET payload_json = ? WHERE id = ?`, [merged, kept.id]);
+      }
       db.run(`DELETE FROM sync_queue WHERE id = ?`, [row.id]);
       removed += 1;
     } else {
-      keep.add(key);
+      keep.set(key, row);
     }
   }
 
