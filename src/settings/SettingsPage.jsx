@@ -89,8 +89,14 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
           <div style={{ fontSize:11, fontWeight:900, letterSpacing:0.4, textTransform:"uppercase", color:th.txtMuted, padding:isDesktop?"10px 10px 4px":"4px 4px 6px", marginTop:first?0:(isDesktop?4:14), borderTop:!first&&isDesktop?`1px solid ${th.border}`:"none" }}>{label}</div>
         );
         return (
-        <div className={isLightSet ? "s4-dash-light" : "s4-dash-dark"} style={isDesktop?{ ...s.desktopPanel, maxWidth:1240 }:s.panel}>
+        <div className={`st-scope ${isLightSet ? "s4-dash-light" : "s4-dash-dark"}`} style={isDesktop?{ ...s.desktopPanel, maxWidth:1240 }:s.panel}>
           <style>{TILE_CSS}</style>
+          {/* Every Settings monogram (list tiles, page header, profile card) is a centered square, not only the ones
+              inside a tile; the header and profile rules below only change its size and colours. */}
+          <style>{`
+.st-scope .s4-mono{display:flex;align-items:center;justify-content:center;flex-shrink:0;width:36px;height:36px;border-radius:10px;line-height:1;font-size:14px;font-weight:900;letter-spacing:.3px;color:var(--acc,#3d6fcb);background:var(--acc-tint,rgba(61,111,203,.12));border:1px solid var(--acc-line,rgba(61,111,203,.32));}
+.st-scope .st-main-head .s4-mono{font-size:15px;}
+`}</style>
           {isDesktop&&<style dangerouslySetInnerHTML={{ __html:`
 .st-pc{display:grid;grid-template-columns:290px minmax(0,1fr);gap:18px;align-items:start;}
 .st-side{position:sticky;top:12px;background:${th.bgCard};border:1px solid ${th.border};border-radius:12px;overflow:hidden;box-shadow:0 2px 10px rgba(15,23,42,.06);}
