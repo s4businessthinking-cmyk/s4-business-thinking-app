@@ -14,6 +14,8 @@ export async function startServer(cfg) {
   const sendMail = createMailer(cfg);
   const auth = createAuthService({ db, cfg, sendMail });
   const store = createStore({ db });
+  const movedSecrets = await store.moveLegacyShopSecrets();
+  if (movedSecrets) console.log(`[S4 ERP] moved integration secrets off ${movedSecrets} shop record(s)`);
   const pinReset = createPinResetService({ db, store, sendMail });
   const license = createLicenseService({ cfg });
   const trialDevices = createTrialDeviceService({ db, cfg });

@@ -12,6 +12,7 @@ import {
   disableBranch,
   listShopRecords,
   loadBranchTransferSettings,
+  postPendingInterCompanyReceipts,
   receiveBranchTransfer,
   saveBranch,
   saveBranchTransferSettings,
@@ -19,6 +20,7 @@ import {
   updateTransferStatus,
   deleteBranchTransfer,
 } from "./branchTransferService.js";
+import { pendingInterCompanyReceipts } from "./interCompanyPending.js";
 import {
   BRANCH_TRANSFER_STATUSES,
   DEFAULT_BRANCH_TRANSFER_SETTINGS,
@@ -246,6 +248,16 @@ export function BranchTransferWorkspace({ lang, shopId, user, profile, team, pro
   const fitH = usePmFitHeight(rootRef, mobile, `${view}-${section}`);
 
   useEffect(() => setSection(canSendTransfer ? "all" : "incoming"), [canSendTransfer]);
+
+  // Receipts staff took into branch company files wait for the owner, who may write those files: post them here.
+  useEffect(() => {
+    if (!isOwner || !pendingInterCompanyReceipts(transfers).length) return;
+    postPendingInterCompanyReceipts({ transfers, actor })
+      .then((changed) => {
+        if (changed.length) setTransfers((list) => (list || []).map((row) => changed.find((c) => c.id === row.id) || row));
+      })
+      .catch((err) => console.warn("[S4 Branch Transfer] pending posting failed", err));
+  }, [isOwner, transfers, actor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const needStock = view === "new" || (view === "list" && section === "stock");
   useEffect(() => {

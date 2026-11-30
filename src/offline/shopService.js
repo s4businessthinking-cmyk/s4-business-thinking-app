@@ -1,5 +1,6 @@
 import { offlineGetById, offlineUpsert } from "./offlineRepository";
 import { capsSavedText } from "../utils/capsSavedText.js";
+import { SHOP_SECRETS_COLLECTION, mergeSecretsDoc, shopSecretsDocId, splitShopSecrets, stripShopSecrets } from "../shared/shopSecrets.js";
 
 export const S4_SHOP_CACHE_KEY = "s4-auth-shop-cache-v1";
 
@@ -24,7 +25,7 @@ export function saveCachedShop(shopId, shop) {
   try {
     localStorage.setItem(
       shopCacheKey(shopId),
-      JSON.stringify({ ...shop, id: shop.id || shopId, cachedAt: new Date().toISOString() })
+      JSON.stringify({ ...stripShopSecrets(shop), id: shop.id || shopId, cachedAt: new Date().toISOString() })
     );
   } catch {}
 }
@@ -102,11 +103,15 @@ export async function saveShopRecord(shopId, patch = {}, meta = {}) {
     updated.ownerUid = meta.ownerUid;
   }
 
-  saveCachedShop(shopId, updated);
-  await offlineUpsert("shops", shopId, updated);
+  // Integration secrets go to the owner-only settings document, never onto the shop record staff read.
+  const { shop: publicShop, secrets } = splitShopSecrets(updated);
+  if (Object.keys(secrets).length) await saveShopSecrets(shopId, secrets);
+
+  saveCachedShop(shopId, publicShop);
+  await offlineUpsert("shops", shopId, publicShop);
 
   if (meta.user && meta.profile) {
-    await syncOwnerUserRecord(meta.user, meta.profile, updated);
+    await syncOwnerUserRecord(meta.user, meta.profile, publicShop);
   }
 
   if (typeof window !== "undefined" && window.S4Offline?.syncNow && navigator.onLine) {
@@ -115,5 +120,24 @@ export async function saveShopRecord(shopId, patch = {}, meta = {}) {
     });
   }
 
-  return updated;
+  return publicShop;
+}
+
+const secretListeners = new Set();
+/** Owner view: listener(shopId, secretsDoc) after the secrets document is saved on this device. */
+export function subscribeShopSecrets(listener) {
+  secretListeners.add(listener);
+  return () => secretListeners.delete(listener);
+}
+
+export async function loadShopSecrets(shopId) {
+  if (!shopId) return null;
+  const row = await offlineGetById(SHOP_SECRETS_COLLECTION, shopSecretsDocId(shopId)).catch(() => null);
+  return row?.data || null;
+}
+
+async function saveShopSecrets(shopId, secrets) {
+  const next = { ...mergeSecretsDoc(await loadShopSecrets(shopId), secrets), shopId, updatedAt: new Date().toISOString() };
+  await offlineUpsert(SHOP_SECRETS_COLLECTION, shopSecretsDocId(shopId), next);
+  secretListeners.forEach((fn) => { try { fn(shopId, next); } catch { /* a closed screen */ } });
 }

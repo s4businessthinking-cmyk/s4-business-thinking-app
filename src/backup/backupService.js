@@ -3,12 +3,18 @@
 // Android: shared via the system share sheet (e.g. "Save to Drive").
 // Browser: plain download.
 import { callServer } from "../backend/firestore.js";
-import { SHOP_PULL_COLLECTIONS, SHOP_PULL_ONLY_COLLECTIONS } from "../offline/cloudPullService.js";
-import { getLocalRecords, listLocalCollectionNames } from "../offline/sqliteDb.js";
 import { FIREBASE_EXPORT_FORMAT, planFirebaseImport } from "./firebaseImport.js";
 import { BACKUP_FORMAT, buildLocalBackupPayload, docsFromLocalRecords, localBackupCollectionNames } from "./backupLocal.js";
-
 import { saveWebAutoBackupBlob } from "./localAutoBackupStore.js";
+
+// cloudPullService / sqliteDb pull a Vite-style import graph (extensionless paths)
+// that Node's ESM loader cannot resolve. Keep them off the top-level so server
+// tests can import readBackupFile / restoreShopBackup without loading SQLite.
+async function loadLocalBackupDeps() {
+  const [{ SHOP_PULL_COLLECTIONS, SHOP_PULL_ONLY_COLLECTIONS }, { getLocalRecords, listLocalCollectionNames }] =
+    await Promise.all([import("../offline/cloudPullService.js"), import("../offline/sqliteDb.js")]);
+  return { SHOP_PULL_COLLECTIONS, SHOP_PULL_ONLY_COLLECTIONS, getLocalRecords, listLocalCollectionNames };
+}
 
 const DESKTOP_AUTO_INTERVAL_MS = 4 * 60 * 60 * 1000;
 const WEB_AUTO_INTERVAL_MS = 4 * 60 * 60 * 1000;
@@ -127,6 +133,8 @@ export async function saveShopBackup(shopId) {
 
 // Full shop snapshot from SQLite only (no server). Safe when erp-server is down.
 export async function buildFullLocalShopBackup(shopId) {
+  const { SHOP_PULL_COLLECTIONS, SHOP_PULL_ONLY_COLLECTIONS, getLocalRecords, listLocalCollectionNames } =
+    await loadLocalBackupDeps();
   const discovered = await listLocalCollectionNames().catch(() => []);
   const names = localBackupCollectionNames(
     ["shops", ...SHOP_PULL_COLLECTIONS, ...SHOP_PULL_ONLY_COLLECTIONS],

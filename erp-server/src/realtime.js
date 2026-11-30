@@ -167,7 +167,8 @@ export function attachRealtime({ server, store, auth, path = "/v1/realtime" }) {
       : matchesQuery(sub.q, evt.id, evt.after) && (await canReadAs(true));
     let change = null;
     if (now) {
-      change = { type: was ? "modified" : "added", id: evt.id, data: evt.after, version: evt.version, updateTime: evt.updateTime };
+      const data = await store.redactForViewer(await contextFor(conn), evt.collection, evt.id, evt.after);
+      change = { type: was ? "modified" : "added", id: evt.id, data, version: evt.version, updateTime: evt.updateTime };
       sub.ids.add(evt.id);
     } else if (was && (await sameDocAsListed(sub, evt, canReadAs))) {
       change = { type: "removed", id: evt.id };

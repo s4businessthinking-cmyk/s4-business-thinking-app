@@ -1,65 +1,35 @@
-import AttendanceTab from "../employees/AttendanceTab.jsx";
-import AuditLogTab from "../returns/AuditLogTab.jsx";
-import BankRecTab from "../accounts/BankRecTab.jsx";
-import BarcodeLabelsTab from "../labels/BarcodeLabelsTab.jsx";
+import { Suspense, lazy } from "react";
+import TabLoadErrorBoundary from "../components/TabLoadErrorBoundary.jsx";
 import { BranchTransferWorkspace } from "../branch-transfer/BranchTransferNative.jsx";
 import { CM_IMPORT_COLUMNS, VM_IMPORT_COLUMNS, WA_STYLES, emptyVendor, mergePartyRow } from "./mainAppHelpers.js";
-import CalculatorWindow from "../tools/CalculatorWindow.jsx";
-import ChequePrinterTab from "../cheque/ChequePrinterTab.jsx";
 import { CompaniesScreen } from "../orders/CompaniesScreen.jsx";
 import CustomerMasterScreen, { EMPTY_CUSTOMER } from "../customer-master/CustomerMasterScreen.jsx";
 import { DashboardTab } from "../dashboard/DashboardTab.jsx";
 import EmployeesTab from "../employees/EmployeesTab.jsx";
 import { ExcelImportModal } from "../components/ExcelImportModal.jsx";
 import ExpensesTab from "../expenses/ExpensesTab.jsx";
-import JobCardTab from "../jobcard/JobCardTab.jsx";
 import { OwnerOrdersScreen } from "../orders/OwnerOrdersScreen.jsx";
 import OwnerPinModal from "../auth/OwnerPinModal.jsx";
-import PartnersTab from "../partners/PartnersTab.jsx";
 import PdcWindow from "../vouchers/PdcWindow.jsx";
 import { PurchaseInvoiceTab } from "../purchase/PurchaseInvoiceTab.jsx";
 import { PiSalesmanView } from "../purchase/PiSalesmanView.jsx";
 import ProductMasterScreen from "../product-master/ProductMasterScreen.jsx";
-import ProfitLossReport from "../reports/ProfitLossReport.jsx";
-import BalanceSheetReport from "../reports/BalanceSheetReport.jsx";
-import BooksHubReport from "../reports/BooksHubReport.jsx";
-import CashFlowReport from "../reports/CashFlowReport.jsx";
-import FundsSummaryReport from "../reports/FundsSummaryReport.jsx";
-import CostCentreReport from "../reports/CostCentreReport.jsx";
-import RatioAnalysisReport from "../reports/RatioAnalysisReport.jsx";
-import BudgetReport from "../reports/BudgetReport.jsx";
-import OverdueInterestReport from "../reports/OverdueInterestReport.jsx";
-import TallyExportReport from "../reports/TallyExportReport.jsx";
-import ChartOfAccountsScreen from "../ledger/ChartOfAccountsScreen.jsx";
 import CounterHub from "../counter/CounterHub.jsx";
-import BulkMessageScreen from "../share/BulkMessageScreen.jsx";
-import MastersHub from "../masters/MastersHub.jsx";
-import TrialBalanceReport from "../reports/TrialBalanceReport.jsx";
-import ConsolidatedCompanyReport from "../reports/ConsolidatedCompanyReport.jsx";
-import OpeningHub from "../accounts/OpeningHub.jsx";
 import { countryCodeOf, setShareCountryCode } from "../share/whatsappDocShare.js";
-import PartyAgingReport from "../reports/PartyAgingReport.jsx";
-import StockHubReport from "../reports/StockHubReport.jsx";
-import SalesAnalyticsReport from "../reports/SalesAnalyticsReport.jsx";
-import PurchaseAnalyticsReport from "../reports/PurchaseAnalyticsReport.jsx";
-import SerialRegistryReport from "../reports/SerialRegistryReport.jsx";
 import PriceListScreen from "../product-master/PriceListScreen.jsx";
 import GlobalLedgerWindow from "../ledger/GlobalLedgerWindow.jsx";
 import PurchaseDocsTab from "../purchase/PurchaseDocsTab.jsx";
 import RemindersTab from "../reminders/RemindersTab.jsx";
 import ReorderAlertCard from "../inventory/ReorderAlertCard";
-import ReorderReport from "../reports/ReorderReport.jsx";
 import OverdueRemindersScreen from "../share/OverdueRemindersScreen.jsx";
 import ReturnsTab from "../returns/ReturnsTab.jsx";
 import { SalesInvoiceTab } from "../sales-invoice/SalesInvoiceTab.jsx";
-import SecurityChequeTab from "../securityCheque/SecurityChequeTab.jsx";
 import { SettingsPage } from "../settings/SettingsPage.jsx";
 import { ShopOrderScreen } from "../orders/ShopOrderScreen.jsx";
 import ProductExchangeTab from "../returns/ProductExchangeTab.jsx";
 import StockAdjustmentTab from "../returns/StockAdjustmentTab.jsx";
 import StockConvertTab from "../returns/StockConvertTab.jsx";
 import WarrantyClaimTab from "../returns/WarrantyClaimTab.jsx";
-import TaxReport from "../reports/TaxReport.jsx";
 import { UAE_BANKS } from "../cheque/chequeConfig.js";
 import VendorMasterScreen from "../vendor-master/VendorMasterScreen.jsx";
 import VouchersTab from "../vouchers/VouchersTab.jsx";
@@ -67,11 +37,46 @@ import { billLeaveGuard, nextPartyCode } from "../shared/appShared.jsx";
 import { runBillLeaveGuard } from "../utils/billHoldLeave.js";
 import { printPaymentVoucher } from "../sales-invoice/salesInvoiceShared.js";
 
-export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItToInvoice, addProduct, applyGroupToMember, branchAdminShopId = "", branchLocked = false, branchTransferSettings, btInbox, calcMode, can, canManageProducts, canSeeProductCost, canStaffSupplierArea, canStaffVouchers, canUseBranchTransfer, cancelEdit, cancelEditOrder, chequeHandoverReq, chequePrefill, clearAllShopProducts, clearingProducts, closeTeamMember, cloudPullBusy, cloudUploadBusy, confirmPmDiscard, cos, createEmptyPmForm, createBranchCounterLogin, createMainCounterLogin, createStaffMember, currentItem, customers, delCo, delIt, deleteInviteCode, deleteProduct, editId, editNm, editPh, editProduct, editingOrderId, empFocus, employeeAlertList, exportProductsCsv, exportWeighingBarcodeCsv, fetchProducts, filterOrders, filterOrdersByStatusPage, filteredProducts, finance, finishProductReplacement, generateNewCode, getFilteredProducts, globalFocusCustomerId, globalFocusVendorId, globalOpenPurchaseInvoiceId, globalOpenReturnInvoiceId, globalOpenWarrantyClaimId, globalOpenSalesInvoiceId, globalSearchCan, grnIncoming, groupByDay, hErr, handleEnterAdd, handleGlobalSearchNavigate, handleLogout, homeShopId = "", importProductRecords, inviteCodes, isDesktop, isOrderManager, isOwner, items, lang, lastCloudPullAt, loadPmForm, localShop, makeShopNo, mergeShopRecord, nameRef, newNm, newPh, note, onSwitchBranch, openEmployeeAlert, orderModuleEnabled, orderSettingsSaving, orders, ownerLockedPanel, ownerUnlocked, partnerAlertList, patchProductInList, periodLock, piNewReq, piNewVendor, piVoucherReq, pinModal, pmCatFilter, pmEditId, pmForm, pmOverSales, pmPickForSales, pmReset, pmSearch, pmUpd, printProductBarcodes, productMaintenance, productReplacementActive, products, productsLoading, profile, purchaseSource, quoteToConvert, refreshSyncDashboard, reloadCustomersFromOffline, reloadVendorsFromOffline, removeBlankProducts, renderOrderPageTabs, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveEdit, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, savingProduct, searchQ, securityChequeAlertList, securityChequeFocusParty, selectProductToOrder, sendOrder, setBranchTransferSettings, setSecurityChequeFocusParty, setCalcMode, setChequeHandoverReq, setChequePrefill, setCustomers, setEditNm, setEditPh, setEmpFocus, setGlobalFocusCustomerId, setGlobalFocusVendorId, setGlobalOpenPurchaseInvoiceId, setGlobalOpenReturnInvoiceId, setGlobalOpenWarrantyClaimId, setGlobalOpenSalesInvoiceId, setGrnIncoming, setLang, setLocalShop, setMenuOpen, setNewNm, setNewPh, setNote, setOwnerUnlocked, setPiNewReq, setPiNewVendor, setPiVoucherReq, setPinModal, setPmCatFilter, setPmEditId, setPmOverSales, setPmSearch, setPmShowAdd, setPrintSettingsOpen, setPurchaseSource, setQuoteToConvert, setSearchQ, setSettingsPage, setShowAdd, setSiBranchSalesPrefill, setSiNewCustomer, setSiNewReq, setSiVoucherReq, setStaffForm, setStaffPwReset, setTab, setTabState, setTheme, setVendors, setWaStyle, settingsPage, shopId, showAdd, siBranchSalesPrefill, siColorPrint, siNewCustomer, siNewReq, siShowCode, siVoucherReq, stPage, staffForm, staffPwReset, staffQuickNavKeys, staffSaving, startEdit, startProductEdit, syncDashboard, syncRefreshKey, syncState, t, tab, tabRef, team, teamEmployees, th, theme, toast, unread, updCurrentItem, user, userGroups, vendors, waStyle, windowWidth }) {
+// Report hubs and less-used screens load on first open, so the start-up bundle stays small.
+const AttendanceTab = lazy(() => import("../employees/AttendanceTab.jsx"));
+const AuditLogTab = lazy(() => import("../returns/AuditLogTab.jsx"));
+const BankRecTab = lazy(() => import("../accounts/BankRecTab.jsx"));
+const BarcodeLabelsTab = lazy(() => import("../labels/BarcodeLabelsTab.jsx"));
+const CalculatorWindow = lazy(() => import("../tools/CalculatorWindow.jsx"));
+const ChequePrinterTab = lazy(() => import("../cheque/ChequePrinterTab.jsx"));
+const JobCardTab = lazy(() => import("../jobcard/JobCardTab.jsx"));
+const PartnersTab = lazy(() => import("../partners/PartnersTab.jsx"));
+const ProfitLossReport = lazy(() => import("../reports/ProfitLossReport.jsx"));
+const BalanceSheetReport = lazy(() => import("../reports/BalanceSheetReport.jsx"));
+const BooksHubReport = lazy(() => import("../reports/BooksHubReport.jsx"));
+const CashFlowReport = lazy(() => import("../reports/CashFlowReport.jsx"));
+const FundsSummaryReport = lazy(() => import("../reports/FundsSummaryReport.jsx"));
+const CostCentreReport = lazy(() => import("../reports/CostCentreReport.jsx"));
+const RatioAnalysisReport = lazy(() => import("../reports/RatioAnalysisReport.jsx"));
+const BudgetReport = lazy(() => import("../reports/BudgetReport.jsx"));
+const OverdueInterestReport = lazy(() => import("../reports/OverdueInterestReport.jsx"));
+const TallyExportReport = lazy(() => import("../reports/TallyExportReport.jsx"));
+const ChartOfAccountsScreen = lazy(() => import("../ledger/ChartOfAccountsScreen.jsx"));
+const BulkMessageScreen = lazy(() => import("../share/BulkMessageScreen.jsx"));
+const MastersHub = lazy(() => import("../masters/MastersHub.jsx"));
+const TrialBalanceReport = lazy(() => import("../reports/TrialBalanceReport.jsx"));
+const ConsolidatedCompanyReport = lazy(() => import("../reports/ConsolidatedCompanyReport.jsx"));
+const OpeningHub = lazy(() => import("../accounts/OpeningHub.jsx"));
+const PartyAgingReport = lazy(() => import("../reports/PartyAgingReport.jsx"));
+const StockHubReport = lazy(() => import("../reports/StockHubReport.jsx"));
+const SalesAnalyticsReport = lazy(() => import("../reports/SalesAnalyticsReport.jsx"));
+const PurchaseAnalyticsReport = lazy(() => import("../reports/PurchaseAnalyticsReport.jsx"));
+const SerialRegistryReport = lazy(() => import("../reports/SerialRegistryReport.jsx"));
+const ReorderReport = lazy(() => import("../reports/ReorderReport.jsx"));
+const SecurityChequeTab = lazy(() => import("../securityCheque/SecurityChequeTab.jsx"));
+const TaxReport = lazy(() => import("../reports/TaxReport.jsx"));
+
+export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItToInvoice, addProduct, applyGroupToMember, branchAdminShopId = "", branchLocked = false, branchTransferSettings, btInbox, calcMode, can, canManageProducts, canSeeProductCost, canStaffSupplierArea, canStaffVouchers, canUseBranchTransfer, cancelEdit, cancelEditOrder, chequeHandoverReq, chequePrefill, clearAllShopProducts, clearingProducts, closeTeamMember, cloudPullBusy, cloudUploadBusy, confirmPmDiscard, cos, createEmptyPmForm, createBranchCounterLogin, createMainCounterLogin, createStaffMember, currentItem, customers, delCo, delIt, deleteInviteCode, deleteProduct, editId, editNm, editPh, editProduct, editingOrderId, empFocus, employeeAlertList, exportProductsCsv, exportWeighingBarcodeCsv, fetchProducts, filterOrders, filterOrdersByStatusPage, filteredProducts, finance, finishProductReplacement, generateNewCode, getFilteredProducts, globalFocusCustomerId, globalFocusVendorId, globalOpenPurchaseInvoiceId, globalOpenReturnInvoiceId, globalOpenWarrantyClaimId, globalOpenSalesInvoiceId, globalSearchCan, grnIncoming, groupByDay, hErr, handleEnterAdd, handleGlobalSearchNavigate, handleLogout, homeShopId = "", importProductRecords, inviteCodes, isDesktop, isOrderManager, isOwner, items, lang, lastCloudPullAt, loadPmForm, localShop, secretsReady = false, makeShopNo, mergeShopRecord, nameRef, newNm, newPh, note, onSwitchBranch, openEmployeeAlert, orderModuleEnabled, orderSettingsSaving, orders, ownerLockedPanel, ownerUnlocked, partnerAlertList, patchProductInList, periodLock, piNewReq, piNewVendor, piVoucherReq, pinModal, pmCatFilter, pmEditId, pmForm, pmOverSales, pmPickForSales, pmReset, pmSearch, pmUpd, printProductBarcodes, productMaintenance, productReplacementActive, products, productsLoading, profile, purchaseSource, quoteToConvert, refreshSyncDashboard, reloadCustomersFromOffline, reloadVendorsFromOffline, removeBlankProducts, renderOrderPageTabs, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveEdit, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, savingProduct, searchQ, securityChequeAlertList, securityChequeFocusParty, selectProductToOrder, sendOrder, setBranchTransferSettings, setSecurityChequeFocusParty, setCalcMode, setChequeHandoverReq, setChequePrefill, setCustomers, setEditNm, setEditPh, setEmpFocus, setGlobalFocusCustomerId, setGlobalFocusVendorId, setGlobalOpenPurchaseInvoiceId, setGlobalOpenReturnInvoiceId, setGlobalOpenWarrantyClaimId, setGlobalOpenSalesInvoiceId, setGrnIncoming, setLang, setLocalShop, setMenuOpen, setNewNm, setNewPh, setNote, setOwnerUnlocked, setPiNewReq, setPiNewVendor, setPiVoucherReq, setPinModal, setPmCatFilter, setPmEditId, setPmOverSales, setPmSearch, setPmShowAdd, setPrintSettingsOpen, setPurchaseSource, setQuoteToConvert, setSearchQ, setSettingsPage, setShowAdd, setSiBranchSalesPrefill, setSiNewCustomer, setSiNewReq, setSiVoucherReq, setStaffForm, setStaffPwReset, setTab, setTabState, setTheme, setVendors, setWaStyle, settingsPage, shopId, showAdd, siBranchSalesPrefill, siColorPrint, siNewCustomer, siNewReq, siShowCode, siVoucherReq, stPage, staffForm, staffPwReset, staffQuickNavKeys, staffSaving, startEdit, startProductEdit, syncDashboard, syncRefreshKey, syncState, t, tab, tabRef, team, teamEmployees, th, theme, toast, unread, updCurrentItem, user, userGroups, vendors, waStyle, windowWidth }) {
   // local numbers (05...) on WhatsApp get the shop's country code
   setShareCountryCode(countryCodeOf(localShop));
   const tabContent = (
-    <>
+    <TabLoadErrorBoundary lang={lang} resetKey={tab}>
+    <Suspense fallback={<div className="si-empty">{lang==="bn"?"লোড হচ্ছে…":"Loading…"}</div>}>
       {pinModal&&isOwner&&(
         <OwnerPinModal lang={lang} uid={user.uid} localUserId={profile.localUserId} initialMode={pinModal}
           onUnlocked={()=>{ setOwnerUnlocked(true); setPinModal(null); toast(lang==="bn"?"খোলা হয়েছে":"Unlocked"); }}
@@ -300,7 +305,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
 
       {(tab==="purchaseOrder"||tab==="goodsReceipt")&&(isOwner||can("managePurchase"))&&(
         <PurchaseDocsTab key={tab} kind={tab==="purchaseOrder"?"po":"grn"} lang={lang} shopId={shopId} user={user} profile={profile}
-          isOwner={isOwner} canManage={isOwner||can("managePurchase")} canDelete={isOwner||can("deletePurchase")} canPrint={isOwner||can("printPurchase")||can("managePurchase")} products={products} vendors={vendors} toast={toast}
+          isOwner={isOwner} canManage={isOwner||can("managePurchase")} canDelete={isOwner||can("deletePurchase")} canPrint={isOwner||can("printPurchase")} products={products} vendors={vendors} toast={toast}
           wideDesktop={windowWidth >= 1100}
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} makeNo={makeShopNo} leaveGuard={billLeaveGuard}
           incoming={tab==="goodsReceipt"?grnIncoming:null} onIncomingHandled={()=>setGrnIncoming(null)}
@@ -444,7 +449,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           shopName={localShop?.companyName||""} makeNo={makeShopNo} leaveGuard={billLeaveGuard} />
       )}
       {tab==="reminders"&&(
-        <RemindersTab lang={lang} shopId={shopId} user={user} profile={profile} isOwner={isOwner} team={team} toast={toast}
+        <RemindersTab leaveGuard={billLeaveGuard} lang={lang} shopId={shopId} user={user} profile={profile} isOwner={isOwner} team={team} toast={toast}
           onOpenLink={(linkType,linkId)=>{
             // documents open on their own tab; a payment reminder log (linkType "customer", accounts/overdueReminders.js) opens the Payment Reminders queue
             if (["sales","quotation","delivery","salesOrder"].includes(linkType)) { setTabState(linkType); setGlobalOpenSalesInvoiceId(linkId); }
@@ -498,7 +503,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} />
       )}
       {tab==="overdueReminders"&&(isOwner||can("manageCustomers")||can("manageSales"))&&(
-        <OverdueRemindersScreen lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} isOwner={isOwner} customers={customers}
+        <OverdueRemindersScreen leaveGuard={billLeaveGuard} lang={lang} shopId={shopId} shop={localShop} secretsReady={secretsReady} user={user} profile={profile} isOwner={isOwner} customers={customers}
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} />
       )}
       {tab==="counter"&&(isOwner||can("manageSales"))&&(
@@ -628,7 +633,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printProducts")} />
       )}
       {tab==="tax"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewTax")))&&(
-        <TaxReport lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} products={products} customers={customers} vendors={vendors}
+        <TaxReport lang={lang} shopId={shopId} shop={localShop} secretsReady={secretsReady} user={user} profile={profile} products={products} customers={customers} vendors={vendors}
           shopName={localShop?.companyName||""} toast={toast} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} canPrint={isOwner||can("printTax")}
           isOwner={isOwner} onOpenDoc={{
             can:(col)=>(col==="salesInvoices"&&(isOwner||can("manageSales")))||(col==="purchaseInvoices"&&(isOwner||can("managePurchase"))),
@@ -654,7 +659,8 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       )}
 
       {tab==="settings"&&<SettingsPage {...{ WA_STYLES, activeBranch, applyGroupToMember, branchAdminShopId, branchTransferSettings, canUseBranchTransfer, closeTeamMember, cloudPullBusy, cloudUploadBusy, createBranchCounterLogin, createMainCounterLogin, createStaffMember, customers, vendors, deleteInviteCode, generateNewCode, handleLogout, inviteCodes, isDesktop, isOwner, lang, lastCloudPullAt, localShop, mergeShopRecord, onSwitchBranch, orderModuleEnabled, orderSettingsSaving, periodLock, products, profile, refreshSyncDashboard, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, setBranchTransferSettings, setLang, setLocalShop, setPinModal, setPrintSettingsOpen, setSettingsPage, setStaffForm, setStaffPwReset, setTheme, setWaStyle, settingsPage, shopId, stPage, staffForm, staffPwReset, staffSaving, syncDashboard, syncState, t, team, teamEmployees, th, theme, toast, user, userGroups, waStyle }} />}
-    </>
+    </Suspense>
+    </TabLoadErrorBoundary>
   );
   return { tabContent };
 }

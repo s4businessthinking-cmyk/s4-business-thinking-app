@@ -22,7 +22,7 @@ const STATUS = {
   submitted: ["ASP-তে জমা হয়েছে", "Submitted to ASP", "#0f766e"], accepted: ["ASP গ্রহণ করেছে", "Accepted by ASP", "#15803d"],
 };
 
-export default function EInvoicePanel({ lang = "en", shopId, shop, customers = [], user, profile, isOwner = false, canPrint = false, from, to, shopName = "", toast, onShopUpdated }) {
+export default function EInvoicePanel({ lang = "en", shopId, shop, secretsReady = false, customers = [], user, profile, isOwner = false, canPrint = false, from, to, shopName = "", toast, onShopUpdated }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const today = localDay();
@@ -128,7 +128,7 @@ export default function EInvoicePanel({ lang = "en", shopId, shop, customers = [
         </button>
         {!isOwner && asp === "none" && <span className="si-muted">{L("ASP যোগ করবেন দোকানের মালিক", "The shop owner adds the ASP")}</span>}
       </div>
-      {aspOpen && <AspConnectionPanel lang={lang} shopId={shopId} shop={shop} user={user} profile={profile} isOwner={isOwner} onShopUpdated={onShopUpdated} toast={toast} onClose={() => setAspOpen(false)} />}
+      {aspOpen && <AspConnectionPanel lang={lang} shopId={shopId} shop={shop} secretsReady={secretsReady} user={user} profile={profile} isOwner={isOwner} onShopUpdated={onShopUpdated} toast={toast} onClose={() => setAspOpen(false)} />}
       <div className="si-toolbar">
         <div className="si-pills">
           {[["all", L("সব", "All")], ["draft", L("যাচাই হয়নি", "Not checked")], ["ready", L("প্রস্তুত", "Ready")], ["blocked", L("আটকে", "Blocked")], ["queued", L("সারিতে", "Queued")], ["submitted", L("জমা হয়েছে", "Submitted")], ["accepted", L("গ্রহণ করেছে", "Accepted")], ["blockedNow", L("এখন সমস্যা", "Problems now")]].map(([k, label]) => (

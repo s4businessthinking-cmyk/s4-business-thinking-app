@@ -136,6 +136,244 @@ test("users: no self-promotion, no joining a shop without an invite", async () =
   assert.equal(reuse.status, 403);
   const hijack = await commit(intruder.idToken, [set("users", intruder.uid, { shopId: "shop1", role: "owner" })]);
   assert.equal(hijack.status, 403);
+
+  // Nor claim, as owner, a branch company file id of a shop they do not own before its owner creates it.
+  const preclaim = await commit(intruder.idToken, [set("users", intruder.uid, { shopId: "shop1-bf-later", role: "owner" })]);
+  assert.equal(preclaim.status, 403);
+  assert.equal((await commit(intruder.idToken, [set("users", intruder.uid, { shopId: "nobody-bf-b1", role: "owner" })])).status, 403);
+  assert.equal(await app.db.getDoc("users", intruder.uid), null);
+
+  // A new business's own shop (a random id) is still claimed by its first owner.
+  const home = "9b2d4f6a-3c5e-4a7b-8d9f-1e2a3b4c5d6e";
+  assert.equal((await commit(intruder.idToken, [
+    set("users", intruder.uid, { shopId: home, role: "owner", personName: "New Owner" }),
+    set("shops", home, { ownerUid: intruder.uid, companyName: "New Parts" }),
+  ])).status, 200);
+  assert.equal((await app.db.getDoc("users", intruder.uid)).data.shopId, home);
+});
+
+test("users: only the owner reads a teammate's permission profile", async () => {
+  assert.equal((await commit(owner.idToken, [set("users", sales.uid, { permissions: { printSales: true }, defaults: { startTab: "sales" } }, true)])).status, 200);
+  assert.equal((await commit(owner.idToken, [set("users", owner.uid, { defaults: { startTab: "dashboard" } }, true)])).status, 200);
+  const q = { collection: "users", filters: [["shopId", "==", "shop1"]] };
+
+  const ownerView = await api("/v1/db/query", q, owner.idToken);
+  const salesAsOwnerSees = ownerView.docs.find((d) => d.id === sales.uid).data;
+  assert.equal(salesAsOwnerSees.permissions.printSales, true);
+  assert.equal(salesAsOwnerSees.defaults.startTab, "sales");
+
+  const staffView = await api("/v1/db/query", q, sales.idToken);
+  const self = staffView.docs.find((d) => d.id === sales.uid).data;
+  assert.equal(self.permissions.printSales, true, "own profile stays whole for the session");
+  const ownerAsStaffSees = staffView.docs.find((d) => d.id === owner.uid).data;
+  assert.equal(ownerAsStaffSees.personName, "Owner", "names stay for salesman pickers");
+  assert.equal(ownerAsStaffSees.defaults, undefined);
+  assert.equal((await api("/v1/db/get", { collection: "users", id: owner.uid }, sales.idToken)).doc.data.defaults, undefined);
+
+  const ws = await openSocket(sales.idToken);
+  ws.ws.send(JSON.stringify({ t: "sub", id: "u1", q }));
+  await ws.next((m) => m.t === "snap");
+  assert.equal((await commit(owner.idToken, [set("users", owner.uid, { defaults: { startTab: "accounts" }, permissions: { x: true } }, true)])).status, 200);
+  const chg = (await ws.next((m) => m.t === "chg")).changes.find((c) => c.id === owner.uid);
+  assert.equal(chg.data.personName, "Owner");
+  assert.equal(chg.data.defaults, undefined);
+  assert.equal(chg.data.permissions, undefined);
+  ws.ws.close();
+});
+
+test("stockBalances: the server keeps stock on hand for staff who cannot read every bill", async () => {
+  assert.equal((await commit(owner.idToken, [
+    set("products", "sb-p1", { shopId: "shop1", name: "Brake Pad", openingStock: 10, unit: "Pcs", unitPrices: [{ unit: "Box", factor: 12 }] }),
+    set("purchaseInvoices", "sb-pi1", { shopId: "shop1", invoiceNo: "PI-SB1", status: "confirmed", items: [{ productId: "sb-p1", qty: 1, unit: "Box" }] }),
+    set("purchaseInvoices", "sb-pi2", { shopId: "shop1", invoiceNo: "PI-SB2", status: "draft", items: [{ productId: "sb-p1", qty: 50 }] }),
+  ])).status, 200);
+  assert.equal((await commit(owner.idToken, [set("users", sales.uid, { permissions: { viewProducts: true, manageSales: true } }, true)])).status, 200);
+
+  const balanceOf = async (token) => {
+    const res = await api("/v1/db/query", { collection: "stockBalances", filters: [["shopId", "==", "shop1"]] }, token);
+    return res.docs.find((d) => d.id === "sb-p1")?.data.qty;
+  };
+  assert.equal(await balanceOf(sales.idToken), 22, "opening 10 + 1 Box of 12; drafts do not count");
+
+  const si = { shopId: "shop1", invoiceNo: "SI-SB1", status: "confirmed", grandTotal: 30, amountPaid: 0, balanceDue: 30, createdBy: sales.uid, items: [{ productId: "sb-p1", qty: 3 }] };
+  assert.equal((await commit(sales.idToken, [set("salesInvoices", "sb-si1", si)])).status, 200);
+  assert.equal(await balanceOf(sales.idToken), 19, "balance is current when the push returns");
+
+  assert.equal((await commit(owner.idToken, [{ op: "update", collection: "purchaseInvoices", id: "sb-pi2", data: { status: "confirmed" } }])).status, 200);
+  assert.equal(await balanceOf(sales.idToken), 69, "a purchase the salesman cannot read still counts");
+
+  assert.equal((await commit(sales.idToken, [set("stockBalances", "sb-p1", { shopId: "shop1", productId: "sb-p1", qty: 999 })])).status, 403);
+  assert.equal((await commit(owner.idToken, [set("stockBalances", "sb-p1", { shopId: "shop1", productId: "sb-p1", qty: 999 })])).status, 403, "server-kept only");
+  assert.equal((await api("/v1/db/query", { collection: "stockBalances", filters: [["shopId", "==", "shop1"]] }, outsider.idToken)).docs.length, 0);
+
+  assert.equal((await commit(owner.idToken, [
+    { op: "delete", collection: "salesInvoices", id: "sb-si1" },
+    { op: "delete", collection: "purchaseInvoices", id: "sb-pi1" },
+    { op: "delete", collection: "purchaseInvoices", id: "sb-pi2" },
+    { op: "delete", collection: "products", id: "sb-p1" },
+  ])).status, 200);
+  assert.equal(await balanceOf(owner.idToken), undefined, "a removed product loses its balance");
+});
+
+test("shop secrets: kept in the owner-only settings document, never on the shop record", async () => {
+  const legacySave = {
+    taxSettings: { eInvoiceAsp: { provider: "custom", displayName: "My ASP", apiBaseUrl: "https://asp.example", apiKey: "k-123", clientSecret: "" } },
+    overdueReminders: { enabled: true, smsProvider: { url: "https://sms.example/send", token: "t-1" } },
+  };
+  assert.equal((await commit(owner.idToken, [set("shops", "shop1", legacySave, true)])).status, 200);
+
+  for (const token of [owner.idToken, sales.idToken]) {
+    const shop = (await api("/v1/db/get", { collection: "shops", id: "shop1" }, token)).doc.data;
+    assert.ok(!JSON.stringify(shop).includes("k-123") && !JSON.stringify(shop).includes("t-1"), "no secret on the shop record");
+    assert.equal(shop.taxSettings.eInvoiceAsp.displayName, "My ASP");
+    assert.ok(shop.taxSettings.eInvoiceAsp.sharedState, "staff still see the ASP state");
+    assert.equal(shop.overdueReminders.enabled, true);
+  }
+  const secretsId = "integrations-shop1";
+  const stored = (await api("/v1/db/get", { collection: "settings", id: secretsId }, owner.idToken)).doc.data;
+  assert.equal(stored.eInvoiceAsp.apiKey, "k-123");
+  assert.equal(stored.overdueReminders.smsProvider.token, "t-1");
+  assert.equal((await api("/v1/db/get", { collection: "settings", id: secretsId }, sales.idToken)).status, 403);
+  assert.equal((await api("/v1/db/query", { collection: "settings", filters: [["shopId", "==", "shop1"]] }, sales.idToken)).docs.length, 0);
+
+  // A blank from an older app does not wipe the stored token; staff cannot plant a provider.
+  assert.equal((await commit(owner.idToken, [set("shops", "shop1", { overdueReminders: { smsProvider: { url: "", token: "" } } }, true)])).status, 200);
+  await commit(sales.idToken, [set("shops", "shop1", { overdueReminders: { smsProvider: { url: "https://evil.example", token: "x" } } }, true)]);
+  const after = (await app.db.getDoc("settings", secretsId)).data;
+  assert.equal(after.overdueReminders.smsProvider.url, "https://sms.example/send");
+  assert.equal(after.overdueReminders.smsProvider.token, "t-1");
+  assert.ok(!JSON.stringify((await app.db.getDoc("shops", "shop1")).data).includes("evil.example"));
+
+  // The owner's own app writes the settings document directly.
+  assert.equal((await commit(owner.idToken, [set("settings", secretsId, { shopId: "shop1", overdueReminders: { smsProvider: { url: "", token: "" } } }, true)])).status, 200);
+  assert.equal((await commit(sales.idToken, [set("settings", secretsId, { shopId: "shop1", overdueReminders: { smsProvider: { url: "https://evil.example", token: "x" } } }, true)])).status, 403);
+
+  // Records saved before the move are cleaned at start-up.
+  const now = new Date().toISOString();
+  await app.db.tx(async (t) => t.putDoc({ collection: "shops", id: "shop9", shopId: "shop9", data: { companyName: "Old", overdueReminders: { emailProvider: { url: "https://mail.example", token: "m-9" } } }, version: 1, createdAt: now, updatedAt: now }));
+  assert.equal(await app.store.moveLegacyShopSecrets(), 1);
+  assert.equal((await app.db.getDoc("shops", "shop9")).data.overdueReminders.emailProvider, undefined);
+  assert.equal((await app.db.getDoc("settings", "integrations-shop9")).data.overdueReminders.emailProvider.token, "m-9");
+  assert.equal(await app.store.moveLegacyShopSecrets(), 0);
+});
+
+test("shop secrets: the owner keeps them for a branch company file too; its members and strangers cannot", async () => {
+  assert.equal((await commit(owner.idToken, [set("shops", "shopB", { ownerUid: owner.uid, companyName: "Branch B", isBranchCompanyFile: true })])).status, 200);
+
+  const id = "integrations-shopB";
+  const secret = { shopId: "shopB", eInvoiceAsp: { apiKey: "kb-1", clientSecret: "" }, overdueReminders: { smsProvider: { url: "https://sms.b.example", token: "tb-1" } } };
+  assert.equal((await commit(owner.idToken, [set("settings", id, secret)])).status, 200, "owner writes the branch file's secrets");
+  assert.equal((await api("/v1/db/get", { collection: "settings", id }, owner.idToken)).doc.data.eInvoiceAsp.apiKey, "kb-1");
+  const ownerList = await api("/v1/db/query", { collection: "settings", filters: [["shopId", "==", "shopB"]] }, owner.idToken);
+  assert.equal(ownerList.docs.length, 1, "the owner's pull of the branch file brings it");
+  assert.equal((await commit(owner.idToken, [set("settings", id, { shopId: "shopB", overdueReminders: { smsProvider: { url: "https://sms.b.example", token: "tb-2" } } }, true)])).status, 200);
+
+  const denied = async (who) => {
+    assert.equal((await api("/v1/db/get", { collection: "settings", id }, who.idToken)).status, 403);
+    assert.equal((await api("/v1/db/query", { collection: "settings", filters: [["shopId", "==", "shopB"]] }, who.idToken)).docs.length, 0);
+    assert.equal((await commit(who.idToken, [set("settings", id, { shopId: "shopB", overdueReminders: { smsProvider: { url: "https://evil.example", token: "x" } } }, true)])).status, 403);
+  };
+  await denied(sales);
+  await denied(outsider);
+  assert.equal((await commit(outsider.idToken, [set("settings", "integrations-shopX", { shopId: "shopB" })])).status, 403, "a stranger cannot start one either");
+
+  // A member of the branch file (the shop2 owner moved in for this check, put back after).
+  const outsiderRow = await app.db.getDoc("users", outsider.uid);
+  const putUser = (data) => app.db.tx(async (t) => t.putDoc({ ...outsiderRow, data, version: outsiderRow.version + 1, shopId: data.shopId }));
+  await putUser({ shopId: "shopB", role: "salesman", permissions: { manageSales: true } });
+  const memberB = outsider;
+  try {
+    await denied(memberB);
+
+    // Secrets saved on the branch file's shop record by its owner move to its settings document; a member's are dropped.
+    assert.equal((await commit(owner.idToken, [set("shops", "shopB", { taxSettings: { eInvoiceAsp: { provider: "custom", displayName: "B ASP", apiKey: "kb-3" } } }, true)])).status, 200);
+    await commit(memberB.idToken, [set("shops", "shopB", { overdueReminders: { smsProvider: { url: "https://evil.example", token: "x" } } }, true)]);
+  } finally {
+    await putUser(outsiderRow.data);
+  }
+  const stored = (await app.db.getDoc("settings", id)).data;
+  assert.equal(stored.eInvoiceAsp.apiKey, "kb-3");
+  assert.equal(stored.overdueReminders.smsProvider.token, "tb-2");
+  assert.ok(!JSON.stringify((await app.db.getDoc("shops", "shopB")).data).match(/kb-3|evil\.example/), "no secret on the branch shop record");
+});
+
+test("masters stay in their shop: an update cannot move a product, customer or vendor to another shop", async () => {
+  assert.equal((await commit(owner.idToken, [
+    set("products", "mv-p1", { shopId: "shop1", name: "Oil Filter" }),
+    set("customers", "mv-c1", { shopId: "shop1", customerName: "Ali" }),
+    set("vendors", "mv-v1", { shopId: "shop1", vendorName: "Gulf Parts" }),
+  ])).status, 200);
+  for (const [collection, id] of [["products", "mv-p1"], ["customers", "mv-c1"], ["vendors", "mv-v1"]]) {
+    assert.equal((await commit(owner.idToken, [{ op: "update", collection, id, data: { shopId: "shop1-bf-b1" } }])).status, 403, `${collection} cannot change shop`);
+    assert.equal((await commit(owner.idToken, [set(collection, id, { shopId: "shop1-bf-b1" }, true)])).status, 403, `${collection} merge cannot change shop`);
+    assert.equal((await commit(owner.idToken, [{ op: "update", collection, id, data: { note: "same shop" } }])).status, 200, `${collection} same-shop update`);
+    assert.equal((await app.db.getDoc(collection, id)).data.shopId, "shop1");
+  }
+  assert.equal((await commit(owner.idToken, [
+    { op: "delete", collection: "products", id: "mv-p1" },
+    { op: "delete", collection: "customers", id: "mv-c1" },
+    { op: "delete", collection: "vendors", id: "mv-v1" },
+  ])).status, 200);
+});
+
+test("branch company file: the owner of its shop record works there as owner; others follow their own rules", async () => {
+  assert.equal((await commit(owner.idToken, [set("shops", "shopC", { ownerUid: owner.uid, companyName: "Branch C", isBranchCompanyFile: true, parentShopId: "shop1" })])).status, 200);
+  const si = (id, createdBy, extra = {}) => ({ shopId: "shopC", invoiceNo: id.toUpperCase(), status: "confirmed", grandTotal: 50, amountPaid: 0, balanceDue: 50, createdBy, items: [{ productId: "shopC__p1", qty: 1 }], ...extra });
+
+  // The owner creates, updates and reads in the branch file (sync from the owner's device succeeds).
+  assert.equal((await commit(owner.idToken, [
+    set("products", "shopC__p1", { shopId: "shopC", name: "Oil Filter", sourceProductId: "p1" }),
+    set("customers", "shopC__c1", { shopId: "shopC", customerName: "Ali", sourcePartyId: "c1" }),
+    set("salesInvoices", "c-si1", si("c-si1", owner.uid)),
+    set("accountVouchers", "c-jv1", { shopId: "shopC", voucherType: "journal", date: "2030-01-05", lines: [], createdBy: owner.uid }),
+  ])).status, 200);
+  assert.equal((await commit(owner.idToken, [{ op: "update", collection: "salesInvoices", id: "c-si1", data: { status: "cancelled" } }])).status, 200, "owner-only cancel works there");
+  assert.equal((await api("/v1/db/query", { collection: "salesInvoices", filters: [["shopId", "==", "shopC"]] }, owner.idToken)).docs.length, 1);
+  assert.equal((await api("/v1/db/get", { collection: "shops", id: "shopC" }, owner.idToken)).doc.data.companyName, "Branch C");
+
+  // A member of the home shop who is not the record's owner gets nothing there.
+  assert.equal((await commit(sales.idToken, [set("salesInvoices", "c-si2", si("c-si2", sales.uid))])).status, 403);
+  assert.equal((await api("/v1/db/query", { collection: "salesInvoices", filters: [["shopId", "==", "shopC"]] }, sales.idToken)).docs.length, 0);
+  assert.equal((await api("/v1/db/query", { collection: "salesInvoices", filters: [["shopId", "==", "shopC"]] }, outsider.idToken)).docs.length, 0, "a stranger reads nothing");
+  assert.equal((await commit(outsider.idToken, [set("salesInvoices", "c-si3", si("c-si3", outsider.uid))])).status, 403, "an owner of another shop is not the owner here");
+
+  // A member of the branch file follows the normal staff rules (the shop2 owner is moved in for this check, put back after).
+  const row = await app.db.getDoc("users", outsider.uid);
+  const putUser = (data) => app.db.tx(async (t) => t.putDoc({ ...row, data, version: row.version + 1, shopId: data.shopId }));
+  await putUser({ shopId: "shopC", role: "salesman", permissions: { manageSales: true, viewAllSalesInvoices: true } });
+  try {
+    assert.equal((await commit(outsider.idToken, [set("salesInvoices", "c-si4", si("c-si4", outsider.uid))])).status, 200, "staff sells in their branch");
+    assert.equal((await commit(outsider.idToken, [{ op: "update", collection: "salesInvoices", id: "c-si4", data: { status: "cancelled" } }])).status, 403, "cancel still needs cancelInvoices");
+    const pulled = await api("/v1/db/query", { collection: "salesInvoices", filters: [["shopId", "==", "shopC"]] }, outsider.idToken);
+    assert.ok(pulled.docs.some((d) => d.id === "c-si1"), "the branch device pulls the owner's bill");
+    assert.equal((await api("/v1/db/get", { collection: "settings", id: "integrations-shopC" }, outsider.idToken)).status, 403, "staff never read settings");
+  } finally {
+    await putUser(row.data);
+  }
+});
+
+test("shops: only the owner of a shop creates its branch company file id; other new shops are unchanged", async () => {
+  const shopsGet = async (id) => (await app.db.getDoc("shops", id))?.data;
+
+  // Staff of shop1 and the owner of another shop cannot take shop1's branch file id first.
+  assert.equal((await commit(sales.idToken, [set("shops", "shop1-bf-br1", { ownerUid: sales.uid, isBranchCompanyFile: true })])).status, 403);
+  assert.equal((await commit(outsider.idToken, [set("shops", "shop1-bf-br1", { ownerUid: outsider.uid, isBranchCompanyFile: true })])).status, 403);
+  assert.equal(await shopsGet("shop1-bf-br1"), undefined);
+
+  // The owner of shop1 creates it, and a branch file of that branch file.
+  assert.equal((await commit(owner.idToken, [set("shops", "shop1-bf-br1", { ownerUid: owner.uid, parentShopId: "shop1", isBranchCompanyFile: true })])).status, 200);
+  assert.equal((await shopsGet("shop1-bf-br1")).ownerUid, owner.uid);
+  assert.equal((await commit(owner.idToken, [set("shops", "shop1-bf-br1-bf-br2", { ownerUid: owner.uid, isBranchCompanyFile: true })])).status, 200);
+  assert.equal((await commit(outsider.idToken, [set("shops", "shop1-bf-br1-bf-br3", { ownerUid: outsider.uid })])).status, 403);
+
+  // Nor can anyone use a parent that does not exist, or no parent at all.
+  assert.equal((await commit(outsider.idToken, [set("shops", "nobody-bf-br1", { ownerUid: outsider.uid })])).status, 403);
+  assert.equal((await commit(outsider.idToken, [set("shops", "-bf-br1", { ownerUid: outsider.uid })])).status, 403);
+
+  // A new business's own shop (a random id) is created as before.
+  const fresh = "5f0c2a9e-1b7d-4c3e-9a21-7d4e8b6f0c11";
+  assert.equal((await commit(outsider.idToken, [set("shops", fresh, { ownerUid: outsider.uid, companyName: "Other Parts" })])).status, 200);
+  assert.equal((await shopsGet(fresh)).ownerUid, outsider.uid);
 });
 
 test("products: shop members write and read; other shop cannot", async () => {

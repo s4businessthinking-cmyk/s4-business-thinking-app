@@ -38,7 +38,8 @@ export function useCloudSync({ authSyncReady, cloudPullRunRef, isOrderManager, i
       );
     }
     const printSync = hydratePrintDesignFromShop(mergedForCache || next);
-    if (printSync.shouldUpload && shopId) {
+    // Only the owner may put the print design on the shop record (erp-server shops rule).
+    if (printSync.shouldUpload && shopId && isOwner) {
       saveShopRecord(shopId, { printDesign: extractShopPrintDesign(printSync.design) }, { ownerUid: user?.uid || next?.ownerUid })
         .then((updated) => setLocalShop((prev) => mergeShopRecord(prev, updated)))
         .catch((err) => console.warn("[S4 Print] shop terms upload failed", err));

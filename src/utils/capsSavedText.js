@@ -40,6 +40,8 @@ const SKIP_BRANCH = new Set([
   "style", "layout", "fontdata", "printfontdata",
   // message wording the owner types (Bulk Message templates, payment reminder text) keeps its case and {placeholders}
   "messagetemplates", "overduereminders",
+  // e-invoice ASP credentials in the owner-only secrets document (shared/shopSecrets.js)
+  "einvoiceasp",
 ]);
 
 const SKIP_KEY_END = /(?:id|uid|url|hash|token|html|css)$/i;

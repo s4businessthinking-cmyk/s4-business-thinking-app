@@ -10,8 +10,10 @@ import { qtyIn } from "./stockLocations.js";
 
 const FOCUS_MIN_MS = 45 * 1000;
 
-export function useBillLocationStock({ shopId, products = [], locations = [], skipDocId = "", refreshKey = 0 }) {
-  const on = hasGodowns(locations) && !!shopId;
+export function useBillLocationStock({ shopId, products = [], locations = [], skipDocId = "", refreshKey = 0, enabled = true }) {
+  // Staff devices only see a subset of bills, so godown/rack splits from local docs are wrong (NEW-08).
+  // Keep the hook off for them; total on-hand still comes from server stockBalances.
+  const on = enabled && hasGodowns(locations) && !!shopId;
   const [data, setData] = useState(null);
   const lastLoad = useRef(0);
   useEffect(() => {

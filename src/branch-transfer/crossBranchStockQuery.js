@@ -1,3 +1,17 @@
+import { childCopyId } from "./branchCompanyFileIds.js";
+
+// Stock of `list` (the open file's products) in a company file: each product is counted under that file's own id
+// for it (HQ id at HQ, childCopyId in a branch file); the result is keyed back to the open file's ids.
+// countInFile(listWithFileIds) -> Map(id -> qty).
+export function stockMapInFile(list, fileShopId, homeShopId, countInFile) {
+  const idThere = (p) => {
+    const hqId = p.sourceProductId || p.id;
+    return fileShopId === homeShopId ? hqId : childCopyId(fileShopId, hqId);
+  };
+  const qty = countInFile((list || []).map((p) => ({ ...p, id: idThere(p) })));
+  return new Map((list || []).map((p) => [p.id, qty.get(idThere(p)) ?? 0]));
+}
+
 export function resolveHomeShopId(shop) {
   return String(shop?.parentShopId || shop?.shopId || shop?.id || "").trim();
 }

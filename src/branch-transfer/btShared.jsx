@@ -239,6 +239,7 @@ export function normalizeError(error, lang) {
   const messages = {
     SHOP_REQUIRED: ["Shop পাওয়া যায়নি", "Shop is missing"],
     OWNER_REQUIRED: ["শুধু Owner এই কাজ করতে পারবে", "Only the owner can do this"],
+    BRANCH_COMPANY_FILE_OWNER_REQUIRED: ["এই Branch-এর আলাদা company file এখনো তৈরি হয়নি। আগে Owner-কে তৈরি করতে বলুন", "This branch has no company file yet. Ask the owner to create it first"],
     BRANCH_NAME_REQUIRED: ["Branch নাম লিখুন", "Enter branch name"],
     ACTIVE_BRANCH_REQUIRED: ["Active Branch নির্বাচন করুন", "Select an active branch"],
     SALESMAN_REQUIRED: ["একজন Salesman নির্বাচন করুন", "Select a salesman"],

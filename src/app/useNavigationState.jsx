@@ -359,7 +359,7 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
         ["calculator",newTabLabels.calculator],
         ["settings",t.tabSettings],
       ]);
-  }, [isOwner, orderModuleEnabled, t, newTabLabels, returnTabLabels, lang, canUseBranchTransfer, btInbox.length, canStaffSupplierArea, canStaffPurchaseMenu, canStaffVouchers, branchSalesMenuRows, showCompanyConsolidated]);
+  }, [isOwner, orderModuleEnabled, t, newTabLabels, returnTabLabels, lang, canUseBranchTransfer, btInbox.length, canStaffSupplierArea, canStaffPurchaseMenu, canStaffVouchers, branchSalesMenuRows, showCompanyConsolidated, can]);
   const validTabs = visibleTabs;
 
   // Safety: if any old/invalid tab is active after new menu changes, always return to Dashboard.
@@ -380,7 +380,8 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
   const tabLabelOf = (k) => (validTabs.find(([key]) => key === k) || [])[1] || k;
   const currentTabLabel = tabLabelOf(tab);
   useEscapeKey(() => {
-    if (settingsPage) setSettingsPage(null);
+    // A settings page with unsaved changes (billLeaveGuard) asks before it closes, as its Back button does.
+    if (settingsPage) runBillLeaveGuard(billLeaveGuard.current?.leave, () => setSettingsPage(null));
     else if (tab !== "dashboard") setTab("dashboard");
   }, { enabled: isDesktop && (tab !== "dashboard" || !!settingsPage), level: 0 });
   useEscapeKey(() => { if (!orderReceiveSaving) setOrderReceive(null); }, { enabled: !!orderReceive, level: 3 });

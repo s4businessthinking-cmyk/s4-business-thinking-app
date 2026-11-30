@@ -81,8 +81,11 @@ export function useBtWorkspaceActions({ L, actor, busy, dirtyRef, lang, leaveGua
     upsertTransfer(result.transfer);
     setReceiving(null);
     logAudit({ shopId, user, profile, action: "receive", collection: "branchTransfers", docId: transfer.id, docNo: transfer.transferNo, note: `R${result.receipt?.sequence || ""} · ${transfer.branchName || ""}` });
+    toast(result.interCompanyDeferred
+      ? L("মাল গ্রহণ সেভ হয়েছে। Branch-এর company file-এ বিল ও হিসাব বসবে যখন Owner Branch Transfer খুলবেন", "Receipt saved. The branch company file's bill and entries are posted when the owner opens Branch Transfer")
+      : (settings?.autoCreatePurchaseInvoiceOnReceive === true ? t.autoInvoiceCreated : t.receiveSaved));
     return result;
-  }, settings?.autoCreatePurchaseInvoiceOnReceive === true ? t.autoInvoiceCreated : t.receiveSaved);
+  }, null);
   const createInvoice = (transfer, receipt) => run(async () => {
     const result = await createPurchaseInvoiceFromReceipt({ transfer, receiptId: receipt.id, shop, actor });
     upsertTransfer(result.transfer);

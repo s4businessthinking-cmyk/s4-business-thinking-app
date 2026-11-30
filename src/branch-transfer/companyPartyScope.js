@@ -14,8 +14,10 @@ export function mergeSharedParties(childRows = [], parentRows = [], nameKey = "c
     if (!row?.id || row.isDeleted) return;
     map.set(row.id, { ...row, sharedFromHq: true });
   });
+  // A child's own copy of an HQ party (sourcePartyId) takes the HQ row's place, so the party is listed once.
   (childRows || []).forEach((row) => {
     if (!row?.id || row.isDeleted) return;
+    if (row.sourcePartyId) map.delete(row.sourcePartyId);
     map.set(row.id, { ...row, sharedFromHq: false });
   });
   return [...map.values()].sort((a, b) => String(a[nameKey] || "").localeCompare(String(b[nameKey] || ""), undefined, { sensitivity: "base" }));

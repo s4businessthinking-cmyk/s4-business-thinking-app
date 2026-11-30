@@ -94,8 +94,11 @@ export function validateAspConfig(raw) {
  * none: nothing saved | off: switched off | portal: portal only, no API | invalid: API details incomplete |
  * untested: never tested, or changed since the test | failed: the last test failed | connected: tested OK as saved.
  */
+const ASP_STATES = ["none", "off", "portal", "invalid", "untested", "failed", "connected"];
 export function aspState(raw) {
   if (!hasAspConfig(raw)) return "none";
+  // A copy without the credentials (staff; see shared/shopSecrets.js) carries the state the owner's copy had.
+  if (raw.apiKey == null && raw.clientSecret == null && ASP_STATES.includes(raw.sharedState)) return raw.sharedState;
   const cfg = normalizeAspConfig(raw);
   if (!cfg.enabled) return "off";
   if (!isApiMode(cfg)) return "portal";

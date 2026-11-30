@@ -4,7 +4,8 @@ import { writeCloudShop } from "../auth/firebaseAuthBridge.js";
 import { isActiveProduct } from "../app/mainAppHelpers.js";
 import { DEFAULT_BRANCH_TRANSFER_SETTINGS } from "./branchTransferDomain.js";
 import { MAIN_BRANCH } from "../reports/groupView.js";
-import { branchCompanyShopId } from "./branchCompanyFileIds.js";
+import { branchCompanyShopId, childCopyId, companyFileStep, newChildProductCopy } from "./branchCompanyFileIds.js";
+import { ensureChildPartyCopies } from "./companyPartyLoader.js";
 import { sanitizeDocumentId } from "./branchTransferDomain.js";
 import { seedPremierBranchCoa } from "./branchCoaSeed.js";
 
@@ -34,26 +35,17 @@ function pickShopFields(parent) {
   return out;
 }
 
-async function seedPartiesFromParent(parentShopId, childShopId, collection, shopKey = "shopId") {
+async function seedPartiesFromParent(parentShopId, childShopId, collection) {
   if (!parentShopId || !childShopId || parentShopId === childShopId) return { count: 0 };
   const rows = await offlineList(collection).catch(() => []);
   const list = (Array.isArray(rows) ? rows : rows?.records || []).map((r) => r?.data || r).filter(Boolean);
-  const parentRows = list.filter((p) => p[shopKey] === parentShopId && !p.isDeleted);
-  const existingChild = new Set(list.filter((p) => p[shopKey] === childShopId).map((p) => p.id));
-  let count = 0;
   const now = new Date().toISOString();
-  for (const p of parentRows) {
-    if (!p.id || existingChild.has(p.id)) continue;
-    const doc = {
-      ...p,
-      shopId: childShopId,
-      seededFromParentShopId: parentShopId,
-      seededAt: now,
-      updatedAt: now,
-    };
-    await offlineUpsert(collection, p.id, doc);
-    count += 1;
-  }
+  // Same copies the party lists make on load (companyPartyLoader): own id, mapped links, HQ rows untouched. Made as
+  // part of creating the company file, as before.
+  const count = await ensureChildPartyCopies(collection, list, childShopId, parentShopId, {
+    can: () => true,
+    stamp: { seededFromParentShopId: parentShopId, seededAt: now, updatedAt: now },
+  });
   return { count };
 }
 
@@ -66,24 +58,24 @@ async function seedProductsFromParent(parentShopId, childShopId) {
   let count = 0;
   const now = new Date().toISOString();
   for (const p of parentRows) {
-    if (!p.id || existingChild.has(p.id)) continue;
-    const doc = {
-      ...p,
-      shopId: childShopId,
+    const id = childCopyId(childShopId, p.id);
+    if (!p.id || existingChild.has(id)) continue;
+    const doc = newChildProductCopy(p, childShopId, {
       seededFromParentShopId: parentShopId,
       seededAt: now,
       updatedAt: now,
-    };
-    await offlineUpsert("products", p.id, doc);
+    });
+    await offlineUpsert("products", id, doc);
     count += 1;
   }
   return { count };
 }
 
 /**
- * Ensure a branch has its own shop record (company file). Returns ledgerShopId.
+ * Ensure a branch has its own shop record (company file). Returns ledgerShopId. Only the owner creates one
+ * (companyFileStep); staff use a file the branch already names and get BRANCH_COMPANY_FILE_OWNER_REQUIRED otherwise.
  */
-export async function ensureBranchCompanyFile({ parentShopId, branch, ownerUid = "", ownerName = "" }) {
+export async function ensureBranchCompanyFile({ parentShopId, branch, ownerUid = "", ownerName = "", isOwner = false }) {
   if (!parentShopId || !branch?.id) throw new Error("BRANCH_COMPANY_PARENT_REQUIRED");
   const settings = await loadBtSettings(parentShopId);
   if (settings?.companyFilePerBranch === false) {
@@ -95,6 +87,10 @@ export async function ensureBranchCompanyFile({ parentShopId, branch, ownerUid =
 
   const parentShop = (await loadShopRecord(parentShopId)) || { id: parentShopId, shopId: parentShopId };
   let child = await loadShopRecord(ledgerShopId);
+  const step = companyFileStep({ hasRecord: !!child?.isBranchCompanyFile, linkedId: branch.ledgerShopId, isOwner });
+  if (step === "refuse") throw new Error("BRANCH_COMPANY_FILE_OWNER_REQUIRED");
+  // Staff work in a file the owner made; its record, branch link and accounts are the owner's to write.
+  if (!isOwner) return { ledgerShopId, shop: child, created: false };
   const created = !child?.isBranchCompanyFile;
 
   if (!child?.isBranchCompanyFile) {
@@ -148,7 +144,7 @@ export async function ensureBranchCompanyFile({ parentShopId, branch, ownerUid =
   return { ledgerShopId, shop: child, created };
 }
 
-export async function resolveBranchLedgerShopId(parentShopId, branch, { ownerUid = "", ownerName = "" } = {}) {
+export async function resolveBranchLedgerShopId(parentShopId, branch, { ownerUid = "", ownerName = "", isOwner = false } = {}) {
   if (!branch?.id || branch.id === MAIN_BRANCH) return parentShopId;
   const settings = await loadBtSettings(parentShopId);
   if (settings?.companyFilePerBranch === false) return parentShopId;
@@ -165,6 +161,7 @@ export async function resolveBranchLedgerShopId(parentShopId, branch, { ownerUid
     branch: { ...branch, ledgerShopId },
     ownerUid,
     ownerName,
+    isOwner,
   });
   return createdId;
 }

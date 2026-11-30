@@ -53,6 +53,8 @@ import {
   loadCachedShop,
   saveCachedShop,
   loadShopRecord,
+  loadShopSecrets,
+  subscribeShopSecrets,
   saveShopRecord,
   shopNeedsSetup,
 } from "./offline/shopService";
@@ -62,6 +64,7 @@ import {
   reconcileShopWithCloud,
   getSyncDashboardStatus,
   getCloudSyncBlockReason,
+  fetchShopSecretsFromCloud,
   sortPulledRecords,
   getFailingSyncSamples,
   SHOP_PULL_COLLECTIONS,
@@ -88,6 +91,7 @@ import ReorderAlertCard from "./inventory/ReorderAlertCard";
 import { useLowStock } from "./inventory/useLowStock.js";
 import { useOverdueReminders } from "./share/useOverdueReminders.js";
 import { useAutoReminders } from "./share/useAutoReminders.js";
+import { mergeShopSecrets, stripShopSecrets } from "./shared/shopSecrets.js";
 import { salesSpecs, specValues } from "./product-master/productSpecs";
 import { pricingPatchFromLanding } from "./product-master/pricingFromLanding.js";
 import { scheduleStaleClear, cancelStaleClear, STALE_DRAFT_MS } from "./utils/staleDraftClear.js";
@@ -126,7 +130,7 @@ import SalesInvoiceDesktopForm from "./sales-invoice/SalesInvoiceDesktopForm.jsx
 import ProductInvoiceEntryInfo from "./sales-invoice/ProductInvoiceEntryInfo.jsx";
 import PurchaseInvoiceDesktopForm from "./purchase/PurchaseInvoiceDesktopForm.jsx";
 import { purchaseOptionsOf, rateOf, isForeign, lineToBase, batchReasons, nextBatchNo } from "./purchase/purchaseOptions.js";
-import { computeStockMap, loadInvoiceRows } from "./inventory/stockFromInvoices";
+import { computeStockMap, loadInvoiceRows, setServerStockForStaff } from "./inventory/stockFromInvoices";
 import { batchStockByProduct, saleBatchChoices } from "./inventory/batchStock";
 import BatchPickModal from "./sales-invoice/BatchPickModal";
 import { CURRENCIES } from "./reports/taxDomain.js";
@@ -272,7 +276,8 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
   const viewingBranchCompanyFile = isOwner && homeShopId && shopId !== homeShopId;
 
   const perms   = { ...DEFAULT_PERMISSIONS, ...(profile.permissions || {}) };
-  const can     = (key) => isOwner||perms[key]===true;
+  setServerStockForStaff(!isOwner);
+  const can     = useCallback((key) => isOwner||perms[key]===true, [isOwner, profile.permissions]); // eslint-disable-line react-hooks/exhaustive-deps
   const canManageProducts = can("manageProducts");
   const canSeeProductCost = canManageProducts || can("managePurchase");
   const patchProductInList = useCallback((productId, patch) => {
@@ -518,21 +523,21 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
   const reloadCustomersFromOffline = useCallback(async () => {
     if (!shopId) return;
     try {
-      const docs = await loadCustomersForLedgerShop(shopId, { ...localShop, shopId }, branchTransferSettings);
+      const docs = await loadCustomersForLedgerShop(shopId, { ...localShop, shopId }, branchTransferSettings, { can });
       setCustomers(docs);
     } catch (err) {
       console.warn("[S4] customers reload failed", err);
     }
-  }, [shopId, localShop, branchTransferSettings]);
+  }, [shopId, localShop, branchTransferSettings, can]);
   const reloadVendorsFromOffline = useCallback(async () => {
     if (!shopId) return;
     try {
-      const docs = await loadVendorsForLedgerShop(shopId, { ...localShop, shopId }, branchTransferSettings);
+      const docs = await loadVendorsForLedgerShop(shopId, { ...localShop, shopId }, branchTransferSettings, { can });
       setVendors(docs);
     } catch (err) {
       console.warn("[S4] vendors reload failed", err);
     }
-  }, [shopId, localShop, branchTransferSettings]);
+  }, [shopId, localShop, branchTransferSettings, can]);
   const canUseBranchTransfer = branchTransferAccess.canUse;
   const btInbox = useBranchTransferInbox({ shopId, user, profile, enabled: canUseBranchTransfer });
   useEffect(() => {
@@ -634,14 +639,39 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
   // low-stock count for the notification bell (refreshes on focus and every few minutes)
   const lowStock = useLowStock(products, shopId, { enabled: !!shopId && (isOwner || can("viewProducts") || can("stockAdjust")) });
   // customers due a payment reminder today, only while the owner has switched reminders on
-  const overdueReminders = useOverdueReminders({ shop: localShop, shopId, customers, enabled: isOwner || can("manageCustomers") || can("manageSales") });
+  // ASP / reminder-provider secrets: owner-only settings document, folded into the owner's view only.
+  const [shopSecrets, setShopSecrets] = useState(null);
+  const [shopSecretsReady, setShopSecretsReady] = useState(false);
+  // Save / Test / Clear on those screens wait for `ready`: a blank form saved before the secrets arrive would wipe them.
+  // Ready means this shop's document was found locally, or the server answered (with it, or that there is none).
+  useEffect(() => { setShopSecrets(null); setShopSecretsReady(false); }, [isOwner, shopId]);
+  useEffect(() => {
+    if (!isOwner || !shopId) return undefined;
+    let off = false;
+    (async () => {
+      let found = await loadShopSecrets(shopId).catch(() => null);
+      if (!found) {
+        const remote = await fetchShopSecretsFromCloud(shopId);
+        // Offline / not signed in yet: stay as is; the next sync refresh runs this again.
+        if (!remote.ok) return;
+        found = remote.doc;
+      }
+      if (off) return;
+      setShopSecrets(found);
+      setShopSecretsReady(true);
+    })();
+    const unsub = subscribeShopSecrets((id, saved) => { if (id === shopId) { setShopSecrets(saved); setShopSecretsReady(true); } });
+    return () => { off = true; unsub(); };
+  }, [isOwner, shopId, syncRefreshKey, lastCloudPullAt]);
+  const shopForScreens = useMemo(() => (isOwner ? mergeShopSecrets(localShop, shopSecrets) : stripShopSecrets(localShop)), [isOwner, localShop, shopSecrets]);
+  const overdueReminders = useOverdueReminders({ shop: shopForScreens, shopId, customers, enabled: isOwner || can("manageCustomers") || can("manageSales") });
   // automatic payment reminders through the owner's HTTPS SMS / email provider, once a day while S4 is open on the chosen device
-  useAutoReminders({ shop: localShop, shopId, reminders: overdueReminders, user, profile, cur: t.cur || "AED", shopName: localShop?.companyName || "", lang, toast,
+  useAutoReminders({ shop: shopForScreens, shopId, reminders: overdueReminders, user, profile, cur: t.cur || "AED", shopName: localShop?.companyName || "", lang, toast,
     enabled: isOwner || can("manageCustomers") || can("manageSales"),
     // Mobile: check every 5 min (was 60s). Still runs once/day when due; less wake-up work on phones.
     checkMs: (typeof window !== "undefined" && (window.Capacitor?.isNativePlatform?.() || window.matchMedia?.("(pointer: coarse)")?.matches)) ? 5 * 60 * 1000 : 60 * 1000 });
   const taxAlertList = useTaxAlerts({
-    shopId: isOwner ? shopId : null, shop: localShop, products, customers, vendors, lang, toast,
+    shopId: isOwner ? shopId : null, shop: shopForScreens, products, customers, vendors, lang, toast,
     onOpen: () => { setSettingsPage(null); setTab("tax"); },
   });
 
@@ -711,7 +741,7 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
     handleLogout();
   };
 
-  const { tabContent } = renderTabContent({ OrderCard, activeBranch, addCo, addItToInvoice, addProduct, applyGroupToMember, branchAdminShopId, branchLocked, branchTransferSettings, btInbox, calcMode, can, canManageProducts, canSeeProductCost, canStaffSupplierArea, canStaffVouchers, canUseBranchTransfer, cancelEdit, cancelEditOrder, chequeHandoverReq, chequePrefill, clearAllShopProducts, clearingProducts, closeTeamMember, cloudPullBusy, cloudUploadBusy, confirmPmDiscard, cos, createEmptyPmForm, createBranchCounterLogin, createMainCounterLogin, createStaffMember, currentItem, customers, delCo, delIt, deleteInviteCode, deleteProduct, editId, editNm, editPh, editProduct, editingOrderId, empFocus, employeeAlertList, exportProductsCsv, exportWeighingBarcodeCsv, fetchProducts, filterOrders, filterOrdersByStatusPage, filteredProducts, finance, finishProductReplacement, generateNewCode, getFilteredProducts, globalFocusCustomerId, globalFocusVendorId, globalOpenPurchaseInvoiceId, globalOpenReturnInvoiceId, globalOpenWarrantyClaimId, globalOpenSalesInvoiceId, globalSearchCan, grnIncoming, groupByDay, hErr, handleEnterAdd, handleGlobalSearchNavigate, handleLogout: logoutWithBranch, homeShopId, importProductRecords, inviteCodes, isDesktop, isOrderManager, isOwner, items, lang, lastCloudPullAt, loadPmForm, localShop, makeShopNo, mergeShopRecord, nameRef, newNm, newPh, note, onSwitchBranch: switchBranchSession, openEmployeeAlert, orderModuleEnabled, orderSettingsSaving, orders, ownerLockedPanel, ownerUnlocked, partnerAlertList, patchProductInList, periodLock, piNewReq, piNewVendor, piVoucherReq, pinModal, pmCatFilter, pmEditId, pmForm, pmOverSales, pmPickForSales, pmReset, pmSearch, pmUpd, printProductBarcodes, productMaintenance, productReplacementActive, products, productsLoading, profile, purchaseSource, quoteToConvert, refreshSyncDashboard, reloadCustomersFromOffline, reloadVendorsFromOffline, removeBlankProducts, renderOrderPageTabs, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveEdit, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, savingProduct, searchQ, securityChequeAlertList, securityChequeFocusParty, selectProductToOrder, sendOrder, setBranchTransferSettings, setSecurityChequeFocusParty, setCalcMode, setChequeHandoverReq, setChequePrefill, setCustomers, setEditNm, setEditPh, setEmpFocus, setGlobalFocusCustomerId, setGlobalFocusVendorId, setGlobalOpenPurchaseInvoiceId, setGlobalOpenReturnInvoiceId, setGlobalOpenWarrantyClaimId, setGlobalOpenSalesInvoiceId, setGrnIncoming, setLang, setLocalShop, setMenuOpen, setNewNm, setNewPh, setNote, setOwnerUnlocked, setPiNewReq, setPiNewVendor, setPiVoucherReq, setPinModal, setPmCatFilter, setPmEditId, setPmOverSales, setPmSearch, setPmShowAdd, setPrintSettingsOpen, setPurchaseSource, setQuoteToConvert, setSearchQ, setSettingsPage, setShowAdd, setSiBranchSalesPrefill, setSiNewCustomer, setSiNewReq, setSiVoucherReq, setStaffForm, setStaffPwReset, setTab, setTabState, setTheme, setVendors, setWaStyle, settingsPage, shopId, showAdd, siBranchSalesPrefill, siColorPrint, siNewCustomer, siNewReq, siShowCode, siVoucherReq, stPage, staffForm, staffPwReset, staffQuickNavKeys, staffSaving, startEdit, startProductEdit, syncDashboard, syncRefreshKey, syncState, t, tab, tabRef, team, teamEmployees, th, theme, toast, unread, updCurrentItem, user, userGroups, vendors, waStyle, windowWidth });
+  const { tabContent } = renderTabContent({ OrderCard, activeBranch, addCo, addItToInvoice, addProduct, applyGroupToMember, branchAdminShopId, branchLocked, branchTransferSettings, btInbox, calcMode, can, canManageProducts, canSeeProductCost, canStaffSupplierArea, canStaffVouchers, canUseBranchTransfer, cancelEdit, cancelEditOrder, chequeHandoverReq, chequePrefill, clearAllShopProducts, clearingProducts, closeTeamMember, cloudPullBusy, cloudUploadBusy, confirmPmDiscard, cos, createEmptyPmForm, createBranchCounterLogin, createMainCounterLogin, createStaffMember, currentItem, customers, delCo, delIt, deleteInviteCode, deleteProduct, editId, editNm, editPh, editProduct, editingOrderId, empFocus, employeeAlertList, exportProductsCsv, exportWeighingBarcodeCsv, fetchProducts, filterOrders, filterOrdersByStatusPage, filteredProducts, finance, finishProductReplacement, generateNewCode, getFilteredProducts, globalFocusCustomerId, globalFocusVendorId, globalOpenPurchaseInvoiceId, globalOpenReturnInvoiceId, globalOpenWarrantyClaimId, globalOpenSalesInvoiceId, globalSearchCan, grnIncoming, groupByDay, hErr, handleEnterAdd, handleGlobalSearchNavigate, handleLogout: logoutWithBranch, homeShopId, importProductRecords, inviteCodes, isDesktop, isOrderManager, isOwner, items, lang, lastCloudPullAt, loadPmForm, localShop: shopForScreens, secretsReady: shopSecretsReady, makeShopNo, mergeShopRecord, nameRef, newNm, newPh, note, onSwitchBranch: switchBranchSession, openEmployeeAlert, orderModuleEnabled, orderSettingsSaving, orders, ownerLockedPanel, ownerUnlocked, partnerAlertList, patchProductInList, periodLock, piNewReq, piNewVendor, piVoucherReq, pinModal, pmCatFilter, pmEditId, pmForm, pmOverSales, pmPickForSales, pmReset, pmSearch, pmUpd, printProductBarcodes, productMaintenance, productReplacementActive, products, productsLoading, profile, purchaseSource, quoteToConvert, refreshSyncDashboard, reloadCustomersFromOffline, reloadVendorsFromOffline, removeBlankProducts, renderOrderPageTabs, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveEdit, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, savingProduct, searchQ, securityChequeAlertList, securityChequeFocusParty, selectProductToOrder, sendOrder, setBranchTransferSettings, setSecurityChequeFocusParty, setCalcMode, setChequeHandoverReq, setChequePrefill, setCustomers, setEditNm, setEditPh, setEmpFocus, setGlobalFocusCustomerId, setGlobalFocusVendorId, setGlobalOpenPurchaseInvoiceId, setGlobalOpenReturnInvoiceId, setGlobalOpenWarrantyClaimId, setGlobalOpenSalesInvoiceId, setGrnIncoming, setLang, setLocalShop, setMenuOpen, setNewNm, setNewPh, setNote, setOwnerUnlocked, setPiNewReq, setPiNewVendor, setPiVoucherReq, setPinModal, setPmCatFilter, setPmEditId, setPmOverSales, setPmSearch, setPmShowAdd, setPrintSettingsOpen, setPurchaseSource, setQuoteToConvert, setSearchQ, setSettingsPage, setShowAdd, setSiBranchSalesPrefill, setSiNewCustomer, setSiNewReq, setSiVoucherReq, setStaffForm, setStaffPwReset, setTab, setTabState, setTheme, setVendors, setWaStyle, settingsPage, shopId, showAdd, siBranchSalesPrefill, siColorPrint, siNewCustomer, siNewReq, siShowCode, siVoucherReq, stPage, staffForm, staffPwReset, staffQuickNavKeys, staffSaving, startEdit, startProductEdit, syncDashboard, syncRefreshKey, syncState, t, tab, tabRef, team, teamEmployees, th, theme, toast, unread, updCurrentItem, user, userGroups, vendors, waStyle, windowWidth });
 
   if (branchLoginRequired) {
     return (

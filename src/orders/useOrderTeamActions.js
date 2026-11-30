@@ -614,6 +614,7 @@ const startEditOrder = (order) => {
         : await resolveBranchLedgerShopId(btShopId, branch, {
           ownerUid: profile?.uid || user?.uid || "",
           ownerName: profile?.personName || "",
+          isOwner,
         });
       const ownCompanyFile = !isMain && counterShopId !== shopId;
       const member = await createShopStaffUser({

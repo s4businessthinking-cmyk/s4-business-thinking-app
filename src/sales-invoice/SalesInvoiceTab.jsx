@@ -64,7 +64,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   const siPerm = (key) => isOwner || { ...DEFAULT_PERMISSIONS, ...(profile?.permissions||{}) }[key] === true;
   const canDiscount = siPerm("giveDiscount");
   const canCancelInv = siPerm("cancelInvoices");
-  const canPrintInv = siPerm("printSales") || siPerm("manageSales");
+  const canPrintInv = siPerm("printSales");
   const canViewAllInvoices = siPerm("viewAllSalesInvoices");
   const canCustBalance = siPerm("viewCustomerBalance");
   const canSeeCost = siPerm("manageProducts") || siPerm("managePurchase");
@@ -153,7 +153,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[invoices]);
 
-  const { siAddCurrentItem, siAutoDisc, siChangeCurrentUnit, siDelLine, siFindProduct, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siUpd } = createSiLineActions({ canManageCustomers, customers, isDN, isQuote, kind, lang, onCustomerCreated, products, setShowCustPicker, setSiBatchAsk, setSiCurrent, setSiEditLineId, setSiForm, setSiLines, shopId, siCurrent, siEditLineId, siEmptyCurrent, siForm, siLines, siNameRef, siCodeRef, siQtyRef, t, toast, user });
+  const { siAddCurrentItem, siAutoDisc, siChangeCurrentUnit, siDelLine, siFindProduct, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siUpd } = createSiLineActions({ canManageCustomers, customers, isDN, isOwner, isQuote, kind, lang, onCustomerCreated, products, setShowCustPicker, setSiBatchAsk, setSiCurrent, setSiEditLineId, setSiForm, setSiLines, shopId, siCurrent, siEditLineId, siEmptyCurrent, siForm, siLines, siNameRef, siCodeRef, siQtyRef, t, toast, user });
 
   const { customerPickerProps, siCanDeleteDoc, siCanEditDoc, siApplySuspended, siDiscardSuspended, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siOpenFromDesktop, siPickCustomers, siPrint, siDocHtml, siSuspendedResume, hasSiSuspended } = useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, editInvId, invoices, isDN, isOwner, isQuote, kind, lang, productFromMaster, receipts, setEditInvId, setLedgerWin, setSelInv, setShowCustPicker, setSiCurrent, setSiForm, setSiInvoiceNo, setSiLines, setSiNavReturn, setSiOpenParty, setSiSearch, setSiView, setSourceQuote, shop, shopId, siColorPrint, siCurrent, siEmptyCurrent, siForm, siInvoiceNo, siLines, siMobile, siNavReturn, siOpenEdit, siOpenParty, siPerm, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siShowCode, siSnapRef, siView, siWin, t, toast, user });
 
@@ -203,7 +203,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     const customer = saved?.customerId ? customers.find(c=>c.id===saved.customerId) : null;
     if (autoWhatsAppDue({ kind, saved, prior, customer })) siAutoShare.startAuto(siWhatsAppDoc(saved), saved.invoiceNo || "");
   };
-  const { siConfirm, siSaveDraft } = createSiSaveActions({ onInvoiceSaved: siOnInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew: siOpenNewWrapped, siPrint, siSaveLockRef, sourceQuote, t, toast, user });
+  const { siConfirm, siSaveDraft } = createSiSaveActions({ onInvoiceSaved: siOnInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isOwner, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew: siOpenNewWrapped, siPrint, siSaveLockRef, sourceQuote, t, toast, user });
 
   const siHasPrintableLines = siLines.some((it) => String(it.name || "").trim());
   const siRequestPrint = (inv) => {
@@ -296,7 +296,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   // Loyalty points of the bill's customer (read-only) and the customer display window (does nothing unless it is open).
   // W01: the godowns a bill can sell from, and what each holds (nothing loaded for a main-only shop)
   const siLocations = useMemo(() => billLocationsOf(shop), [shop]);
-  const siLocStock = useBillLocationStock({ shopId, products, locations: siLocations, skipDocId: editInvId || "", refreshKey: syncRefreshKey });
+  const siLocStock = useBillLocationStock({ shopId, products, locations: siLocations, skipDocId: editInvId || "", refreshKey: syncRefreshKey, enabled: isOwner });
   const siLoyalty = useLoyaltyInfo({ shopId, shop, customer: kind==="sales" && siForm.customerId ? customers.find(c=>c.id===siForm.customerId) : null,
     billNet: siR2(totals.grand - totals.vat), billDay: siForm.invoiceDate, excludeId: editInvId || "", refreshKey: invoices.length + syncRefreshKey });
   const siLineAmount = (it, tax) => { const c = siCalcLine(it, tax); return c.gross - c.disc + c.vat; };

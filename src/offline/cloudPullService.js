@@ -26,6 +26,7 @@ import {
   stampProductCatalogEpoch,
 } from "./productCatalogSync.js";
 import { CLOUD_NOT_LICENSED, isCloudAccessAllowedSync } from "./cloudAccessPolicy.js";
+import { SHOP_SECRETS_COLLECTION, shopSecretsDocId } from "../shared/shopSecrets.js";
 import { listOwnerCompanyFiles } from "../branch-transfer/branchCompanyFile.js";
 import { evaluateShopCloudPullPolicy, MAX_AUTO_HEAL_CLOUD_PULLS } from "./cloudPullPolicy.js";
 
@@ -75,6 +76,8 @@ export const SHOP_PULL_COLLECTIONS = [
   "branches",
   "branchTransfers",
   "branchTransferReceipts",
+  "stockBalances",
+  "settings",
   "branchStockBalances",
   "branchStockMovements",
   "securityCheques",
@@ -82,6 +85,26 @@ export const SHOP_PULL_COLLECTIONS = [
 ];
 
 export const SHOP_PULL_ONLY_COLLECTIONS = ["stock_ledger"];
+
+/**
+ * Owner device with no local copy of the shop's secrets document (settings/integrations-<shopId>): read it from the
+ * server and keep it locally. -> { ok: true, doc } (doc null when the server has none) | { ok: false, reason }.
+ * The server only answers the shop owner (settings is owner-only).
+ */
+export async function fetchShopSecretsFromCloud(shopId) {
+  const reason = getCloudSyncBlockReason();
+  if (reason) return { ok: false, reason };
+  try {
+    const id = shopSecretsDocId(shopId);
+    const snap = await getDoc(doc(db, SHOP_SECRETS_COLLECTION, id));
+    if (!snap.exists()) return { ok: true, doc: null };
+    const data = { ...snap.data(), id };
+    await offlineCacheCloudRecords(SHOP_SECRETS_COLLECTION, [data]);
+    return { ok: true, doc: data };
+  } catch (error) {
+    return { ok: false, reason: error?.code || error?.message || "SECRETS_READ_FAILED" };
+  }
+}
 
 function isOnline() {
   return typeof navigator !== "undefined" ? navigator.onLine : false;
@@ -568,6 +591,8 @@ export async function reconcileShopWithCloud(shopId) {
   const productMaintenance = await getProductCatalogMaintenance(shopId);
 
   for (const collectionName of SHOP_PULL_COLLECTIONS) {
+    // Server-kept (erp-server stockBalances); a device never uploads it.
+    if (collectionName === "stockBalances") continue;
     try {
       const [localRecords, cloudSnap] = await Promise.all([
         getLocalRecords(collectionName),

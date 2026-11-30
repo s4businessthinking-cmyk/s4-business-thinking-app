@@ -379,7 +379,7 @@ function DesignTab({ bn, design, setDesign, previewHtml, onOpenDesigner }) {
   );
 }
 
-export default function PrintSettingsWindow({ lang, onClose, showCode, setShowCode, colorPrint, setColorPrint, isDesktop, toast, previewHtml, shopId, shop, user, profile, onShopUpdated }) {
+export default function PrintSettingsWindow({ lang, onClose, showCode, setShowCode, colorPrint, setColorPrint, isDesktop, toast, previewHtml, shopId, shop, user, profile, onShopUpdated, isOwner = false }) {
   const bn = lang === "bn";
   const [tab, setTab] = useState("general");
   const [draft, setDraft] = useState(loadPrintSettings);
@@ -415,6 +415,12 @@ export default function PrintSettingsWindow({ lang, onClose, showCode, setShowCo
     if (!savePrintDesignBestEffort(nextDesign)) {
       toast?.(bn ? "ডিজাইন সেভ হয়নি — লোগো/ছবি অনেক বড়" : "Design not saved — logo/image too large", "err");
       return false;
+    }
+    // The shop's print design is on the shop record, which only the owner may change (erp-server shops rule); a staff
+    // member's design stays on this device.
+    if (!isOwner) {
+      toast?.(bn ? "প্রিন্ট সেটিংস শুধু এই ডিভাইসে সেভ হয়েছে — দোকানের ডিজাইন মালিক বদলাতে পারবেন" : "Print settings saved on this device only — the owner sets the shop's design");
+      return true;
     }
     if (shopId) {
       setSaving(true);

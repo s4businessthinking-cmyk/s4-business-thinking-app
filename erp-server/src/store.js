@@ -1,9 +1,11 @@
 import { EventEmitter } from "node:events";
-import { allowed, canBackupShop, isOwnerOfShop, makeRuleContext, RULES, UNSCOPED_LIST_COLLECTIONS } from "./rules.js";
+import { allowed, canBackupShop, makeRuleContext, ownsShopRecord, RULES, UNSCOPED_LIST_COLLECTIONS } from "./rules.js";
 import { matchesQuery, sortDocs, shopFilterValue, validateQuery } from "./query.js";
 import { fail } from "./errors.js";
 import { createMutex, deepEqual, isPlainObject } from "./util.js";
 import { redactUserDocData } from "./sanitize.js";
+import { createStockBalances, STOCK_BALANCES } from "./stockBalances.js";
+import { SHOP_SECRETS_COLLECTION, mergeSecretsDoc, shopSecretsDocId, splitShopSecrets, stripShopSecrets } from "../../src/shared/shopSecrets.js";
 
 const BACKUP_FORMAT = "s4-shop-backup";
 const SINGLE_DOC_PER_SHOP = new Set(["shops", "productMaintenance"]);
@@ -104,11 +106,23 @@ const logicalId = (row) => {
 };
 const userShopOf = (ctx) => (typeof ctx?.user?.shopId === "string" && ctx.user.shopId ? ctx.user.shopId : null);
 
-function toWire(row, { viewerUid, collection, docId } = {}) {
+// Only the non-empty secret values of a shop record (a blank from an older app never wipes a stored secret).
+function nonEmptySecrets(secrets) {
+  const out = {};
+  const asp = Object.fromEntries(Object.entries(secrets.eInvoiceAsp || {}).filter(([, v]) => v));
+  if (Object.keys(asp).length) out.eInvoiceAsp = asp;
+  const rem = Object.fromEntries(Object.entries(secrets.overdueReminders || {}).filter(([, p]) => p.url || p.token));
+  if (Object.keys(rem).length) out.overdueReminders = rem;
+  return out;
+}
+
+function toWire(row, { viewerUid, collection, docId, viewerIsOwner = false } = {}) {
   let data = row.data;
   if (collection === "users" && data) {
-    data = redactUserDocData(data, viewerUid, docId);
+    data = redactUserDocData(data, viewerUid, docId, viewerIsOwner);
   }
+  // Integration secrets live in the owner-only settings collection; a shop record never carries them out.
+  if (collection === "shops" && data) data = stripShopSecrets(data);
   return { id: logicalId(row), data, version: row.version, updateTime: row.updatedAt };
 }
 
@@ -116,6 +130,17 @@ export function createStore({ db }) {
   const bus = new EventEmitter();
   bus.setMaxListeners(0);
   const lock = createMutex();
+  const stockBalances = createStockBalances({ db, scopedId, logicalId, maxPhysicalId: MAX_PHYSICAL_ID });
+  // Balances follow the documents just written; a failure here never undoes the commit itself.
+  const balanceEventsFor = async (changes, now, rebuildShopId = null) => {
+    try {
+      return rebuildShopId ? await stockBalances.rebuildShop(rebuildShopId, now) : await stockBalances.applyChanges(changes, now);
+    } catch (error) {
+      console.error("[S4 stockBalances] refresh failed", error);
+      stockBalances.reset();
+      return [];
+    }
+  };
 
   const loadDoc = async (collection, id) => (await db.getDoc(collection, id))?.data ?? null;
   const listDocs = async (collection, shopId) => {
@@ -124,8 +149,47 @@ export function createStore({ db }) {
   };
   const ctxFor = (uid) => makeRuleContext(uid, loadDoc, listDocs);
 
+  // Folds secrets into the shop's settings document (inside the caller's transaction). -> the change event.
+  async function writeShopSecrets(t, shopId, secrets, now) {
+    const id = shopSecretsDocId(shopId);
+    const row = await db.getDoc(SHOP_SECRETS_COLLECTION, id);
+    const data = { ...mergeSecretsDoc(row?.data, secrets), shopId, updatedAt: now };
+    const version = (row ? row.version : 0) + 1;
+    await t.putDoc({ collection: SHOP_SECRETS_COLLECTION, id, shopId, data, version, createdAt: row ? row.createdAt : now, updatedAt: now });
+    return { collection: SHOP_SECRETS_COLLECTION, id, before: row ? row.data : null, after: data, version, updateTime: now };
+  }
+
+  // One pass at start-up: shop records saved before secrets moved out hand them to the settings collection.
+  function moveLegacyShopSecrets() {
+    return lock(async () => {
+      let moved = 0;
+      for (const row of await db.listDocs("shops")) {
+        const { shop, secrets } = splitShopSecrets(row.data);
+        if (!Object.keys(secrets).length) continue;
+        const now = new Date().toISOString();
+        const keep = nonEmptySecrets(secrets);
+        await db.tx(async (t) => {
+          await t.putDoc({ collection: "shops", id: row.id, shopId: row.shopId, data: shop, version: row.version + 1, createdAt: row.createdAt, updatedAt: now });
+          if (Object.keys(keep).length) await writeShopSecrets(t, row.id, keep, now);
+        });
+        moved += 1;
+      }
+      return moved;
+    });
+  }
+
   async function canRead(ctx, collection, id, data, list = false) {
     return allowed(ctx, "read", collection, { id, res: data, list });
+  }
+
+  // Team profiles: only the shop owner gets a teammate's full user doc (see redactUserDocData).
+  const viewerOwnsUserDoc = async (ctx, collection, data) =>
+    collection === "users" && typeof data?.shopId === "string" && data.shopId !== "" && (await ownsShopRecord(ctx, data.shopId));
+
+  async function redactForViewer(ctx, collection, id, data) {
+    if (collection === "shops" && data) return stripShopSecrets(data);
+    if (collection !== "users" || !data) return data;
+    return redactUserDocData(data, ctx?.uid || null, String(id), await viewerOwnsUserDoc(ctx, collection, data));
   }
 
   async function resolveReadRow(ctx, collection, id) {
@@ -141,7 +205,9 @@ export function createStore({ db }) {
     const ctx = await ctxFor(uid);
     const row = await resolveReadRow(ctx, collection, String(id));
     if (!(await canRead(ctx, collection, id, row?.data ?? null))) fail("permission-denied", "Missing or insufficient permissions.");
-    return row ? toWire(row, { viewerUid: uid, collection, docId: String(id) }) : null;
+    if (!row) return null;
+    const viewerIsOwner = await viewerOwnsUserDoc(ctx, collection, row.data);
+    return toWire(row, { viewerUid: uid, collection, docId: String(id), viewerIsOwner });
   }
 
   async function candidateRows(q) {
@@ -159,7 +225,8 @@ export function createStore({ db }) {
     for (const row of rows) {
       const id = logicalId(row);
       if (matchesQuery(q, id, row.data) && (await canRead(context, q.collection, id, row.data, true))) {
-        visible.push(toWire(row, { viewerUid: uid, collection: q.collection, docId: id }));
+        const viewerIsOwner = await viewerOwnsUserDoc(context, q.collection, row.data);
+        visible.push(toWire(row, { viewerUid: uid, collection: q.collection, docId: id, viewerIsOwner }));
       }
     }
     const sorted = sortDocs(q, visible);
@@ -239,6 +306,19 @@ export function createStore({ db }) {
         }
       }
 
+      // A shop record never stores integration secrets: the owner's go to the owner-only settings document,
+      // anyone else's are dropped (staff may write counters on the shop record, never its credentials).
+      const secretMoves = [];
+      for (const e of staged.values()) {
+        if (e.collection !== "shops" || !e.after) continue;
+        const { shop, secrets } = splitShopSecrets(e.after);
+        if (!Object.keys(secrets).length) continue;
+        e.after = shop;
+        const keep = nonEmptySecrets(secrets);
+        const owner = (await ownsShopRecord(ctx, e.id)) || (!e.row && e.after.ownerUid === ctx.uid);
+        if (Object.keys(keep).length && owner) secretMoves.push({ shopId: e.id, secrets: keep });
+      }
+
       const changes = [];
       for (const e of staged.values()) {
         const before = e.row ? e.row.data : null;
@@ -252,6 +332,7 @@ export function createStore({ db }) {
         changes.push({ ...e, before, op });
       }
 
+      const secretEvents = [];
       const results = await db.tx(async (t) => {
         const out = [];
         const puts = [];
@@ -274,9 +355,11 @@ export function createStore({ db }) {
           out.push({ collection: c.collection, id: c.id, version });
         }
         if (puts.length) await t.putDocs(puts);
+        for (const m of secretMoves) secretEvents.push(await writeShopSecrets(t, m.shopId, m.secrets, now));
         return out;
       });
 
+      const balanceEvents = await balanceEventsFor(changes, now);
       changes.forEach((c, i) => {
         bus.emit("change", {
           collection: c.collection,
@@ -287,6 +370,8 @@ export function createStore({ db }) {
           updateTime: now,
         });
       });
+      balanceEvents.forEach((evt) => bus.emit("change", evt));
+      secretEvents.forEach((evt) => bus.emit("change", evt));
       return { commitTime: now, results };
     });
   }
@@ -308,6 +393,8 @@ export function createStore({ db }) {
     const collections = {};
     let documentCount = 0;
     for (const name of Object.keys(RULES)) {
+      // Derived from the stock documents; a restore rebuilds it.
+      if (name === STOCK_BALANCES) continue;
       const rows = SINGLE_DOC_PER_SHOP.has(name) ? [await db.getDoc(name, shopId)].filter(Boolean) : await db.listDocs(name, shopId);
       if (!rows.length) continue;
       collections[name] = rows.map((r) => ({ id: logicalId(r), data: r.data }));
@@ -331,6 +418,7 @@ export function createStore({ db }) {
       let unchanged = 0;
       let skipped = 0;
       for (const [collection, docs] of Object.entries(backup.collections)) {
+        if (collection === STOCK_BALANCES) continue;
         if (!RULES[collection] || !Array.isArray(docs)) {
           skipped += Array.isArray(docs) ? docs.length : 0;
           continue;
@@ -372,9 +460,10 @@ export function createStore({ db }) {
       plan.forEach((p, i) => {
         bus.emit("change", { collection: p.collection, id: p.id, before: p.row ? p.row.data : null, after: p.data, version: versions[i], updateTime: now });
       });
+      (await balanceEventsFor([], now, shopId)).forEach((evt) => bus.emit("change", evt));
       return { restored: plan.length, unchanged, skipped, restoredAt: now };
     });
   }
 
-  return { bus, ctxFor, canRead, getDocument, runQuery, commit, validateQuery, snapshotQuery, snapshotDoc, exportShop, restoreShop };
+  return { bus, ctxFor, canRead, redactForViewer, moveLegacyShopSecrets, getDocument, runQuery, commit, validateQuery, snapshotQuery, snapshotDoc, exportShop, restoreShop };
 }

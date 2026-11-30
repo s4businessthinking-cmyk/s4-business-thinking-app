@@ -1,14 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS, PM_MOBILE_QUERY } from "../product-master/pmStyles";
 import { VM_CSS } from "../vendor-master/VendorMasterScreen.jsx";
-import { offlineCreate, offlineList, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
+import { offlineCreate, offlineGetById, offlineList, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
 import { syncOpeningBill } from "../utils/openingBill.js";
 import { logAudit } from "../utils/auditLog.js";
 import { useFindShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintFind } from "../utils/desktopFormShortcuts.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
-import { syncBothSidesParty } from "../utils/bothSidesParty.js";
+import { clearLinkOnOtherSide, syncBothSidesParty } from "../utils/bothSidesParty.js";
 import { memberNoIssue } from "../counter/loyalty.js";
 import DateField from "../components/DateField.jsx";
 
@@ -363,8 +363,7 @@ export default function CustomerMasterScreen({
     }
     if (!window.confirm(t.cm_confirmDelete)) return;
     try {
-      if (form.linkedVendorId) {
-        await offlineUpdate("vendors", form.linkedVendorId, { linkedCustomerId: "", updatedAt: new Date().toISOString(), updatedBy: user?.uid || "" }).catch(() => {});
+      if (await clearLinkOnOtherSide({ otherKind: "vendors", linkedId: form.linkedVendorId, shopId, user, repo: { offlineGetById, offlineUpdate } })) {
         const linked = vendors.find((v) => v.id === form.linkedVendorId);
         if (linked) onVendorSaved?.({ ...linked, linkedCustomerId: "" });
       }

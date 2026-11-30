@@ -90,8 +90,10 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
 
   const directory = useMemo(() => partnerDirectoryFrom(all, shopId), [all, shopId]);
   const dirKey = JSON.stringify(directory);
+  // The directory and the profit rules live on the shop record, which only the owner may change (erp-server shops
+  // rule); staff with partner rights write partner entries, and the owner's next visit refreshes the directory.
   useEffect(() => {
-    if (!canWrite || !shopId || !all.length || dirKey === JSON.stringify(partnerDirectoryOf(shop))) return;
+    if (!isOwner || !shopId || !all.length || dirKey === JSON.stringify(partnerDirectoryOf(shop))) return;
     saveShopRecord(shopId, { partnerDirectory: directory }, { ownerUid: user?.uid, profile, user })
       .then((updated) => onShopUpdated?.(updated))
       .catch((e) => console.warn("[S4 partners] directory save failed", e));
@@ -264,7 +266,10 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
   };
 
   const saveSettings = async () => {
-    if (denyWrite()) return;
+    if (!isOwner) {
+      toast?.(L("লাভ ভাগের নিয়ম শুধু মালিক বদলাতে পারবেন", "Only the owner can change the profit sharing rules"), "err");
+      return;
+    }
     try {
       const next = partnerSettingsOf({ partnerSettings: settingsForm });
       const updated = await saveShopRecord(shopId, { partnerSettings: next }, { ownerUid: user?.uid, profile, user });
@@ -506,7 +511,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
         <div className="si-actions si-sticky-actions"style={{ background: "transparent" }}>
           <span className="si-toolbar-gap" />
           <button type="button"className="pm-btn-secondary"onClick={() => setSettingsForm(null)}>{L("বন্ধ", "Close")}</button>
-          <button type="button"className="pm-btn pm-btn--primary"onClick={saveSettings}> {L("সেভ", "Save")}</button>
+          {isOwner && <button type="button"className="pm-btn pm-btn--primary"onClick={saveSettings}> {L("সেভ", "Save")}</button>}
         </div>
       </div>
     </div>

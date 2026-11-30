@@ -49,6 +49,29 @@ export function resolveOtherParty({ wantBoth, sourceId, linkedId, name, mobile, 
   return findLinkedOther(list, { sourceId, linkedId: "", name, mobile, nameKey, linkKey });
 }
 
+/**
+ * The linked party loaded by id, only when it belongs to this shop, never another company file's party. A legacy row
+ * with no shopId tag counts as this shop's, as it does elsewhere (cloudPullService filterRecordsForShop).
+ */
+export function linkedRowInShop(row, id, shopId) {
+  if (!row || !id || !shopId) return null;
+  const rowShop = String(row.shopId || "").trim();
+  return !rowShop || rowShop === shopId ? { ...row, id } : null;
+}
+
+/**
+ * A party is being deleted: clear the link on its other side, only when that side is this shop's party (a branch
+ * file copy can still name an HQ party by an older link). `repo` is the offline repository. -> true when cleared.
+ */
+export async function clearLinkOnOtherSide({ otherKind, linkedId, shopId, user, repo }) {
+  if (!linkedId) return false;
+  const got = await repo.offlineGetById(otherKind, linkedId).catch(() => null);
+  if (!linkedRowInShop(got?.data, linkedId, shopId)) return false;
+  const linkKey = otherKind === "vendors" ? "linkedCustomerId" : "linkedVendorId";
+  await repo.offlineUpdate(otherKind, linkedId, { [linkKey]: "", updatedAt: new Date().toISOString(), updatedBy: user?.uid || "" }).catch(() => {});
+  return true;
+}
+
 async function partyRepo() {
   return import("../offline/offlineRepository.js");
 }
@@ -96,7 +119,7 @@ export async function syncBothSidesParty({
   const { offlineCreate, offlineGetById, offlineRemove, offlineUpdate } = await partyRepo();
   if (!other && sourceDoc[linkOnSource]) {
     const got = await offlineGetById(otherKind, sourceDoc[linkOnSource]).catch(() => null);
-    if (got?.data) other = { ...got.data, id: sourceDoc[linkOnSource] };
+    other = linkedRowInShop(got?.data, sourceDoc[linkOnSource], shopId);
   }
 
   const now = new Date().toISOString();

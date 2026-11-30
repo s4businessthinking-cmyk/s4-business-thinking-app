@@ -3,6 +3,7 @@ import {
   offlineCreate,
   offlineGetById,
   offlineList,
+  offlinePatch,
   offlineRemove,
   offlineUpdate,
   offlineUpsert,
@@ -11,6 +12,7 @@ import { subscribeShopCollection } from "../offline/realtimeSync";
 import { ensureBranchCompanyFile, resolveBranchLedgerShopId } from "./branchCompanyFile.js";
 import { postBranchReceiptToChildCompanyFile } from "./interCompanyReceipt.js";
 import { postHqInterCompanyJournal, postSenderInterCompanyJournal } from "./interCompanyGlPost.js";
+import { interCompanyPostStep, markInterCompanyPosted, pendingInterCompanyReceipts, receiptRecordPatch } from "./interCompanyPending.js";
 import { cancelHqDispatchStockOut, postDispatchStockOut } from "./branchDispatchStock.js";
 import { loadShopRecord } from "../offline/shopService.js";
 import {
@@ -319,6 +321,7 @@ export async function saveBranch({ shopId, branch, actor }) {
       branch: saved,
       ownerUid: parentShop?.ownerUid || actor.uid || "",
       ownerName: parentShop?.ownerName || actor.personName || "",
+      isOwner: isOwnerActor(actor),
     });
     if (company?.ledgerShopId) {
       saved = { ...saved, ledgerShopId: company.ledgerShopId };
@@ -448,6 +451,7 @@ export async function createBranchTransfer({
     sourceLedgerShopId = await resolveBranchLedgerShopId(shopId, sourceBranch, {
       ownerUid: shop?.ownerUid || actor.uid || "",
       ownerName: shop?.ownerName || actor.personName || "",
+      isOwner: isOwnerActor(actor),
     });
     sourceShopName = sourceBranchName || sourceShopName;
     Object.assign(sourceActorFields, branchReceiverFields(sourceBranch));
@@ -861,37 +865,28 @@ export async function receiveBranchTransfer({
     await upsertReceiptRecord({ transfer, receipt, actor });
   }
 
-  let interCompanyInvoice = null;
+  let interCompanyDeferred = false;
   if (acceptedTotal > 0 && settings?.companyFilePerBranch !== false) {
     const branchRow = await offlineGetById(BRANCH_TRANSFER_COLLECTIONS.BRANCHES, transfer.branchId);
     const branchData = branchRow?.data || {};
     const childShopId = String(branchData.ledgerShopId || "").trim();
     const branchLabel = branchData.name || transfer.branchName || branchData.code || "";
-    if (childShopId && childShopId !== transfer.shopId) {
-      interCompanyInvoice = await postBranchReceiptToChildCompanyFile({
-        transfer,
-        receipt,
-        childShopId,
-        actor,
-      });
-      const hqJournal = await postHqInterCompanyJournal({
-        transfer,
-        receipt,
-        branchName: branchLabel,
-        actor,
-      });
-      const senderJournal = await postSenderInterCompanyJournal({
-        transfer,
-        receipt,
-        destinationBranchName: branchLabel,
-        actor,
-      });
-      if (interCompanyInvoice?.id || hqJournal?.id || senderJournal?.id) {
-        receipt.interCompanyPurchaseInvoiceId = interCompanyInvoice?.id || receipt.interCompanyPurchaseInvoiceId || null;
-        receipt.interCompanyJournalId = hqJournal?.id || receipt.interCompanyJournalId || null;
-        receipt.senderInterCompanyJournalId = senderJournal?.id || receipt.senderInterCompanyJournalId || null;
+    const step = interCompanyPostStep({ childShopId, hqShopId: transfer.shopId, acceptedTotal, isOwner: isOwnerActor(actor) });
+    if (step === "post") {
+      const ids = await postReceiptToCompanyFile({ transfer, receipt, childShopId, branchLabel, actor });
+      if (ids.invoiceId || ids.hqJournalId || ids.senderJournalId) {
+        receipt.interCompanyPurchaseInvoiceId = ids.invoiceId || receipt.interCompanyPurchaseInvoiceId || null;
+        receipt.interCompanyJournalId = ids.hqJournalId || receipt.interCompanyJournalId || null;
+        receipt.senderInterCompanyJournalId = ids.senderJournalId || receipt.senderInterCompanyJournalId || null;
         await upsertReceiptRecord({ transfer, receipt, actor });
       }
+    } else if (step === "defer") {
+      // Staff cannot write the branch company file's documents; the owner's device posts this receipt later.
+      receipt.interCompanyPending = true;
+      receipt.interCompanyChildShopId = childShopId;
+      receipt.interCompanyBranchName = branchLabel;
+      await upsertReceiptRecord({ transfer, receipt, actor });
+      interCompanyDeferred = true;
     }
   }
 
@@ -945,7 +940,65 @@ export async function receiveBranchTransfer({
     transfer: { ...result.data, id: transfer.id },
     receipt,
     invoice,
+    interCompanyDeferred,
   };
+}
+
+// The branch company file's purchase invoice and the inter-company journals for one receipt (each written once).
+async function postReceiptToCompanyFile({ transfer, receipt, childShopId, branchLabel, actor }) {
+  const invoice = await postBranchReceiptToChildCompanyFile({ transfer, receipt, childShopId, actor });
+  const hqJournal = await postHqInterCompanyJournal({ transfer, receipt, branchName: branchLabel, actor });
+  const senderJournal = await postSenderInterCompanyJournal({ transfer, receipt, destinationBranchName: branchLabel, actor });
+  return { invoiceId: invoice?.id || null, hqJournalId: hqJournal?.id || null, senderJournalId: senderJournal?.id || null };
+}
+
+let postingPending = null;
+
+/**
+ * Owner only: post the receipts staff took into branch company files (pendingInterCompanyReceipts) and mark them
+ * posted on the transfer and its receipt record. One run at a time; a receipt that fails stays pending for next time.
+ * -> the transfers that changed.
+ */
+export function postPendingInterCompanyReceipts({ transfers = [], actor }) {
+  if (!isOwnerActor(actor)) return Promise.resolve([]);
+  if (postingPending) return postingPending;
+  postingPending = (async () => {
+    const changed = new Map();
+    for (const { transfer, receipt } of pendingInterCompanyReceipts(transfers)) {
+      try {
+        const current = changed.get(transfer.id) || transfer;
+        const ids = await postReceiptToCompanyFile({
+          transfer: current,
+          receipt,
+          childShopId: receipt.interCompanyChildShopId,
+          branchLabel: receipt.interCompanyBranchName || current.branchName || "",
+          actor,
+        });
+        const at = nowIso();
+        const posted = markInterCompanyPosted(receipt, ids, at);
+        const receipts = (current.receipts || []).map((r) => (r.id === receipt.id ? posted : r));
+        const result = await offlineUpdate(BRANCH_TRANSFER_COLLECTIONS.TRANSFERS, current.id, {
+          receipts,
+          updatedAt: at,
+          updatedBy: actor.uid || actor.localUserId || "",
+          updatedByName: actor.personName || "",
+        });
+        // The receipt record is updated only when this device already holds it (receiptRecordPatch).
+        const record = (await offlineGetById(BRANCH_TRANSFER_COLLECTIONS.RECEIPTS, receipt.id).catch(() => null))?.data || null;
+        const recordPatch = receiptRecordPatch(record, posted);
+        if (recordPatch) {
+          await offlinePatch(BRANCH_TRANSFER_COLLECTIONS.RECEIPTS, receipt.id, recordPatch, record)
+            .catch((err) => console.warn("[S4 Branch Transfer] receipt record update failed", err));
+        }
+        changed.set(current.id, { ...current, ...(result?.data || {}), receipts, id: current.id });
+      } catch (err) {
+        console.warn("[S4 Branch Transfer] branch company file posting failed; it stays pending", err);
+      }
+    }
+    if (changed.size) kickSync();
+    return [...changed.values()];
+  })().finally(() => { postingPending = null; });
+  return postingPending;
 }
 
 export async function createPurchaseInvoiceFromReceipt({

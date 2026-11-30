@@ -5,7 +5,8 @@ import { ProfilePasswordSettings, LicenseActivationPanel, HelpSettingsPanel, Syn
 import ShopInfoSettings from "./ShopInfoSettings.jsx";
 import { AppUpdatePanel } from "../update/AppUpdatePanel.jsx";
 import { InviteCodeRow, PermToggle } from "../team/TeamControls.jsx";
-import { DEFAULT_PERMISSIONS } from "../shared/appShared.jsx";
+import { DEFAULT_PERMISSIONS, billLeaveGuard } from "../shared/appShared.jsx";
+import { runBillLeaveGuard } from "../utils/billHoldLeave.js";
 import { memberGroupState } from "../team/permissionMatrix.js";
 import PermissionMatrix from "../team/PermissionMatrix.jsx";
 import UserDefaultsEditor from "../team/UserDefaultsEditor.jsx";
@@ -168,7 +169,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
                 </div>
               ) : settingsPage && current ? (
                 <>
-                  <button style={s.backRowBtn} onClick={()=>setSettingsPage(null)}>
+                  <button style={s.backRowBtn} onClick={()=>runBillLeaveGuard(billLeaveGuard.current?.leave, ()=>setSettingsPage(null))}>
                     ← {bnS?"সেটিংস":"Settings"}
                   </button>
                   <div
@@ -238,7 +239,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
               profile={profile} user={user}
               onShopUpdated={setLocalShop}
               th={th} s={s} lang={lang} toast={toast}
-              readOnly={!isOwner}
+              readOnly={!isOwner} leaveGuard={billLeaveGuard}
             />
           )}
 

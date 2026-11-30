@@ -1,5 +1,6 @@
 import { buildInternalPurchaseInvoice, isPeerTransfer } from "./branchTransferDomain.js";
 import { dueToBranchAccountName, dueToHqAccountName } from "./interCompanyAccounts.js";
+import { childCopyId, sourceIdIn } from "./branchCompanyFileIds.js";
 
 export function buildChildCompanyReceiptInvoice({
   transfer,
@@ -26,8 +27,14 @@ export function buildChildCompanyReceiptInvoice({
   const interCompanyDueAccount = peer
     ? dueToBranchAccountName(transfer.sourceBranchName || transfer.sourceShopName)
     : dueToHqAccountName();
+  // Lines name the sender's product; the child counts stock on its own copy of the HQ product (childCopyId).
+  const senderShopId = peer ? (transfer.sourceLedgerShopId || "") : "";
+  const items = (base.items || []).map((it) => (it?.productId
+    ? { ...it, productId: childCopyId(childShopId, sourceIdIn(sourceIdIn(it.productId, senderShopId), childShopId)) }
+    : it));
   return {
     ...base,
+    items,
     id,
     shopId: childShopId,
     invoiceNo: `PI-IC-${transferNo}-${receipt.sequence || 1}`,

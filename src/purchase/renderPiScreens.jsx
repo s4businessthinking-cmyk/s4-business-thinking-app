@@ -31,10 +31,10 @@ import { billLocationId, billLocationsOf, hasGodowns } from "../inventory/billLo
 import { locationPath } from "../inventory/stockLocations.js";
 import { isForeign } from "./purchaseOptions.js";
 import { isOpeningBill } from "../utils/openingBill.js";
-import { generatePaymentVoucherHTML, printPaymentVoucher, siUnitOptionsFor } from "../sales-invoice/salesInvoiceShared.js";
+import { printPaymentVoucher, siUnitOptionsFor } from "../sales-invoice/salesInvoiceShared.js";
 import { generatePurchaseInvoiceHTML, printPurchaseInvoice } from "./purchasePrint.js";
 import WhatsAppButton from "../share/WhatsAppButton.jsx";
-import { countryCodeOf, docMessage, partyPhone, pdfFileName, voucherShareDoc } from "../share/whatsappDocShare.js";
+import { countryCodeOf, docMessage, partyPhone, pdfFileName } from "../share/whatsappDocShare.js";
 import { settleLeftoverVendorReturnCredits } from "../returns/returnsCreditSettle.js";
 import { returnsAsLedgerVouchers } from "../returns/ReturnsTab.jsx";
 import DateField from "../components/DateField.jsx";
@@ -229,7 +229,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                 onDeleteVoucher={(isOwner||can("deletePayments")) ? (v)=>piDeletePaymentVoucher(v.raw) : undefined}
                 onSetChequeStatus={isOwner ? async (v,st)=>{ const u = await piSetVoucherChequeStatus(v.raw, st); return u ? toVoucherView(u,"payment") : null; } : undefined}
                 onPrint={(isOwner||can("printPayments")) ? (v,opts)=>printPaymentVoucher(v.raw, shop, lang, opts) : undefined}
-                onWhatsApp={(isOwner||can("printPayments")) ? (v)=>voucherShareDoc({ kind:"payment", raw:v.raw, html:generatePaymentVoucherHTML(v.raw, shop, lang), partyRecord:vendors.find(x=>x.id===v.raw.vendorId), bn:lang==="bn", shop:shop?.companyName||"", cur:t.cur||"AED" }) : null}
+                // No WhatsApp on supplier payment vouchers (print only); the purchase bill keeps its own share.
                 countryCode={countryCodeOf(shop)}
                 toast={toast}
                 onPrintCheque={onOpenChequePrinter ? (v)=>openVoucherInChequePrinter(v.raw) : undefined}
@@ -302,7 +302,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
           </div>
           {!listFilter?.pending&&<DocListSummary summary={listFilter?.summary} active={piStatusF!=="ALL"||!!listFilter?.from||!!listFilter?.to} lang={lang} cur={t.cur} fmt={piFmt2} />}
           {listFilter?.pending&&(
-            <PendingBillsPanel kind="purchase" invoices={listFilter.visible||invoices} lang={lang} cur={t.cur} fmt={piFmt2} canPrint={isOwner||can("printPurchase")||can("managePurchase")} shopName={shop?.companyName||""} mobile={piMobile}
+            <PendingBillsPanel kind="purchase" invoices={listFilter.visible||invoices} lang={lang} cur={t.cur} fmt={piFmt2} canPrint={isOwner||can("printPurchase")} shopName={shop?.companyName||""} mobile={piMobile}
               onOpen={piOpenInvoice}
               onPay={canVendorPayments ? piGoToMakePayment : undefined}
               canPayRow={(inv)=>canVendorPayments&&["confirmed","partial"].includes(inv.status)} />
@@ -557,11 +557,11 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
 
         <div className="si-actions">
           <button type="button"className="pm-btn-secondary"onClick={back}>← {bnL?"তালিকা":"List"}</button>
-          {purchaseOpts.enablePrint&&(isOwner||can("printPurchase")||can("managePurchase"))&&<button type="button"className="pm-btn pm-btn--primary"onClick={()=>{
+          {purchaseOpts.enablePrint&&(isOwner||can("printPurchase"))&&<button type="button"className="pm-btn pm-btn--primary"onClick={()=>{
             const vm = vendors.find(v=>v.id===inv.vendorId);
             printPurchaseInvoice({ ...inv, vendorAddress:inv.vendorAddress||vm?.address||"", vendorTrn:inv.vendorTrn||vm?.trnNumber||"" }, shop, lang);
           }}> {bnL?"প্রিন্ট":"Print"}</button>}
-          {purchaseOpts.enablePrint&&(isOwner||can("printPurchase")||can("managePurchase"))&&inv.status!=="draft"&&<WhatsAppButton lang={lang} toast={toast} build={()=>{
+          {purchaseOpts.enablePrint&&(isOwner||can("printPurchase"))&&inv.status!=="draft"&&<WhatsAppButton lang={lang} toast={toast} build={()=>{
             const vm = vendors.find(v=>v.id===inv.vendorId);
             return { html:generatePurchaseInvoiceHTML({ ...inv, vendorAddress:inv.vendorAddress||vm?.address||"", vendorTrn:inv.vendorTrn||vm?.trnNumber||"" }, shop, lang),
               fileName:pdfFileName(inv.invoiceNo, inv.vendorName), phone:partyPhone(vm) || String(inv.vendorMobile||""),
@@ -597,7 +597,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
         purchaseOptions={purchaseOpts} baseCurrency={piBaseCur} onSaveOptions={isOwner ? savePurchaseOptions : undefined}
         sourceNote={piSource ? `${piSource.kind==="grn" ? (bnL?"মাল গ্রহণ থেকে":"From Goods Received") : (bnL?"পারচেজ অর্ডার থেকে":"From Purchase Order")}: ${piSource.no}${piSource.kind==="po" ? (bnL?" — যে পণ্য আসেনি, লাইন মুছুন; সেভ করলে আলাদা অর্ডারে যাবে":" — delete lines that did not arrive; saving moves them to a new order") : ""}` : ""}
         onSelectProduct={piSelectProduct} onChangeCurrentUnit={piChangeCurrentUnit} onAddCurrent={piAddCurrentItem} onDelLine={piDelLine}
-        onPickVendor={(v)=>{ piPickVendor(v); piEarlyDuplicateCheck(); }} onCheckDuplicate={piEarlyDuplicateCheck}
+        onPickVendor={(v)=>{ piPickVendor(v); piEarlyDuplicateCheck({ vendorId:v.id, vendorName:v.vendorName }); }} onCheckDuplicate={piEarlyDuplicateCheck}
         onConfirm={piConfirm} onSaveDraft={piSaveDraft}
         onClose={()=>{ void piLeaveFormToList(); }}
         onNew={()=>{ void Promise.resolve(piLeaveUnsavedOk()).then((ok)=>{ if (ok) piOpenNew({ forceBlank: true, keepHeld: true }); }); }}
@@ -605,7 +605,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
         canEditInvoice={piCanEditInv}
         onCancelInvoice={(isOwner||can("deletePurchase")) ? async (inv)=>{ if (await piCancelInv(inv)) setPiView("detail"); } : undefined}
         onDeleteInvoice={(isOwner||can("deletePurchase")) ? (inv)=>piDelete(inv) : undefined}
-        canPrint={isOwner||can("printPurchase")||can("managePurchase")}
+        canPrint={isOwner||can("printPurchase")}
         onOpenProductMaster={onOpenProductMaster}
         onProductPatched={onProductPatched}
         toast={toast}
@@ -658,7 +658,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
           </div>
           <div className="si-grid2">
             {fField(<>{t.pi_supplierInvoiceNo} <span style={{ color:"#b91c1c" }}>*</span></>,
-              <input className="pm-input"style={piForm.supplierInvoiceNo.trim()?undefined:{ borderColor:"#b91c1c" }} placeholder={t.pi_supplierInvoiceNoPh} value={piForm.supplierInvoiceNo} onChange={e=>piUpd("supplierInvoiceNo",e.target.value)} />)}
+              <input className="pm-input"style={piForm.supplierInvoiceNo.trim()?undefined:{ borderColor:"#b91c1c" }} placeholder={t.pi_supplierInvoiceNoPh} value={piForm.supplierInvoiceNo} onChange={e=>piUpd("supplierInvoiceNo",e.target.value)} onBlur={()=>piEarlyDuplicateCheck()} />)}
             {(purchaseOpts.refNo||piForm.refNo)
               ? fField("Ref. No", <input className="pm-input"value={piForm.refNo||""} onChange={e=>piUpd("refNo",e.target.value)} placeholder={bnL?"PO / চালান নং":"PO / challan no"} />)
               : <div />}
@@ -696,7 +696,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                     ? <div className="si-empty">{bnL?"কোনো ভেন্ডর পাওয়া যায়নি":"No vendors found"}</div>
                     : filteredVendorOpts.map(v=>(
                       <button key={v.id} type="button"className="si-mrow"style={{ display:"block", width:"100%", textAlign:"left", padding:"5px 7px", border:0, borderBottom:"1px solid #cbd5e1", background:piForm.vendorId===v.id?"#dbeafe":"#fff", font:"inherit", cursor:"pointer" }}
-                        onClick={()=>piPickVendor(v)}>
+                        onClick={()=>{ piPickVendor(v); piEarlyDuplicateCheck({ vendorId:v.id, vendorName:v.vendorName }); }}>
                         <div className="si-strong">{v.vendorName}{piForm.vendorId===v.id?" ✓":""}</div>
                         <div className="si-muted"style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
                           {v.vendorCode&&<span style={{ fontFamily:"Consolas, monospace" }}>{v.vendorCode}</span>}
@@ -709,7 +709,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
             </div>
           )}
           <div className="si-grid2">
-            {fField(t.pi_date, <DateField className="pm-input"value={piForm.invoiceDate} onChange={e=>piUpd("invoiceDate",e.target.value)} />)}
+            {fField(t.pi_date, <DateField className="pm-input"value={piForm.invoiceDate} onChange={e=>piUpd("invoiceDate",e.target.value)} onBlur={()=>piEarlyDuplicateCheck()} />)}
             {/* the TRN printed on the supplier's bill (input VAT falls back to it when the supplier master has none) */}
             {fField(bnL?"সাপ্লায়ারের TRN":"Supplier TRN", <input className="pm-input"inputMode="numeric"value={piForm.vendorTrn||""} placeholder={bnL?"বিলে যেমন আছে":"As on the bill"}
               style={(()=>{ const d=String(piForm.vendorTrn||"").replace(/\s/g,""); return d&&!/^\d{15}$/.test(d)?{ borderColor:"#b45309" }:undefined; })()}

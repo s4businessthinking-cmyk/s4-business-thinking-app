@@ -32,7 +32,7 @@ const fromShop = (shop) => ({
   entitiesText: entitiesTextOf(shop.entityGroup),
 });
 
-export default function ShopInfoSettings({ localShop, shopId, profile, user, th, s, lang, toast, onShopUpdated, readOnly = false }) {
+export default function ShopInfoSettings({ localShop, shopId, profile, user, th, s, lang, toast, onShopUpdated, readOnly = false, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [f, setF] = useState(() => fromShop(localShop));
@@ -52,6 +52,18 @@ export default function ShopInfoSettings({ localShop, shopId, profile, user, th,
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
+
+  // Leaving with unsaved shop info asks first, as the bill and report screens do (billLeaveGuard).
+  const dirty = !readOnly && JSON.stringify(f) !== JSON.stringify(fromShop(localShop));
+  useEffect(() => {
+    if (!leaveGuard || !dirty) return undefined;
+    const guard = {
+      leave: () => window.confirm(L("দোকানের তথ্য সেভ হয়নি। তবুও চলে যাবেন?", "Shop info is not saved. Leave anyway?")),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
 
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
   const pickCountry = (country) => setF((p) => ({

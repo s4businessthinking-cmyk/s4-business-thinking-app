@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS, PM_MOBILE_QUERY } from "../product-master/pmStyles";
-import { offlineCreate, offlineList, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
+import { offlineCreate, offlineGetById, offlineList, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
 import { syncOpeningBill as syncPartyOpeningBill } from "../utils/openingBill.js";
 import { logAudit } from "../utils/auditLog.js";
 import { useFindShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintFind } from "../utils/desktopFormShortcuts.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
-import { syncBothSidesParty } from "../utils/bothSidesParty.js";
+import { clearLinkOnOtherSide, syncBothSidesParty } from "../utils/bothSidesParty.js";
 
 const PAY = {
   cash:   { bn:"নগদ",    en:"Cash" },
@@ -373,8 +373,7 @@ export default function VendorMasterScreen({
     }
     if (!window.confirm(t.vm_confirmDelete)) return;
     try {
-      if (form.linkedCustomerId) {
-        await offlineUpdate("customers", form.linkedCustomerId, { linkedVendorId: "", updatedAt: new Date().toISOString(), updatedBy: user?.uid || "" }).catch(() => {});
+      if (await clearLinkOnOtherSide({ otherKind: "customers", linkedId: form.linkedCustomerId, shopId, user, repo: { offlineGetById, offlineUpdate } })) {
         const linked = customers.find((c) => c.id === form.linkedCustomerId);
         if (linked) onCustomerSaved?.({ ...linked, linkedVendorId: "" });
       }

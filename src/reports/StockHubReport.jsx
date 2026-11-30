@@ -40,6 +40,8 @@ const TABS = [
   // only when a batch has an expiry date (inventory/batchExpiry.js)
   { id: "expiry", bn: "ব্যাচের মেয়াদ", en: "Batch expiry" },
 ];
+// Staff lack full purchase/sales history, so rack/branch/godown/batch splits from local bills are wrong (NEW-08).
+const OWNER_ONLY_TABS = new Set(["locations", "godowns", "expiry"]);
 const KIND_LABEL = {
   purchase: ["ক্রয়", "Purchase"], goodsReceipt: ["মাল রিসিভ (GRN)", "Goods received"], sale: ["বিক্রয়", "Sale"],
   delivery: ["ডেলিভারি নোট", "Delivery note"], salesReturn: ["সেলস রিটার্ন", "Sales return"], purchaseReturn: ["পারচেজ রিটার্ন", "Purchase return"],
@@ -65,6 +67,13 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [tab, setTab] = useState("onhand");
+  const visibleTabs = useMemo(
+    () => TABS.filter((t) => isOwner || !OWNER_ONLY_TABS.has(t.id)),
+    [isOwner],
+  );
+  useEffect(() => {
+    if (!isOwner && OWNER_ONLY_TABS.has(tab)) setTab("onhand");
+  }, [isOwner, tab]);
   const [asOf, setAsOf] = useState(() => localDay());
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(() => localDay());
@@ -262,7 +271,7 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
       </div>
       <div className="si-toolbar">
         <div className="si-pills">
-          {TABS.filter((t) => t.id !== "expiry" || hasExpiry || tab === "expiry").map((t) => (
+          {visibleTabs.filter((t) => t.id !== "expiry" || hasExpiry || tab === "expiry").map((t) => (
             <button key={t.id} type="button" className={`pm-btn-secondary${tab === t.id ? " is-active" : ""}`} onClick={() => setTab(t.id)}>{bn ? t.bn : t.en}</button>
           ))}
         </div>

@@ -18,7 +18,7 @@ const STATE_STYLE = {
 
 const LINK_LABELS = { sales: { bn: "ইনভয়েস", en: "Invoice" }, quotation: { bn: "কোটেশন", en: "Quotation" }, delivery: { bn: "ডেলিভারি নোট", en: "Delivery Note" }, salesOrder: { bn: "সেলস অর্ডার", en: "Sales Order" }, customer: { bn: "বকেয়ার রিমাইন্ডার", en: "Payment Reminders" } };
 
-export default function RemindersTab({ lang = "bn", shopId, user, profile, isOwner, team = [], toast, onOpenLink }) {
+export default function RemindersTab({ lang = "bn", shopId, user, profile, isOwner, team = [], toast, onOpenLink, leaveGuard = null }) {
   const L = (bn, en) => (lang === "bn" ? bn : en);
   const uid = user?.uid || "";
   const [rows, setRows] = useState([]);
@@ -70,6 +70,20 @@ export default function RemindersTab({ lang = "bn", shopId, user, profile, isOwn
   const canEdit = (r) => r.createdBy === uid || isOwner;
   const canMarkDone = (r) => canEdit(r) || !r.assignedTo || r.assignedTo === uid;
   const sync = () => { if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {}); };
+
+  // Leaving with an unsaved reminder asks first, as the other screens do (billLeaveGuard).
+  const openedAs = useRef(null);
+  useEffect(() => { if (!form) openedAs.current = null; else if (openedAs.current?.id !== editId) openedAs.current = { id: editId, json: JSON.stringify(form) }; }, [form, editId]);
+  const leaveOk = () => !form || openedAs.current == null || openedAs.current.json === JSON.stringify(form) || window.confirm(L("রিমাইন্ডার সেভ হয়নি। তবুও চলে যাবেন?", "The reminder is not saved. Leave anyway?"));
+  useEffect(() => {
+    if (!leaveGuard || !form) return undefined;
+    const guard = {
+      leave: () => leaveOk(),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
 
   const openNew = () => { setEditId(""); setForm(emptyForm()); };
   const openEdit = (r) => {
@@ -193,7 +207,7 @@ export default function RemindersTab({ lang = "bn", shopId, user, profile, isOwn
           </fieldset>
         </div>
         <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
-          <button type="button"className="pm-btn-secondary"disabled={busy} onClick={() => { setForm(null); setEditId(""); }}>← {L("তালিকা", "List")}</button>
+          <button type="button"className="pm-btn-secondary"disabled={busy} onClick={() => { if (!leaveOk()) return; setForm(null); setEditId(""); }}>← {L("তালিকা", "List")}</button>
           <span className="si-toolbar-gap" />
           <button type="button"className="pm-btn pm-btn--primary"disabled={busy} onClick={save}>{busy ? L("সেভ হচ্ছে…", "Saving…") : ` ${L("সেভ", "Save")}`}</button>
         </div>

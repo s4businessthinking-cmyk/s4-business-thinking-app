@@ -62,6 +62,27 @@ const memberMay = async (c, shopId, perm) => {
   return v === true || (v === undefined && DEFAULT_ON_PERMISSIONS.includes(perm));
 };
 
+// The owner of a shop record, also for a branch company file the owner opens from their home shop
+// (same test as shops.update: the record's ownerUid / ownerId is the caller).
+export async function ownsShopRecord(c, shopId) {
+  if (!isAuthenticated(c) || !has(shopId)) return false;
+  if (await isOwnerOfShop(c, shopId)) return true;
+  const shop = await c.get("shops", shopId);
+  return !!shop && (shop.ownerUid === c.uid || shop.ownerId === c.uid);
+}
+
+// A branch company file's id is `<parent shop id>-bf-<branch id>` (src/branch-transfer/branchCompanyFileIds.js). Only the
+// owner of the parent shop may create it, so no one can take the id first and hold owner rights there (asRecordOwner).
+// Any other new shop id (a new business's own shop is a random UUID) is unchanged.
+const BRANCH_FILE_MARK = "-bf-";
+async function mayCreateShopId(c, id) {
+  if (typeof id !== "string" || !id.includes(BRANCH_FILE_MARK)) return true;
+  for (let at = id.indexOf(BRANCH_FILE_MARK); at !== -1; at = id.indexOf(BRANCH_FILE_MARK, at + 1)) {
+    if (at > 0 && (await ownsShopRecord(c, id.slice(0, at)))) return true;
+  }
+  return false;
+}
+
 export async function canBackupShop(c, shopId) {
   return (await isOwnerOfShop(c, shopId)) || (await memberMay(c, shopId, "manageBackup"));
 }
@@ -288,7 +309,9 @@ async function selfProfileCreateAllowed(c, req) {
   if (req.role === "owner") {
     if (!has(req.shopId)) return false;
     const shop = await c.get("shops", req.shopId);
-    return !shop || shop.ownerUid === c.uid || shop.ownerId === c.uid;
+    // A shop not created yet may be claimed only where its record could be created (not another shop's branch file id).
+    if (!shop) return mayCreateShopId(c, req.shopId);
+    return shop.ownerUid === c.uid || shop.ownerId === c.uid;
   }
   if (!["salesman", "staff"].includes(req.role)) return false;
   if (has(req.permissions)) {
@@ -332,7 +355,7 @@ export const RULES = {
       const shopId = res?.shopId ?? id;
       return isShopMember(c, shopId);
     },
-    create: async (c, { req }) => isAuthenticated(c) && req.ownerUid === c.uid,
+    create: async (c, { id, req }) => isAuthenticated(c) && req.ownerUid === c.uid && (await mayCreateShopId(c, id)),
     update: async (c, { id, res, req }) => isAuthenticated(c) && (
       res.ownerUid === c.uid
       || res.ownerId === c.uid
@@ -382,7 +405,8 @@ export const RULES = {
   products: {
     read: async (c, { res }) => memberCanViewShopDoc(c, res, "viewProducts"),
     create: async (c, { req }) => (await canManageProducts(c, req.shopId)) && productCatalogWriteAllowed(c, req.shopId, req),
-    update: async (c, { res, req }) => (await canManageProducts(c, res.shopId)) && productCatalogWriteAllowed(c, res.shopId, req),
+    // A product stays in its shop: an update can never move it to another shop (company files copy, never move).
+    update: async (c, { res, req }) => req?.shopId === res.shopId && (await canManageProducts(c, res.shopId)) && productCatalogWriteAllowed(c, res.shopId, req),
     delete: async (c, { res }) => ((await isOwnerOfShop(c, res.shopId)) || (await memberMay(c, res.shopId, "deleteProducts"))) && (await legacyOrMaintenanceDeleteAllowed(c, res.shopId)),
   },
 
@@ -395,7 +419,13 @@ export const RULES = {
 
   inventory: shopScoped({ view: "viewProducts" }),
   stockMovements: appendOnly(),
-  stockBalances: shopScoped({ view: "viewProducts" }),
+  // Written only by erp-server (stockBalances.js) after each stock write; staff read it for stock on hand.
+  stockBalances: {
+    read: async (c, { res }) => memberCanViewShopDoc(c, res, ["viewProducts", "stockAdjust"]),
+    create: deny,
+    update: deny,
+    delete: deny,
+  },
   inventory_movements: appendOnly(),
   stock_balances: shopScoped({ view: "viewProducts" }),
   stock_ledger: appendOnly(),
@@ -574,7 +604,13 @@ export const RULES = {
     update: async (c, res) => await memberMay(c, res.shopId, "manageExpenses"),
     del: memberDelete("deleteExpenses"),
   }),
-  settings: { ...ownerOnly(), delete: deny },
+  // Integration secrets (shared/shopSecrets.js): the shop record's owner only, branch company files included.
+  settings: {
+    read: async (c, { res }) => ownsShopRecord(c, res?.shopId),
+    create: async (c, { req }) => ownsShopRecord(c, req?.shopId),
+    update: async (c, { res, req }) => req?.shopId === res?.shopId && (await ownsShopRecord(c, res?.shopId)),
+    delete: deny,
+  },
 
   branchTransferSettings: shopScoped({
     create: async (c, req) => isOwnerOfShop(c, req.shopId),
@@ -731,12 +767,25 @@ async function periodOpen(ctx, op, collection, { res, req } = {}) {
   return !periodLockBlocks({ collection, op, before: res || null, after: op === "delete" ? null : req || null, lockDate });
 }
 
+// An owner working in another shop whose record names them as owner (ownerUid / ownerId), such as a branch company
+// file opened from the home shop, is checked as an owner member of that shop. Checked here once, so every rule
+// (membership, owner-only, permissions) treats the owner there exactly as in the home shop. Staff never pass this.
+async function asRecordOwner(ctx, collection, args) {
+  if (!ctx?.uid || ctx.user?.role !== "owner") return ctx;
+  const target = collection === "shops" || collection === "productMaintenance" ? args?.id : (args?.res?.shopId ?? args?.req?.shopId);
+  if (typeof target !== "string" || !target || target === ctx.user.shopId) return ctx;
+  const shop = await ctx.get("shops", target);
+  if (!shop || (shop.ownerUid !== ctx.uid && shop.ownerId !== ctx.uid)) return ctx;
+  return { ...ctx, user: { ...ctx.user, shopId: target } };
+}
+
 export async function allowed(ctx, op, collection, args) {
   const rule = RULES[collection]?.[op];
   if (!rule) return false;
   try {
-    if (!(await periodOpen(ctx, op, collection, args))) return false;
-    return (await rule(ctx, args)) === true;
+    const c = await asRecordOwner(ctx, collection, args);
+    if (!(await periodOpen(c, op, collection, args))) return false;
+    return (await rule(c, args)) === true;
   } catch {
     return false;
   }

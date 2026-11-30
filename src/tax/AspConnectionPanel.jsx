@@ -17,7 +17,7 @@ export const ASP_STATE_LABEL = {
 };
 const fmtAt = (v) => (v ? String(v).slice(0, 16).replace("T", " ") : "");
 
-export default function AspConnectionPanel({ lang = "en", shopId, shop, user, profile, isOwner = false, onShopUpdated, toast, onClose }) {
+export default function AspConnectionPanel({ lang = "en", shopId, shop, secretsReady = false, user, profile, isOwner = false, onShopUpdated, toast, onClose }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const savedRaw = shop?.taxSettings?.eInvoiceAsp || null;
@@ -29,6 +29,8 @@ export default function AspConnectionPanel({ lang = "en", shopId, shop, user, pr
   const [confirmClear, setConfirmClear] = useState(false);
   const [showSecret, setShowSecret] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  // Owner-only secrets document must finish loading before Save, or a blank form would wipe stored keys.
+  const canPersist = !isOwner || secretsReady;
   useEffect(() => { setForm(normalizeAspConfig(shop?.taxSettings?.eInvoiceAsp)); }, [shop?.taxSettings?.eInvoiceAsp]);
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
@@ -52,6 +54,7 @@ export default function AspConnectionPanel({ lang = "en", shopId, shop, user, pr
   const run = async (fn) => { if (busy) return; setBusy(true); try { await fn(); } catch (e) { toast?.(e?.message || String(e), "err"); } finally { setBusy(false); } };
 
   const save = () => run(async () => {
+    if (!canPersist) { toast?.(L("গোপন তথ্য এখনো লোড হয়নি — একটু পরে আবার চেষ্টা করুন", "Secrets are still loading — try again in a moment"), "err"); return; }
     if (problems.length) { setShowProblems(true); toast?.(L("আগে লাল লেখাগুলো ঠিক করুন", "Fix the items in red first"), "err"); return; }
     const next = stamp(form);
     await persist(next);
@@ -59,6 +62,7 @@ export default function AspConnectionPanel({ lang = "en", shopId, shop, user, pr
     toast?.(isApiMode(next) ? L("ASP সেভ হয়েছে - এখন সংযোগ পরীক্ষা করুন", "ASP saved - now test the connection") : L("ASP সেভ হয়েছে (শুধু পোর্টাল)", "ASP saved (portal only)"));
   });
   const test = () => run(async () => {
+    if (!canPersist) { toast?.(L("গোপন তথ্য এখনো লোড হয়নি — একটু পরে আবার চেষ্টা করুন", "Secrets are still loading — try again in a moment"), "err"); return; }
     if (problems.length) { setShowProblems(true); toast?.(L("আগে লাল লেখাগুলো ঠিক করুন", "Fix the items in red first"), "err"); return; }
     const next = stamp(form);
     const res = await testAspConnection({ config: next });
@@ -69,6 +73,7 @@ export default function AspConnectionPanel({ lang = "en", shopId, shop, user, pr
     else toast?.(L(`সংযোগ হয়নি: ${res.message}`, `Connection failed: ${res.message}`), "err");
   });
   const clear = () => run(async () => {
+    if (!canPersist) { toast?.(L("গোপন তথ্য এখনো লোড হয়নি — একটু পরে আবার চেষ্টা করুন", "Secrets are still loading — try again in a moment"), "err"); return; }
     await persist(null);
     await audit("ASP connection cleared");
     setConfirmClear(false);
@@ -156,11 +161,12 @@ export default function AspConnectionPanel({ lang = "en", shopId, shop, user, pr
         </div>
       )}
       {row(L("নোট (ঐচ্ছিক)", "Notes (optional)"), <input className="pm-input" style={inp} value={form.notes} onChange={(e) => set("notes", e.target.value)} disabled={busy} />)}
+      {!canPersist && <div className="si-muted" style={{ fontSize: 12.5 }}>{L("গোপন তথ্য লোড হচ্ছে… সেভ আগে বন্ধ।", "Loading secrets… Save is off until they arrive.")}</div>}
       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-        <button type="button" className="pm-btn pm-btn--primary" onClick={save} disabled={busy}>{L("সেভ", "Save")}</button>
-        {api && <button type="button" className="pm-btn-secondary" onClick={test} disabled={busy}>{busy ? L("চলছে…", "Working…") : L("সংযোগ পরীক্ষা", "Test connection")}</button>}
-        {hasAspConfig(savedRaw) && !confirmClear && <button type="button" className="pm-btn-secondary" onClick={() => setConfirmClear(true)} disabled={busy}>{L("সংযোগ মুছুন", "Disconnect / clear")}</button>}
-        {confirmClear && <button type="button" className="pm-btn-secondary" style={{ color: "#b91c1c", fontWeight: 700 }} onClick={clear} disabled={busy}>{L("নিশ্চিত - মুছে ফেলুন", "Confirm - clear it")}</button>}
+        <button type="button" className="pm-btn pm-btn--primary" onClick={save} disabled={busy || !canPersist}>{L("সেভ", "Save")}</button>
+        {api && <button type="button" className="pm-btn-secondary" onClick={test} disabled={busy || !canPersist}>{busy ? L("চলছে…", "Working…") : L("সংযোগ পরীক্ষা", "Test connection")}</button>}
+        {hasAspConfig(savedRaw) && !confirmClear && <button type="button" className="pm-btn-secondary" onClick={() => setConfirmClear(true)} disabled={busy || !canPersist}>{L("সংযোগ মুছুন", "Disconnect / clear")}</button>}
+        {confirmClear && <button type="button" className="pm-btn-secondary" style={{ color: "#b91c1c", fontWeight: 700 }} onClick={clear} disabled={busy || !canPersist}>{L("নিশ্চিত - মুছে ফেলুন", "Confirm - clear it")}</button>}
         {confirmClear && <button type="button" className="pm-btn-secondary" onClick={() => setConfirmClear(false)} disabled={busy}>{L("না", "Keep")}</button>}
       </div>
       <div className="si-note" style={{ margin: 0 }}>

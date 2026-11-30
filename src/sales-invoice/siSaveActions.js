@@ -21,7 +21,7 @@ import { applyPartyReturnCreditToInvoice } from "../returns/returnsCreditSettle.
 import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditToInvoice } from "../returns/returnsDomain.js";
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 
-export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
+export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=(status, invoiceNoOverride, extras={})=>{
     if (String(siCurrent.name||"").trim()) {
       toast(lang==="bn"?"উপরের ঘরে একটা আইটেম আছে যা বিলে যোগ হয়নি — Add চাপুন বা ঘরটা খালি করুন":"An item in the entry row is not added to the bill yet — press Add or clear it","err");
@@ -274,8 +274,10 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       const available = (stockMap.get(id) || 0) + (restored.get(id) || 0);
       if (qty > available + 0.0001) short.push({ name: productById.get(id)?.name || id, available, qty });
     });
-    // W01: the godown the bill sells from must hold it too (same rule: warn, the person decides)
+    // W01: the godown the bill sells from must hold it too (same rule: warn, the person decides).
+    // Staff skip godown splits — local bills alone make the split wrong (NEW-08).
     if (!short.length) {
+      if (!isOwner) return true;
       const locations = billLocationsOf(shop);
       if (!hasGodowns(locations)) return true;
       const locationId = billLocationId(p, locations);

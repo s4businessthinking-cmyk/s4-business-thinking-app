@@ -247,7 +247,7 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
 
       {printSettingsOpen && (
         <PrintSettingsWindow lang={lang} isDesktop={isDesktop} toast={toast}
-          shopId={shopId} shop={localShop} user={user} profile={profile}
+          shopId={shopId} shop={localShop} user={user} profile={profile} isOwner={isOwner}
           onShopUpdated={(updated)=>setLocalShop((prev)=>({ ...(prev || {}), ...(updated || {}) }))}
           onClose={()=>setPrintSettingsOpen(false)}
           showCode={siShowCode} setShowCode={(v)=>{ setSiShowCode(v); saveSiShowCode(v); }}

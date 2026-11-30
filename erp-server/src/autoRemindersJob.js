@@ -3,6 +3,7 @@ import { autoDueServer, autoSettingsOf, runAutoReminders } from "../../src/share
 import { channelSettingsOf } from "../../src/share/reminderChannels.js";
 import { reminderSettingsOf } from "../../src/accounts/overdueReminders.js";
 import { prepareOverdueAutoQueue, shopLocalParts } from "../../src/share/prepareOverdueAutoQueue.js";
+import { mergeShopSecrets, SHOP_SECRETS_COLLECTION, shopSecretsDocId } from "../../src/shared/shopSecrets.js";
 
 const clean = (v) => String(v ?? "").trim();
 
@@ -69,10 +70,13 @@ async function patchShopLastRun(db, shop, shopId, summary, now) {
   });
 }
 
-export async function runAutoRemindersForShop(db, shopId, shop, { now = new Date(), envTz = "" } = {}) {
+export async function runAutoRemindersForShop(db, shopId, shop, { now = new Date(), envTz = "", secrets = undefined } = {}) {
   const auto = autoSettingsOf(shop);
   if (!auto.on || auto.when !== "server") return { skipped: true, reason: "notServer" };
-  const channels = channelSettingsOf(shop);
+  // Provider address / token come from the owner-only settings document (shared/shopSecrets.js).
+  const secretsDoc = secrets !== undefined ? secrets : (await db.getDoc(SHOP_SECRETS_COLLECTION, shopSecretsDocId(shopId)))?.data || null;
+  const sendShop = mergeShopSecrets(shop, secretsDoc);
+  const channels = channelSettingsOf(sendShop);
   const settings = reminderSettingsOf(shop);
   if (!settings.enabled) return { skipped: true, reason: "remindersOff" };
   const { today, hour } = shopLocalParts(shop, now, envTz);
@@ -82,7 +86,7 @@ export async function runAutoRemindersForShop(db, shopId, shop, { now = new Date
 
   const cols = await loadShopCollections(db, shopId);
   const { queue } = prepareOverdueAutoQueue({
-    shop,
+    shop: sendShop,
     shopId,
     customers: cols.customers,
     salesInvoices: cols.salesInvoices,

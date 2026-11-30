@@ -42,6 +42,8 @@ export const SHOP_CACHE_SIGNAL_COLLECTIONS = [
   "branches",
   "branchTransfers",
   "branchTransferReceipts",
+  "stockBalances",
+  "settings",
   "branchStockBalances",
   "branchStockMovements",
   "securityCheques",

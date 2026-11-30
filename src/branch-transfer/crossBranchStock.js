@@ -1,5 +1,5 @@
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices.js";
-import { buildCrossBranchRows, crossBranchQtyRows, resolveHomeShopId } from "./crossBranchStockQuery.js";
+import { buildCrossBranchRows, crossBranchQtyRows, resolveHomeShopId, stockMapInFile } from "./crossBranchStockQuery.js";
 
 export { crossBranchQtyRows, resolveHomeShopId, buildCrossBranchRows };
 
@@ -23,6 +23,6 @@ export async function loadCrossBranchStock({ homeShopId, branches = [], products
     homeShopId,
     branches,
     productList,
-    stockMapForShopId: (list, shopId) => stockMapForShopId(list, rows, shopId),
+    stockMapForShopId: (list, shopId) => stockMapInFile(list, shopId, homeShopId, (there) => stockMapForShopId(there, rows, shopId)),
   });
 }

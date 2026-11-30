@@ -3,7 +3,7 @@
 // email handed to the owner's own HTTPS provider. S4 records "opened" or "accepted by your provider", never "sent" or
 // "delivered". A person starts each reminder, except the owner's optional automatic run (share/autoReminders.js): SMS /
 // email through the HTTPS provider only, once a day while S4 is open on the chosen device. Owner settings.
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
 import { offlineCreate } from "../offline/offlineRepository";
@@ -30,7 +30,7 @@ const OR_CSS = `
 .or-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 `;
 
-export default function OverdueRemindersScreen({ lang = "en", shopId, shop = null, user = null, profile = null, isOwner = false, customers = [], shopName = "", cur = "AED", toast, onShopUpdated }) {
+export default function OverdueRemindersScreen({ lang = "en", shopId, shop = null, secretsReady = false, user = null, profile = null, isOwner = false, customers = [], shopName = "", cur = "AED", toast, onShopUpdated, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const mobile = usePmMobile();
@@ -87,8 +87,25 @@ export default function OverdueRemindersScreen({ lang = "en", shopId, shop = nul
   const exportCsv = async () => {
     try { await saveTextFile(`payment-reminders-${day}.csv`, csvText(reminderRows(queue))); } catch (e) { toast?.(e.message || String(e), "err"); }
   };
+  // Owner-only secrets document must finish loading before Save, or blank provider fields would wipe tokens.
+  const canPersistSecrets = !isOwner || secretsReady;
+  // Leaving with unsaved reminder settings asks first, as the other screens do (billLeaveGuard); the list itself has no draft.
+  const openedAs = useRef(null);
+  useEffect(() => { if (!edit) openedAs.current = null; else if (openedAs.current == null) openedAs.current = JSON.stringify(edit); }, [edit]);
+  const leaveOk = () => !edit || openedAs.current == null || openedAs.current === JSON.stringify(edit) || window.confirm(L("রিমাইন্ডারের সেটিংস সেভ হয়নি। তবুও চলে যাবেন?", "The reminder settings are not saved. Leave anyway?"));
+  useEffect(() => {
+    if (!leaveGuard || !edit) return undefined;
+    const guard = {
+      leave: () => leaveOk(),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
+
   const saveSettings = async () => {
     if (!isOwner || !edit || busy) return;
+    if (!canPersistSecrets) { toast?.(L("গোপন তথ্য এখনো লোড হয়নি — একটু পরে আবার চেষ্টা করুন", "Secrets are still loading — try again in a moment"), "err"); return; }
     const next = reminderSettingsOf({ overdueReminders: edit });
     const ch = channelSettingsOf({ overdueReminders: edit });
     const badUrl = [ch.whatsappProvider.url, ch.smsProvider.url, ch.emailProvider.url].find((u) => u && !/^https:\/\//i.test(u));
@@ -127,7 +144,7 @@ export default function OverdueRemindersScreen({ lang = "en", shopId, shop = nul
         {on && <button type="button" className="pm-btn pm-btn--primary" onClick={sendNext} disabled={!ready.length || !!busy}>{L(`পরেরটা খুলুন (${ready.length})`, `Open next (${ready.length})`)}</button>}
         {on && <button type="button" className="pm-btn-secondary" onClick={exportCsv} disabled={!queue.length}> Excel</button>}
         {on && <button type="button" className="pm-btn-secondary" onClick={refresh}> {L("রিফ্রেশ", "Refresh")}</button>}
-        {isOwner && <button type="button" className="pm-btn-secondary" onClick={() => setEdit(edit ? null : { ...settings, channels: { whatsapp: channels.whatsapp, sms: channels.sms, email: channels.email }, whatsappProvider: { ...channels.whatsappProvider }, smsProvider: { ...channels.smsProvider }, emailProvider: { ...channels.emailProvider }, emailSubjectEn: shop?.overdueReminders?.emailSubjectEn || "", emailSubjectBn: shop?.overdueReminders?.emailSubjectBn || "", auto: { ...auto, thisDevice: !auto.deviceId || autoRun.isThisDevice } })} disabled={!!busy}>{L("রিমাইন্ডার সেটিং", "Reminder settings")}</button>}
+        {isOwner && <button type="button" className="pm-btn-secondary" onClick={() => (edit ? leaveOk() && setEdit(null) : setEdit({ ...settings, channels: { whatsapp: channels.whatsapp, sms: channels.sms, email: channels.email }, whatsappProvider: { ...channels.whatsappProvider }, smsProvider: { ...channels.smsProvider }, emailProvider: { ...channels.emailProvider }, emailSubjectEn: shop?.overdueReminders?.emailSubjectEn || "", emailSubjectBn: shop?.overdueReminders?.emailSubjectBn || "", auto: { ...auto, thisDevice: !auto.deviceId || autoRun.isThisDevice } }))} disabled={!!busy}>{L("রিমাইন্ডার সেটিং", "Reminder settings")}</button>}
       </div>
       <div className="si-body">
         {edit && isOwner && (
@@ -240,8 +257,9 @@ export default function OverdueRemindersScreen({ lang = "en", shopId, shop = nul
               )}
               <div className="si-actions" style={{ background: "transparent", padding: 0 }}>
                 <span className="si-toolbar-gap" />
-                <button type="button" className="pm-btn-secondary" onClick={() => setEdit(null)} disabled={!!busy}>{L("বন্ধ", "Close")}</button>
-                <button type="button" className="pm-btn pm-btn--primary" onClick={saveSettings} disabled={!!busy}>{L("সেভ", "Save")}</button>
+                <button type="button" className="pm-btn-secondary" onClick={() => leaveOk() && setEdit(null)} disabled={!!busy}>{L("বন্ধ", "Close")}</button>
+                {!canPersistSecrets && <div className="si-muted" style={{ fontSize: 12.5 }}>{L("গোপন তথ্য লোড হচ্ছে… সেভ আগে বন্ধ।", "Loading secrets… Save is off until they arrive.")}</div>}
+                <button type="button" className="pm-btn pm-btn--primary" onClick={saveSettings} disabled={!!busy || !canPersistSecrets}>{L("সেভ", "Save")}</button>
               </div>
             </div>
           </fieldset>
