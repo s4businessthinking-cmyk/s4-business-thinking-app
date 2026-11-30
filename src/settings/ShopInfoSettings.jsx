@@ -144,13 +144,13 @@ export default function ShopInfoSettings({ localShop, shopId, profile, user, th,
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       {field(L("দোকানের নাম (Company Name)", "Company Name"), text("companyName", { style: { fontWeight: 800 } }))}
       {field(L("গ্রুপের নাম (ঐচ্ছিক — একাধিক আইনি সত্তা)", "Group name (optional — several legal entities)"), text("groupName", {
-        placeholder: L("যেমন: Al Noor Group", "e.g. Al Noor Group"),
+        placeholder: L("যেমন: S4 Group", "e.g. S4 Group"),
       }))}
       <div>
         {field(L("আইনি সত্তা (প্রিন্ট / PDF হেডার)", "Legal entities (print / PDF header)"), (
           <textarea style={{ ...inp, minHeight: 72, resize: "vertical" }} {...dis} value={f.entitiesText} onChange={(e) => set("entitiesText", e.target.value)}
-            placeholder={L("প্রতি লাইনে একটা: নাম | TRN (ঐচ্ছিক) — এই দোকানে * চিহ্ন\nAl Noor Trading LLC | 100000000000003 *\nGulf Parts FZCO | 100000000000099",
-              "One per line: Name | TRN (optional) — mark this shop with *\nAl Noor Trading LLC | 100000000000003 *\nGulf Parts FZCO | 100000000000099")} />
+            placeholder={L("প্রতি লাইনে একটা: নাম | TRN (ঐচ্ছিক) — এই দোকানে * চিহ্ন\nS4 Business Thinking Auto Parts | 100000000000003 *\nS4 Group Trading LLC | 100000000000099",
+              "One per line: Name | TRN (optional) — mark this shop with *\nS4 Business Thinking Auto Parts | 100000000000003 *\nS4 Group Trading LLC | 100000000000099")} />
         ))}
         <div style={{ fontSize: 11, color: th.txtMuted, marginTop: 4 }}>
           {L("শুধু দেখানোর জন্য — এক দোকানের হিসাব আগের মতোই। * বাদ দিলেও Company Name মিললে '(this shop)' বসতে পারে।",
