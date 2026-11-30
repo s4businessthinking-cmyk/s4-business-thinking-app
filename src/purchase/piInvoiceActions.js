@@ -19,7 +19,7 @@ import { clearPiSuspended } from "./piSuspendedDraft.js";
 import { applyPartyReturnCreditToInvoice } from "../returns/returnsCreditSettle.js";
 import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditToInvoice } from "../returns/returnsDomain.js";
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
-import { findPiDuplicates, piDupKey, piDuplicateHeaderKey } from "./piDuplicate.js";
+import { findPiDuplicates, piDuplicateHeaderKey, piSaveDuplicate } from "./piDuplicate.js";
 
 function unmatchedPurchaseNames(items) {
   return (items || []).filter((it) => !it?.productId && !it?.isService && String(it?.name || "").trim()).map((it) => it.name.trim());
@@ -34,7 +34,7 @@ function recDoc(rec) {
   return { ...data, id: data.id || rec.document_id };
 }
 
-export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, canManagePurchase, canVendorPayments, editInvoiceId, invoices, isOwner, lang, onOpenProductMaster, onProductPatched, payments, piBaseCur, piCurrent, piForm, piInvoiceNo, piLines, piDupWarnRef, piMoneyInvoices, piOpenNew, piSaveLockRef, piSource, piVendorRecord, products, profile, reservePiInvoiceNo, setInvoices, setPiSaving, setPiSource, setPiSubTab, setPiView, setPmtPrefillInvoiceId, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, shop, shopId, t, toast, user }) {
+export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, canManagePurchase, canVendorPayments, editInvoiceId, invoices, isOwner, lang, onOpenProductMaster, onProductPatched, payments, piBaseCur, piCurrent, piDiscardSuspended, piForm, piInvoiceNo, piLines, piDupWarnRef, piMoneyInvoices, piOpenNew, piSaveLockRef, piSource, piVendorRecord, products, profile, reservePiInvoiceNo, setInvoices, setPiSaving, setPiSource, setPiSubTab, setPiView, setPmtPrefillInvoiceId, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, shop, shopId, t, toast, user }) {
   // ── Build payload ──
   const piBuild=(status, invoiceNoOverride)=>{
     if (!piForm.vendorName.trim()){ toast(lang==="bn"?"Vendor / সাপ্লায়ারের নাম দিন — লিস্টে না থাকলে নাম লিখে দিন":"Enter the vendor / supplier name — type it if it's not in the list","err"); return null; }
@@ -377,40 +377,32 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
   };
 
   // ── Save ──
+  // A matching bill is never saved twice: the alert explains, the save stops (no "save anyway").
   const piSupplierInvoiceDuplicateOk = (payload, list = piMoneyInvoices) => {
-    const key = piDupKey;
+    const dup = piSaveDuplicate(payload, list, editInvoiceId);
+    if (!dup) return true;
     const day = String(payload.invoiceDate || "").slice(0, 10);
-    const sameVendor = (inv) => (payload.vendorId && inv.vendorId === payload.vendorId)
-      || (!!key(payload.vendorName) && key(inv.vendorName) === key(payload.vendorName));
-    const others = list.filter(inv => inv.id !== editInvoiceId && inv.status !== "cancelled" && sameVendor(inv));
+    const d = dup.match;
     const bn = lang==="bn";
-
-    if (key(payload.supplierInvoiceNo)) {
-      const { sameDay, other } = findPiDuplicates(payload, list, editInvoiceId);
-      if (sameDay) {
-        alert(bn
-          ? `ডুপ্লিকেট! এই সাপ্লায়ারের Supplier Invoice No "${payload.supplierInvoiceNo}"একই তারিখে (${day}) আগেই ${sameDay.invoiceNo}-এ এন্ট্রি করা আছে।\nআবার সেভ করা যাবে না।`
-          : `Duplicate! Supplier invoice "${payload.supplierInvoiceNo}"from this supplier on ${day} is already entered as ${sameDay.invoiceNo}.\nIt cannot be saved again.`);
-        return false;
-      }
-      if (other) {
-        const d = other;
-        return window.confirm(bn
-          ? `এই সাপ্লায়ারের Supplier Invoice No "${payload.supplierInvoiceNo}"আগেই ${d.invoiceNo} (${d.invoiceDate||""})-এ এন্ট্রি করা আছে।\nতারিখ আলাদা — তবুও সেভ করবেন?`
-          : `Supplier invoice "${payload.supplierInvoiceNo}"from this supplier is already entered as ${d.invoiceNo} (${d.invoiceDate||""}).\nThe date differs — save anyway?`);
-      }
-      return true;
+    if (dup.kind === "sameDay") {
+      alert(bn
+        ? `ডুপ্লিকেট! এই সাপ্লায়ারের Supplier Invoice No "${payload.supplierInvoiceNo}"একই তারিখে (${day}) আগেই ${d.invoiceNo}-এ এন্ট্রি করা আছে।\nআবার সেভ করা যাবে না।`
+        : `Duplicate! Supplier invoice "${payload.supplierInvoiceNo}"from this supplier on ${day} is already entered as ${d.invoiceNo}.\nIt cannot be saved again.`);
+    } else if (dup.kind === "otherDay") {
+      alert(bn
+        ? `ডুপ্লিকেট! এই সাপ্লায়ারের Supplier Invoice No "${payload.supplierInvoiceNo}"আগেই ${d.invoiceNo} (${d.invoiceDate||""})-এ এন্ট্রি করা আছে।\nআবার সেভ করা যাবে না।`
+        : `Duplicate! Supplier invoice "${payload.supplierInvoiceNo}"from this supplier is already entered as ${d.invoiceNo} (${d.invoiceDate||""}).\nIt cannot be saved again.`);
+    } else {
+      alert(bn
+        ? `ডুপ্লিকেট! একই সাপ্লায়ার, একই তারিখ (${day}) আর একই টাকার (${piFmt2(payload.grandTotal)}) বিল আগেই ${d.invoiceNo}-এ আছে।\nআবার সেভ করা যাবে না।`
+        : `Duplicate! A bill from this supplier on ${day} for ${piFmt2(payload.grandTotal)} already exists as ${d.invoiceNo}.\nIt cannot be saved again.`);
     }
-
-    const lookalike = others.find(inv => String(inv.invoiceDate || "").slice(0, 10) === day && Math.abs(piN2(inv.grandTotal) - piN2(payload.grandTotal)) < 0.01);
-    if (!lookalike) return true;
-    return window.confirm(bn
-      ? `একই সাপ্লায়ার, একই তারিখ (${day}) আর একই টাকার (${piFmt2(payload.grandTotal)}) বিল আগেই ${lookalike.invoiceNo}-এ আছে।\nডুপ্লিকেট হতে পারে — তবুও সেভ করবেন?`
-      : `A bill from this supplier on ${day} for ${piFmt2(payload.grandTotal)} already exists as ${lookalike.invoiceNo}.\nIt may be a duplicate — save anyway?`);
+    return false;
   };
 
   // Early warning as soon as the bill header is in (supplier + supplier invoice no + date), before any items: a popup
-  // once per header (piDupWarnRef). It only warns; the save check above still decides (same day: never saved twice).
+  // once per header (piDupWarnRef). The save check above blocks every match; a same-day match also closes the form
+  // so the bill cannot be filled in further.
   // `over`: fields just picked that the form state does not hold yet (the vendor).
   const piEarlyDuplicateCheck = (over = {}) => {
     const f = { ...piForm, ...over };
@@ -427,8 +419,9 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
         ? `এই বিল আগেই এন্ট্রি করা আছে: ${match.invoiceNo}${when} — ${match.vendorName || f.vendorName}, Supplier Invoice No "${f.supplierInvoiceNo}"।\nএকই তারিখের এই বিল আবার সেভ করা যাবে না।`
         : `This bill is already entered: ${match.invoiceNo}${when} — ${match.vendorName || f.vendorName}, supplier invoice "${f.supplierInvoiceNo}".\nThe same bill on the same date cannot be saved again.`)
       : (bn
-        ? `এই সাপ্লায়ারের Supplier Invoice No "${f.supplierInvoiceNo}"আগেই ${match.invoiceNo}${when}-এ এন্ট্রি করা আছে — ডুপ্লিকেট হতে পারে। তারিখ মিলিয়ে দেখুন।`
-        : `Supplier invoice "${f.supplierInvoiceNo}"from this supplier is already entered as ${match.invoiceNo}${when} — this may be a duplicate. Check the date.`));
+        ? `এই সাপ্লায়ারের Supplier Invoice No "${f.supplierInvoiceNo}"আগেই ${match.invoiceNo}${when}-এ এন্ট্রি করা আছে — এই নম্বরে আবার সেভ করা যাবে না।`
+        : `Supplier invoice "${f.supplierInvoiceNo}"from this supplier is already entered as ${match.invoiceNo}${when} — it cannot be saved again.`));
+    if (sameDay) piDiscardSuspended?.();
   };
 
   // The save check reads the bills stored on this device as well as the list on screen, so a bill saved in another

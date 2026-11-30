@@ -26,3 +26,25 @@ export function findPiDuplicates(form, invoices = [], exceptId = null) {
   const sameDay = same.find((inv) => String(inv.invoiceDate || "").slice(0, 10) === day) || null;
   return { sameDay, other: sameDay ? null : same[0] || null };
 }
+
+/**
+ * Save check: a bill that matches one already entered is never saved.
+ * -> { kind: "sameDay" | "otherDay" (same supplier + supplier invoice no) | "lookalike" (no supplier invoice no,
+ *    same supplier + date + amount), match } or null.
+ */
+export function piSaveDuplicate(form, invoices = [], exceptId = null) {
+  if (piDupKey(form?.supplierInvoiceNo)) {
+    const { sameDay, other } = findPiDuplicates(form, invoices, exceptId);
+    if (sameDay) return { kind: "sameDay", match: sameDay };
+    if (other) return { kind: "otherDay", match: other };
+    return null;
+  }
+  const day = String(form?.invoiceDate || "").slice(0, 10);
+  const vendorName = piDupKey(form?.vendorName);
+  const total = Number(form?.grandTotal) || 0;
+  const match = (invoices || []).find((inv) => inv && inv.id !== exceptId && inv.status !== "cancelled" && !inv.isDeleted && !inv.deleted
+    && ((form?.vendorId && inv.vendorId === form.vendorId) || (!!vendorName && piDupKey(inv.vendorName) === vendorName))
+    && String(inv.invoiceDate || "").slice(0, 10) === day
+    && Math.abs((Number(inv.grandTotal) || 0) - total) < 0.01) || null;
+  return match ? { kind: "lookalike", match } : null;
+}
