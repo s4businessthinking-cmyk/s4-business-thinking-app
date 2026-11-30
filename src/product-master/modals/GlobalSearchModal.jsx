@@ -313,7 +313,7 @@ export default function GlobalSearchModal({
   const visibleFields = embedded && !showAllFields ? fieldsConfig.slice(0, EMBEDDED_BASIC_FIELDS) : fieldsConfig;
 
   const windowBody = (
-      <section className={`pm-search-window${embedded ? "pm-search-embedded" : ""}`} onMouseDown={(event) => event.stopPropagation()}>
+      <section className={`pm-search-window${embedded ? " pm-search-embedded" : ""}`} onMouseDown={(event) => event.stopPropagation()}>
         <header className="pm-search-title">
           <strong>Search Product</strong>
           {!embedded && <button type="button"aria-label="Close Search"onClick={onClose}>✕</button>}

@@ -327,7 +327,7 @@ export function NewTransferForm({
           ))}
         </div>
       </div>
-      <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+      <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
         <button type="button"className="pm-btn-secondary"disabled={busy} onClick={onBack}>← {L("তালিকা", "List")}</button>
         {lines.length > 0 && <span className="si-hint">{lines.length} {t.itemsCount} · {t.totalValue}: <b>{f2(total)}</b></span>}
         {mainStock == null && <span className="si-hint"> {L("স্টক লোড হচ্ছে…", "Loading stock…")}</span>}

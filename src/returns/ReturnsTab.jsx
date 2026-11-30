@@ -684,11 +684,11 @@ export default function ReturnsTab({
   const vRow = (label, value, opts = {}) => (
     <div className="pm-form-row">
       <span className="pm-label">{label}</span>
-      <div className={`si-val${opts.strong ? "is-strong" : ""}`} style={opts.color ? { color: opts.color } : undefined}>{value}</div>
+      <div className={`si-val${opts.strong ? " is-strong" : ""}`} style={opts.color ? { color: opts.color } : undefined}>{value}</div>
     </div>
   );
   const totalRow = (label, value, opts = {}) => (
-    <div className={`si-total-row${opts.grand ? "is-grand" : ""}`} style={opts.color ? { color: opts.color } : undefined}>
+    <div className={`si-total-row${opts.grand ? " is-grand" : ""}`} style={opts.color ? { color: opts.color } : undefined}>
       <span>{label}</span><b>{value}</b>
     </div>
   );
@@ -769,7 +769,7 @@ export default function ReturnsTab({
                           <td>{i[K.partyName] || "—"}</td>
                           <td className="si-center">{(i.items || []).length}</td>
                           <td className="si-num">{f2(i.grandTotal)}</td>
-                          <td className={`si-num${iDue > 0 ? "si-due" : ""}`}>{f2(iDue)}</td>
+                          <td className={`si-num${iDue > 0 ? " si-due" : ""}`}>{f2(iDue)}</td>
                         </tr>
                       );
                     })}
@@ -933,7 +933,7 @@ export default function ReturnsTab({
             </>
           )}
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"disabled={saving} onClick={backToList}>← {L("তালিকা", "List")}</button>
           <span className="si-toolbar-gap" />
           <button type="button"title="Ctrl+S" className="pm-btn pm-btn--primary"disabled={saving || !inv || total <= 0 || dateBad} onClick={save}>
@@ -1012,7 +1012,7 @@ export default function ReturnsTab({
             )}
           </div>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"onClick={backToList}>← {L("তালিকা", "List")}</button>
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}> {L("প্রিন্ট", "Print")}</button>}
           {canPrint && r.status !== "cancelled" && <WhatsAppButton lang={lang} toast={toast} className="pm-btn-secondary" build={() => returnWhatsAppDoc(r)} />}
@@ -1048,7 +1048,7 @@ export default function ReturnsTab({
         <span className="si-toolbar-gap" />
         <div className="si-pills">
           {quick.map(([key, label, f, t]) => (
-            <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? "is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
+            <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? " is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
           ))}
         </div>
         <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={from} onChange={(e) => setFrom(e.target.value)} />

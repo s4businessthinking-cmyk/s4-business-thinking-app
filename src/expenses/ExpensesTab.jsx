@@ -399,7 +399,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
       <span className="si-toolbar-gap" />
       <div className="si-pills">
         {quick.map(([key, label, f, t]) => (
-          <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? "is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
+          <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? " is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
         ))}
       </div>
       <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -461,7 +461,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
         {filtered.map((r) => {
           const cancelled = r.status === "cancelled";
           return (
-            <tr key={r.id} className={`pm-clickable${editId === r.id ? "pm-selected" : ""}`} onClick={() => openEdit(r)} style={cancelled ? { color: "#6b7280" } : undefined}>
+            <tr key={r.id} className={`pm-clickable${editId === r.id ? " pm-selected" : ""}`} onClick={() => openEdit(r)} style={cancelled ? { color: "#6b7280" } : undefined}>
               <td>{fmtDay(r.expenseDate)}</td>
               <td className="si-strong">{r.expenseNo}</td>
               <td>{catName(r)}</td>
@@ -508,11 +508,11 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
       <table className="pm-table">
         <thead><tr><th>{L("খরচের ধরন", "Expense type")}</th><th style={{ width: 92 }} className="si-num">{L("টাকা", "Amount")}</th><th style={{ width: 46 }} className="si-num">%</th></tr></thead>
         <tbody>
-          <tr className={`pm-clickable${!catFilter ? "pm-selected" : ""}`} onClick={() => setCatFilter("")}>
+          <tr className={`pm-clickable${!catFilter ? " pm-selected" : ""}`} onClick={() => setCatFilter("")}>
             <td className="si-strong">{L("সব ধরন", "All types")}</td><td className="si-num si-strong">{money(total)}</td><td className="si-num">{total > 0 ? "100" : "0"}</td>
           </tr>
           {byCategory.map(([label, amt, key]) => (
-            <tr key={label} className={`pm-clickable${catFilter === key ? "pm-selected" : ""}`} onClick={() => setCatFilter(catFilter === key ? "" : key)}>
+            <tr key={label} className={`pm-clickable${catFilter === key ? " pm-selected" : ""}`} onClick={() => setCatFilter(catFilter === key ? "" : key)}>
               <td>{label}</td>
               <td className="si-num">{money(amt)}</td>
               <td className="si-num">{total > 0 ? ((amt / total) * 100).toFixed(0) : "0"}</td>
@@ -529,11 +529,11 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
       <table className="pm-table">
         <thead><tr><th>{L("কর্মচারী", "Employee")}</th><th style={{ width: 80 }} className="si-num">{L("অগ্রিম", "Advance")}</th><th style={{ width: 92 }} className="si-num">{L("মোট", "Total")}</th></tr></thead>
         <tbody>
-          <tr className={`pm-clickable${!empFilter ? "pm-selected" : ""}`} onClick={() => setEmpFilter("")}>
+          <tr className={`pm-clickable${!empFilter ? " pm-selected" : ""}`} onClick={() => setEmpFilter("")}>
             <td className="si-strong">{L("সব কর্মচারী", "All employees")}</td><td className="si-num">{money(byEmployee.reduce((t, e) => t + e.advance, 0))}</td><td className="si-num si-strong">{money(total)}</td>
           </tr>
           {byEmployee.map((e) => (
-            <tr key={e.id} className={`pm-clickable${empFilter === e.id ? "pm-selected" : ""}`} onClick={() => setEmpFilter(empFilter === e.id ? "" : e.id)}>
+            <tr key={e.id} className={`pm-clickable${empFilter === e.id ? " pm-selected" : ""}`} onClick={() => setEmpFilter(empFilter === e.id ? "" : e.id)}>
               <td> {e.name || "—"}</td>
               <td className="si-num">{e.advance > 0 ? money(e.advance) : ""}</td>
               <td className="si-num">{money(e.amt)}</td>
@@ -551,7 +551,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
   const formPersonal = formPartner && form.partnerUse === "personal";
   const paidToPartner = form && !employeeMode && !form.partnerId && !form.employeeId ? matchPartnerName(form.paidTo, partnerDirectory) : null;
   const choice = (active, onClick, label, color) => (
-    <button type="button"disabled={readOnly} className={`pm-btn-secondary${active ? "is-active" : ""}`} onClick={onClick} style={active && color ? { borderColor: color, color } : undefined}>{label}</button>
+    <button type="button"disabled={readOnly} className={`pm-btn-secondary${active ? " is-active" : ""}`} onClick={onClick} style={active && color ? { borderColor: color, color } : undefined}>{label}</button>
   );
   const partnerBox = form && !employeeMode && (partnerDirectory.length > 0 || form.partnerId) && (
     <div className="si-entry">
@@ -600,7 +600,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
   const catGrid = form && (
     <div className="si-types"style={{ gridTemplateColumns: "repeat(3, minmax(0,1fr))" }}>
       {(usesEmployeeCats(form) ? EMPLOYEE_EXPENSE_CATEGORIES : EXPENSE_CATEGORIES).map((c) => (
-        <button key={c.key} type="button"disabled={readOnly} className={`pm-btn-secondary${form.category === c.key ? "is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, category: c.key, ...(c.key === "salary" && !f.forMonth ? { forMonth: String(f.expenseDate || localDay()).slice(0, 7) } : {}) }))}>
+        <button key={c.key} type="button"disabled={readOnly} className={`pm-btn-secondary${form.category === c.key ? " is-active" : ""}`} onClick={() => setForm((f) => ({ ...f, category: c.key, ...(c.key === "salary" && !f.forMonth ? { forMonth: String(f.expenseDate || localDay()).slice(0, 7) } : {}) }))}>
           {c.icon} {bn ? c.bn : c.en}
         </button>
       ))}
@@ -666,7 +666,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
       {!formOwnPocket && fField(L("কীভাবে দিলেন", "Paid by"), (
         <div className="si-types"style={{ gridTemplateColumns: "repeat(4, minmax(0,1fr))" }}>
           {METHODS.map((m) => (
-            <button key={m.key} type="button"disabled={readOnly} className={`pm-btn-secondary${form.method === m.key ? "is-active" : ""}`} onClick={() => setF("method", m.key)}>{bn ? m.bn : m.en}</button>
+            <button key={m.key} type="button"disabled={readOnly} className={`pm-btn-secondary${form.method === m.key ? " is-active" : ""}`} onClick={() => setF("method", m.key)}>{bn ? m.bn : m.en}</button>
           ))}
         </div>
       ))}

@@ -721,7 +721,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
             </div>
           </fieldset>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"disabled={saving} onClick={backToList}>← {L("তালিকা", "List")}</button>
           <span className="si-toolbar-gap" />
           <button type="button"title="Ctrl+S" className="pm-btn pm-btn--primary"disabled={saving || !lines.length} onClick={save}>
@@ -813,7 +813,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
             </div>
           </div>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"onClick={backToList}>← {L("তালিকা", "List")}</button>
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}> {L("প্রিন্ট", "Print")}</button>}
           {canPrint && r.status !== "cancelled" && <WhatsAppButton lang={lang} toast={toast} className="pm-btn-secondary" build={() => docWhatsApp(r)} />}

@@ -88,13 +88,13 @@ export function PiPaymentsListTab({ payments, invoices = [], loading, t, lang, o
         </div>
         <div className="si-pills">
           {statusPills.map(([id, label]) => (
-            <button key={`st-${id}`} type="button"className={`pm-btn-secondary${listF===id?"is-active":""}`}
+            <button key={`st-${id}`} type="button"className={`pm-btn-secondary${listF===id?" is-active":""}`}
               onClick={()=>setListF(id)}>{label}</button>
           ))}
         </div>
         <div className="si-pills">
           {methodPills.map(([id, label]) => (
-            <button key={`md-${id}`} type="button"className={`pm-btn-secondary${listF===id?"is-active":""}`}
+            <button key={`md-${id}`} type="button"className={`pm-btn-secondary${listF===id?" is-active":""}`}
               onClick={()=>setListF(id)}>{label}</button>
           ))}
         </div>

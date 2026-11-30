@@ -18,7 +18,7 @@ export function TransferDetail({ lang, mobile, transfer, isOwner, canManage, can
   const vRow = (label, value, opts = {}) => (
     <div className="pm-form-row">
       <span className="pm-label">{label}</span>
-      <div className={`si-val${opts.strong ? "is-strong" : ""}`} style={opts.color ? { color: opts.color } : undefined}>{value}</div>
+      <div className={`si-val${opts.strong ? " is-strong" : ""}`} style={opts.color ? { color: opts.color } : undefined}>{value}</div>
     </div>
   );
   const issueNotesOf = (lineId) => receipts.flatMap((receipt) => receipt.lines || []).filter((line) => line.lineId === lineId && line.issueNote).map((line) => line.issueNote).join(" · ");
@@ -166,7 +166,7 @@ export function TransferDetail({ lang, mobile, transfer, isOwner, canManage, can
           </fieldset>
         )}
       </div>
-      <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+      <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
         <button type="button"className="pm-btn-secondary"disabled={busy} onClick={onBack}>← {L("তালিকা", "List")}</button>
         {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => onPrint(transfer)}> {L("চালান প্রিন্ট", "Print")}</button>}
         <span className="si-toolbar-gap" />

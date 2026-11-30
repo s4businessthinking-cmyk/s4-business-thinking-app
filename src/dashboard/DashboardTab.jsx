@@ -111,7 +111,7 @@ export function DashboardTab({ t, lang, th, s, profile, userUid, localShop, orde
     ...(orderModuleEnabled ? [{ key:"shop", icon:"", label:lang==="bn"?"অর্ডার":"New Order", badge:unread }] : []),
     ...(staffQuickNavKeys.includes("products") ? [{ key:"products", icon:"", label:lang==="bn"?"পণ্য":"Products", badge:null }] : []),
     ...(staffQuickNavKeys.includes("sales") ? [{ key:"sales", icon:"", label:lang==="bn"?"বিক্রয়":"Sales", badge:null }] : []),
-    { key:"purchase", icon:"", label:lang==="bn"?"ক্রয় তথ্য":"Purchase",   badge:null },
+    ...(staffQuickNavKeys.includes("purchase") ? [{ key:"purchase", icon:"", label:lang==="bn"?"ক্রয় তথ্য":"Purchase", badge:null }] : []),
     ...(staffQuickNavKeys.includes("cheque") ? [{ key:"cheque", icon:"", label:lang==="bn"?"চেক":"Cheque", badge:null }] : []),
     ...(staffQuickNavKeys.includes("pdc") ? [{ key:"pdc", icon:"", label:lang==="bn"?"PDC চেক":"PDC", badge:null }] : []),
     ...(staffQuickNavKeys.includes("expenses") ? [{ key:"expenses", icon:"", label:lang==="bn"?"খরচ":"Expenses", badge:null }] : []),

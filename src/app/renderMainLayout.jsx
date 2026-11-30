@@ -182,7 +182,7 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
               );}} />
             <div style={{ flex:1 }} />
             <div style={{ fontSize:11, color:syncState==="connected"?"#22c55e":syncState==="offline"?"#ef4444":"#f59e0b", textAlign:"center", marginBottom:10 }}>
-              {syncState==="connected"?"Online":syncState==="offline"?"Offline":syncState==="reconnecting"?"Reconnecting...":"Connecting..."}
+              {syncState==="connected"?(lang==="bn"?"অনলাইন":"Online"):syncState==="offline"?(lang==="bn"?"অফলাইন":"Offline"):syncState==="reconnecting"?(lang==="bn"?"আবার সংযোগ হচ্ছে...":"Reconnecting..."):(lang==="bn"?"সংযোগ হচ্ছে...":"Connecting...")}
             </div>
             <button style={s.sideLogout} onClick={handleLogout}> {t.logout}</button>
           </div>}

@@ -192,7 +192,7 @@ export default function RemindersTab({ lang = "bn", shopId, user, profile, isOwn
             </div>
           </fieldset>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"disabled={busy} onClick={() => { setForm(null); setEditId(""); }}>← {L("তালিকা", "List")}</button>
           <span className="si-toolbar-gap" />
           <button type="button"className="pm-btn pm-btn--primary"disabled={busy} onClick={save}>{busy ? L("সেভ হচ্ছে…", "Saving…") : ` ${L("সেভ", "Save")}`}</button>
@@ -210,7 +210,7 @@ export default function RemindersTab({ lang = "bn", shopId, user, profile, isOwn
         <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {L("নতুন রিমাইন্ডার", "New reminder")}</button>
         <span className="si-toolbar-gap" />
         <div className="si-pills">
-          {filters.map(([k, label]) => <button key={k} type="button"className={`pm-btn-secondary${filter === k ? "is-active" : ""}`} onClick={() => setFilter(k)}>{label}</button>)}
+          {filters.map(([k, label]) => <button key={k} type="button"className={`pm-btn-secondary${filter === k ? " is-active" : ""}`} onClick={() => setFilter(k)}>{label}</button>)}
         </div>
       </div>
       <div className="si-kpis">

@@ -964,7 +964,7 @@ export default function WarrantyClaimTab({
             </div>
           </fieldset>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"disabled={saving} onClick={backToList}>← {L("তালিকা", "List")}</button>
           <span className="si-toolbar-gap" />
           <button type="button"title="Ctrl+S" className="pm-btn pm-btn--primary"disabled={saving || !product} onClick={saveNew}>
@@ -1121,7 +1121,7 @@ export default function WarrantyClaimTab({
             </div>
           </fieldset>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button" className="pm-btn-secondary" disabled={saving} onClick={backFromEdit}>← {L("বিস্তারিত", "Detail")}</button>
           <span className="si-toolbar-gap" />
           <button type="button" title="Ctrl+S" className="pm-btn pm-btn--primary" disabled={saving} onClick={saveEdit}>
@@ -1441,7 +1441,7 @@ export default function WarrantyClaimTab({
             </div>
           </fieldset>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`} style={{ flexWrap: "wrap" }}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`} style={{ flexWrap: "wrap" }}>
           <button type="button"className="pm-btn-secondary"onClick={backToList}>← {L("তালিকা", "List")}</button>
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}>{L("প্রিন্ট", "Print")}</button>}
           {canPrint && r.status !== "cancelled" && (

@@ -596,7 +596,7 @@ export default function CustomerMasterScreen({
               value={search} onChange={(e) => setSearch(e.target.value)} />
             <div className="vm-pills">
               {["ALL", "active", "inactive", "blocked"].map((st) => (
-                <button key={st} type="button"className={`pm-btn-secondary${statusFilter === st ? "is-active" : ""}`}
+                <button key={st} type="button"className={`pm-btn-secondary${statusFilter === st ? " is-active" : ""}`}
                   onClick={() => setStatusFilter(st)}>
                   {st === "ALL" ? L("সব", "All") : statusLabel(st)}
                 </button>
@@ -604,7 +604,7 @@ export default function CustomerMasterScreen({
             </div>
             <div className="vm-pills">
               {["ALL", "cash", "credit"].map((p) => (
-                <button key={p} type="button"className={`pm-btn-secondary${payFilter === p ? "is-active" : ""}`}
+                <button key={p} type="button"className={`pm-btn-secondary${payFilter === p ? " is-active" : ""}`}
                   onClick={() => setPayFilter(p)}>
                   {p === "ALL" ? L("সব পেমেন্ট", "All pay") : payLabel(p)}
                 </button>
@@ -624,7 +624,7 @@ export default function CustomerMasterScreen({
                   {filtered.map((c) => {
                     const st = c.status || "active";
                     return (
-                      <tr key={c.id} className={`pm-clickable${selectedId === c.id ? "pm-selected" : ""}`} onClick={() => pick(c)}>
+                      <tr key={c.id} className={`pm-clickable${selectedId === c.id ? " pm-selected" : ""}`} onClick={() => pick(c)}>
                         <td title={c.customerName} style={st !== "active" ? { color: STATUS[st]?.color } : undefined}>
                           {c.customerName}{st !== "active" ? ` (${statusLabel(st)})` : ""}
                         </td>

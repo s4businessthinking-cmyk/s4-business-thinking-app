@@ -29,7 +29,7 @@ const emptyPartner = () => ({ ...Object.fromEntries(PARTNER_FIELDS.map((f) => [f
 const PARTNER_KEYS = [...PARTNER_FIELDS.map((f) => f.k), "photo"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export default function PartnersTab({ lang = "en", shopId, user, profile, cur = "AED", toast, shopName = "", shop = null, onShopUpdated, products = [], alerts = [], isOwner = false, canManage = false, canDelete = false, canPrint = false }) {
+export default function PartnersTab({ lang = "en", shopId, user, profile, cur = "AED", toast, shopName = "", shop = null, onShopUpdated, products = [], alerts = [], isOwner = false, canManage = false, canDelete = false, canPrint = false, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const canWrite = isOwner || canManage;
@@ -104,6 +104,23 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
   const nameOf = (id) => all.find((p) => p.id === id)?.name || "—";
   const stamp = () => ({ updatedAt: new Date().toISOString(), updatedBy: user?.uid || "" });
   const syncSoon = () => { if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {}); };
+
+  // Each open window keeps the text it opened with; leaving the page with a changed one asks first.
+  const openedAs = useRef({});
+  const openForms = { form, entryForm, docForm, settingsForm };
+  useEffect(() => {
+    Object.entries(openForms).forEach(([k, v]) => { if (!v) delete openedAs.current[k]; else if (!(k in openedAs.current)) openedAs.current[k] = JSON.stringify(v); });
+  }, [form, entryForm, docForm, settingsForm]); // eslint-disable-line react-hooks/exhaustive-deps
+  const unsaved = () => Object.entries(openForms).some(([k, v]) => v && k in openedAs.current && openedAs.current[k] !== JSON.stringify(v));
+  useEffect(() => {
+    if (!leaveGuard || !(form || entryForm || docForm || settingsForm)) return undefined;
+    const guard = {
+      leave: () => !unsaved() || window.confirm(L("সেভ না করা পরিবর্তন আছে। তবুও চলে যাবেন?", "You have unsaved changes. Leave anyway?")),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
 
   const savePartner = async () => {
     if (denyWrite()) return;
@@ -408,8 +425,8 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
             </div>
           </div>
           <div className="si-pills"style={{ marginBottom: 6, flexWrap: "wrap" }}>
-            {PARTNER_SECTIONS.map((s) => <button key={s.key} type="button"className={`pm-btn-secondary${section === s.key ? "is-active" : ""}`} onClick={() => setSection(s.key)}>{s.icon} {bn ? s.bn : s.en}</button>)}
-            <button type="button"className={`pm-btn-secondary${section === "docs" ? "is-active" : ""}`} onClick={() => setSection("docs")}> {L("ডকুমেন্ট / ছবি", "Documents")}{editId ? ` (${partnerDocs.length})` : ""}</button>
+            {PARTNER_SECTIONS.map((s) => <button key={s.key} type="button"className={`pm-btn-secondary${section === s.key ? " is-active" : ""}`} onClick={() => setSection(s.key)}>{s.icon} {bn ? s.bn : s.en}</button>)}
+            <button type="button"className={`pm-btn-secondary${section === "docs" ? " is-active" : ""}`} onClick={() => setSection("docs")}> {L("ডকুমেন্ট / ছবি", "Documents")}{editId ? ` (${partnerDocs.length})` : ""}</button>
           </div>
           {section === "docs" ? docsPanel : (
             <div className="si-panel-body"style={{ gap: 6 }}>
@@ -442,7 +459,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
         <div className="pm-window-body">
           <div className="si-panel-body"style={{ gap: 6 }}>
             <div className="si-types"style={{ gridTemplateColumns: mobile ? "repeat(2, minmax(0,1fr))" : "repeat(3, minmax(0,1fr))" }}>
-              {Object.entries(ENTRY_KINDS).map(([k, x]) => <button key={k} type="button"className={`pm-btn-secondary${entryForm.kind === k ? "is-active" : ""}`} onClick={() => setEntryForm((f) => ({ ...f, kind: k }))}>{x.icon} {bn ? x.bn : x.en}</button>)}
+              {Object.entries(ENTRY_KINDS).map(([k, x]) => <button key={k} type="button"className={`pm-btn-secondary${entryForm.kind === k ? " is-active" : ""}`} onClick={() => setEntryForm((f) => ({ ...f, kind: k }))}>{x.icon} {bn ? x.bn : x.en}</button>)}
             </div>
             <div className="si-grid2">
               {fField(L("পার্টনার *", "Partner *"), <select className="pm-input"value={entryForm.partnerId} onChange={(e) => { const p = all.find((x) => x.id === e.target.value); setEntryForm((f) => ({ ...f, partnerId: e.target.value, method: p?.payMethod || f.method })); }}><option value="">—</option>{activeList.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
@@ -698,7 +715,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
       <div className="si-filters">
         <div className="si-pills">
           {[["partners", L("পার্টনার", "Partners")], ["entries", L("লেনদেন", "Entries")], ["profit", L("লাভ ভাগ", "Profit sharing")], ["statement", L("হিসাব বিবরণী", "Statement")], ["guide", L("কীভাবে কাজ করে", "How it works")]].map(([k, label]) => (
-            <button key={k} type="button"className={`pm-btn-secondary${view === k ? "is-active" : ""}`} onClick={() => setView(k)}>{label}</button>
+            <button key={k} type="button"className={`pm-btn-secondary${view === k ? " is-active" : ""}`} onClick={() => setView(k)}>{label}</button>
           ))}
         </div>
         {view === "partners" && <label className="pm-check"><input type="checkbox"checked={showLeft} onChange={(e) => setShowLeft(e.target.checked)} /> {L("ছেড়ে যাওয়াদেরও দেখাও", "Show partners who left")}</label>}

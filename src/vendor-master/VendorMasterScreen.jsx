@@ -568,7 +568,7 @@ export default function VendorMasterScreen({
               value={search} onChange={(e) => setSearch(e.target.value)} />
             <div className="vm-pills">
               {["ALL", "active", "inactive", "blocked"].map((st) => (
-                <button key={st} type="button"className={`pm-btn-secondary${statusFilter === st ? "is-active" : ""}`}
+                <button key={st} type="button"className={`pm-btn-secondary${statusFilter === st ? " is-active" : ""}`}
                   onClick={() => setStatusFilter(st)}>
                   {st === "ALL" ? L("সব", "All") : statusLabel(st)}
                 </button>
@@ -588,7 +588,7 @@ export default function VendorMasterScreen({
                   {filtered.map((v) => {
                     const st = v.status || "active";
                     return (
-                      <tr key={v.id} className={`pm-clickable${selectedId === v.id ? "pm-selected" : ""}`} onClick={() => pick(v)}>
+                      <tr key={v.id} className={`pm-clickable${selectedId === v.id ? " pm-selected" : ""}`} onClick={() => pick(v)}>
                         <td title={v.vendorName} style={st !== "active" ? { color: STATUS[st]?.color } : undefined}>
                           {v.vendorName}{st !== "active" ? ` (${statusLabel(st)})` : ""}
                         </td>

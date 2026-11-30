@@ -305,7 +305,7 @@ export default function ProductExchangeTab({
             </div>
           </fieldset>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"disabled={saving} onClick={backToList}>← {L("তালিকা", "List")}</button>
           <span className="si-toolbar-gap" />
           <button type="button"title="Ctrl+S" className="pm-btn pm-btn--primary"disabled={saving || !out || !into} onClick={save}>
@@ -355,7 +355,7 @@ export default function ProductExchangeTab({
             </table>
           </div>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"onClick={backToList}>← {L("তালিকা", "List")}</button>
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}> {L("প্রিন্ট", "Print")}</button>}
           <span className="si-toolbar-gap" />

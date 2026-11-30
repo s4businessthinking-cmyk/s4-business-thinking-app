@@ -138,7 +138,7 @@ export default function ProfitLossReport({ lang = "en", th, s, shopId, shop = nu
         <span className="si-toolbar-gap" />
         <div className="si-pills">
           {quick.map(([key, label, f, t]) => (
-            <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? "is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
+            <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? " is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
           ))}
         </div>
         <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120, borderColor: badRange ? "#b91c1c" : undefined }} value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -167,7 +167,7 @@ export default function ProfitLossReport({ lang = "en", th, s, shopId, shop = nu
                   <legend className="pm-panel-legend">{title}</legend>
                   <div className="si-panel-body">
                     {lines.map(([label, value, strong, color]) => (
-                      <div key={label} className={`si-total-row${strong ? "is-grand" : ""}`} style={strong ? { fontSize: mobile ? 15 : 12 } : undefined}>
+                      <div key={label} className={`si-total-row${strong ? " is-grand" : ""}`} style={strong ? { fontSize: mobile ? 15 : 12 } : undefined}>
                         <span style={{ whiteSpace: "pre-wrap", color: strong ? undefined : "#1f2937" }}>{label}</span>
                         <b style={{ whiteSpace: "nowrap", color: valColor(value, color) }}>{cur} {money(value)}</b>
                       </div>

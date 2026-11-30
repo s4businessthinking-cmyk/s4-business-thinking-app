@@ -46,7 +46,7 @@ const PROBLEM = {
   negative: ["বাজেট মাইনাস হতে পারে না", "A budget can't be negative"], empty: ["অন্তত এক মাসে টাকা দিন", "Enter an amount for at least one month"],
 };
 
-export default function BudgetReport({ lang = "en", shopId, shop = null, user = null, profile = null, isOwner = false, products = [], shopName = "", cur = "AED", toast, canPrint = false, fyStartMonth = 1, onShopUpdated }) {
+export default function BudgetReport({ lang = "en", shopId, shop = null, user = null, profile = null, isOwner = false, products = [], shopName = "", cur = "AED", toast, canPrint = false, fyStartMonth = 1, onShopUpdated, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [tab, setTab] = useState("variance");
@@ -152,8 +152,21 @@ export default function BudgetReport({ lang = "en", shopId, shop = null, user = 
       return true;
     } catch (e) { toast?.(e.message || String(e), "err"); return false; } finally { setSaving(false); }
   };
+  // The open line keeps the text it opened with; leaving the page with it changed asks first.
+  const openedAs = useRef(null);
+  useEffect(() => { if (!form) openedAs.current = null; else if (openedAs.current?.id !== form.id) openedAs.current = { id: form.id, json: JSON.stringify(form) }; }, [form]);
+  const leaveOk = () => !form || openedAs.current == null || openedAs.current.json === JSON.stringify(form) || window.confirm(L("বাজেট লাইন সেভ হয়নি। তবুও চলে যাবেন?", "The budget line is not saved. Leave anyway?"));
+  useEffect(() => {
+    if (!leaveGuard || !form) return undefined;
+    const guard = {
+      leave: () => leaveOk(),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
   const openNew = () => setForm({ id: "", key: "", costCentreId: "", amounts: Array(12).fill(""), each: "", note: "" });
-  const openLine = (l) => setForm({ id: l.id, key: l.key, costCentreId: l.costCentreId, amounts: l.amounts.map((a) => (a ? String(a) : "")), each: "", note: l.note });
+  const openLine = (l) => leaveOk() && setForm({ id: l.id, key: l.key, costCentreId: l.costCentreId, amounts: l.amounts.map((a) => (a ? String(a) : "")), each: "", note: l.note });
   const formItem = form ? items.find((i) => i.key === form.key) || (form.id ? lines.find((l) => l.id === form.id) : null) : null;
   const saveLine = async () => {
     if (!isOwner || !form || saving) return;

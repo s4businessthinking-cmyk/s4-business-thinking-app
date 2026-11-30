@@ -336,7 +336,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
   const vRow = (label, value, opts = {}) => (
     <div className="pm-form-row">
       <span className="pm-label">{label}</span>
-      <div className={`si-val${opts.strong ? "is-strong" : ""}`} style={opts.color ? { color: opts.color } : undefined}>{value}</div>
+      <div className={`si-val${opts.strong ? " is-strong" : ""}`} style={opts.color ? { color: opts.color } : undefined}>{value}</div>
     </div>
   );
   const changeText = (r) => (!r ? "—" : r.qty === 0 ? L("পরিবর্তন নেই", "No change") : `${r.direction === "out" ? "−" : "+"}${fq(r.qty)}`);
@@ -380,7 +380,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
               <span className="si-toolbar-gap" />
               <div className="si-pills">
                 {quick.map(([key, label, f, t]) => (
-                  <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? "is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
+                  <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? " is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
                 ))}
               </div>
               <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -562,9 +562,9 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
     const counting = lines.some((l) => l.mode === "count");
     const modeButtons = (l, onUpdate) => (
       <div className="si-pills"style={{ flexWrap: "nowrap" }}>
-        <button type="button"className={`pm-btn-secondary${l.mode === "count" ? "is-active" : ""}`} onClick={() => onUpdate({ mode: "count" })}>{L("গুনে পাওয়া", "Counted")}</button>
-        <button type="button"className={`pm-btn-secondary${l.mode === "change" && l.direction === "out" ? "is-active" : ""}`} onClick={() => onUpdate({ mode: "change", direction: "out" })}>− {L("কমান", "Reduce")}</button>
-        <button type="button"className={`pm-btn-secondary${l.mode === "change" && l.direction === "in" ? "is-active" : ""}`} onClick={() => onUpdate({ mode: "change", direction: "in" })}>+ {L("বাড়ান", "Add")}</button>
+        <button type="button"className={`pm-btn-secondary${l.mode === "count" ? " is-active" : ""}`} onClick={() => onUpdate({ mode: "count" })}>{L("গুনে পাওয়া", "Counted")}</button>
+        <button type="button"className={`pm-btn-secondary${l.mode === "change" && l.direction === "out" ? " is-active" : ""}`} onClick={() => onUpdate({ mode: "change", direction: "out" })}>− {L("কমান", "Reduce")}</button>
+        <button type="button"className={`pm-btn-secondary${l.mode === "change" && l.direction === "in" ? " is-active" : ""}`} onClick={() => onUpdate({ mode: "change", direction: "in" })}>+ {L("বাড়ান", "Add")}</button>
       </div>
     );
     const qtyInput = (l, onUpdate, onEnter) => (l.mode === "count"
@@ -684,7 +684,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
             ))}
           </div>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"disabled={saving} onClick={backToList}>← {L("তালিকা", "List")}</button>
           {counting && !stockMap && <span className="si-hint"> {L("স্টক লোড হচ্ছে…", "Loading stock…")}</span>}
           <span className="si-toolbar-gap" />
@@ -803,7 +803,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
             )}
           </div>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"disabled={saving} onClick={backToList}>← {L("তালিকা", "List")}</button>
           {canPrint && <button type="button"className="pm-btn-secondary"disabled={!stockMap} onClick={() => printCountSheet(sheet, false)}> {L("খালি গণনা শীট", "Blank count sheet")}</button>}
           {canPrint && <button type="button"className="pm-btn-secondary"disabled={!stockMap || !sum.entered} onClick={() => printCountSheet(sheet, true)}> {L("ফলাফল প্রিন্ট", "Print result")}</button>}
@@ -879,7 +879,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
             )}
           </div>
         </div>
-        <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+        <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"onClick={backToList}>← {L("তালিকা", "List")}</button>
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}> {L("প্রিন্ট", "Print")}</button>}
           <span className="si-toolbar-gap" />

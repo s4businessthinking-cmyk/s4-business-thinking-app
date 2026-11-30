@@ -212,9 +212,9 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
   };
 
   const orderPageTabs = [
-    { key:"pending", label:lang==="bn"?"Pending":"Pending", icon:"" },
-    { key:"delivered", label:lang==="bn"?"Delivered":"Delivered", icon:"" },
-    { key:"cancelled", label:lang==="bn"?"Cancelled":"Cancelled", icon:"" },
+    { key:"pending", label:lang==="bn"?"অপেক্ষায়":"Pending", icon:"" },
+    { key:"delivered", label:lang==="bn"?"ডেলিভারি হয়েছে":"Delivered", icon:"" },
+    { key:"cancelled", label:lang==="bn"?"বাতিল":"Cancelled", icon:"" },
   ];
   const orderPageCounts = {
     pending: orders.filter(o => !["delivered","cancelled"].includes(o.overall)).length,
@@ -243,6 +243,8 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
 
   const canStaffSupplierArea = can("viewVendors") || can("viewSupplierLedger") || can("vendorPayments") || can("managePurchase");
   const canStaffVouchers = can("accountVouchers") || can("manageSales") || can("vendorPayments") || can("manageReturns");
+  // Purchase Info lists purchase invoices; staff the server never sends them to would only see an empty page.
+  const canStaffPurchaseMenu = canStaffSupplierArea || can("manageSecurityCheques") || can("viewAccounts") || can("viewTax") || can("viewGlobalLedger");
   const staffQuickNavKeys = isOwner
     ? []
     : [
@@ -250,7 +252,7 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
         ...(can("viewProducts") ? ["products"] : []),
         ...(can("manageSales") ? ["sales"] : []),
         ...(can("manageCustomers") ? ["customers"] : []),
-        "purchase",
+        ...(canStaffPurchaseMenu ? ["purchase"] : []),
         ...(can("printCheques") ? ["cheque"] : []),
         ...(can("managePdc") ? ["pdc"] : []),
         ...(can("manageExpenses") ? ["expenses"] : []),
@@ -327,7 +329,7 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
         ...(can("viewProducts")?[["products",t.tabProducts],["priceList",lang==="bn"?"মূল্য তালিকা":"Price List"]]:[]),
         ...(can("manageSales")?[["sales", t.tabSales],["quotation", t.tabQuotation],["salesOrder", newTabLabels.salesOrder],["delivery", t.tabDelivery]]:[]),
         ...(can("managePurchase")?[["purchaseOrder",newTabLabels.purchaseOrder],["goodsReceipt",newTabLabels.goodsReceipt]]:[]),
-        ["purchase", canStaffSupplierArea ? t.tabPurchase : (lang==="bn"?"ক্রয় তথ্য":"Purchase Info")],
+        ...(canStaffPurchaseMenu?[["purchase", canStaffSupplierArea ? t.tabPurchase : (lang==="bn"?"ক্রয় তথ্য":"Purchase Info")]]:[]),
         ...(can("viewVendors")||can("manageVendors")?[["vendors",t.tabVendor]]:[]),
         ...(can("manageCustomers")?[["customers",t.tabCustomer]]:[]),
         ...(can("printCheques")?[["cheque",t.tabCheque]]:[]),
@@ -357,7 +359,7 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
         ["calculator",newTabLabels.calculator],
         ["settings",t.tabSettings],
       ]);
-  }, [isOwner, orderModuleEnabled, t, newTabLabels, returnTabLabels, lang, canUseBranchTransfer, btInbox.length, canStaffSupplierArea, canStaffVouchers, branchSalesMenuRows, showCompanyConsolidated]);
+  }, [isOwner, orderModuleEnabled, t, newTabLabels, returnTabLabels, lang, canUseBranchTransfer, btInbox.length, canStaffSupplierArea, canStaffPurchaseMenu, canStaffVouchers, branchSalesMenuRows, showCompanyConsolidated]);
   const validTabs = visibleTabs;
 
   // Safety: if any old/invalid tab is active after new menu changes, always return to Dashboard.

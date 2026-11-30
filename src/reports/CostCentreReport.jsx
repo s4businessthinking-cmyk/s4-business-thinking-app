@@ -43,7 +43,7 @@ const PROBLEM = {
 };
 const blankCentre = () => ({ id: "", code: "", name: "", nameBn: "", type: "department", branchId: "", active: true });
 
-export default function CostCentreReport({ lang = "en", shopId, shop = null, user = null, profile = null, isOwner = false, products = [], shopName = "", cur = "AED", toast, canPrint = false, onShopUpdated }) {
+export default function CostCentreReport({ lang = "en", shopId, shop = null, user = null, profile = null, isOwner = false, products = [], shopName = "", cur = "AED", toast, canPrint = false, onShopUpdated, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [from, setFrom] = useState(monthStart);
@@ -129,6 +129,19 @@ export default function CostCentreReport({ lang = "en", shopId, shop = null, use
       return true;
     } catch (e) { toast?.(e.message || String(e), "err"); return false; } finally { setSaving(false); }
   };
+  // The open centre keeps the text it opened with; leaving the page with it changed asks first.
+  const openedAs = useRef(null);
+  useEffect(() => { if (!form) openedAs.current = null; else if (openedAs.current?.id !== form.id) openedAs.current = { id: form.id, json: JSON.stringify(form) }; }, [form]);
+  const leaveOk = () => !form || openedAs.current == null || openedAs.current.json === JSON.stringify(form) || window.confirm(L("কস্ট সেন্টার সেভ হয়নি। তবুও চলে যাবেন?", "The cost centre is not saved. Leave anyway?"));
+  useEffect(() => {
+    if (!leaveGuard || !form) return undefined;
+    const guard = {
+      leave: () => leaveOk(),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
   const saveCentre = async () => {
     if (!isOwner || !form || saving) return;
     const c = { ...form, id: form.id || uuidv4(), code: form.code.trim(), name: form.name.trim(), nameBn: form.nameBn.trim(), branchId: form.type === "branch" ? form.branchId : "" };
@@ -279,7 +292,7 @@ export default function CostCentreReport({ lang = "en", shopId, shop = null, use
                           <td>{c.active ? L("চালু", "Active") : L("বন্ধ", "Stopped")}</td>
                           {isOwner && (
                             <td style={{ whiteSpace: "nowrap" }}>
-                              <button type="button" className="pm-btn-secondary" disabled={saving} onClick={() => setForm({ ...c })}>{L("বদলান", "Edit")}</button>{" "}
+                              <button type="button" className="pm-btn-secondary" disabled={saving} onClick={() => leaveOk() && setForm({ ...c })}>{L("বদলান", "Edit")}</button>{" "}
                               <button type="button" className="pm-btn-secondary" disabled={saving} onClick={() => toggleActive(c)}>{c.active ? L("বন্ধ করুন", "Stop") : L("চালু করুন", "Start")}</button>
                             </td>
                           )}

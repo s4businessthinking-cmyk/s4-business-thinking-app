@@ -19,9 +19,9 @@ export default function MobileMenuDrawer({
     ? { panel: "#0f1d33", border: "#2b4568", text: "#f8fafc", muted: "#b6c7df", hover: "#17304f", active: "#2563eb" }
     : { panel: "#ffffff", border: "#dbe3ee", text: "#0f172a", muted: "#475569", hover: "#eef4fd", active: "#2563eb" };
 
-  const syncText = syncState === "connected" ? "Online"
-    : syncState === "offline" ? "Offline"
-      : syncState === "reconnecting" ? "Reconnecting..." : "Connecting...";
+  const syncText = syncState === "connected" ? (bn ? "অনলাইন" : "Online")
+    : syncState === "offline" ? (bn ? "অফলাইন" : "Offline")
+      : syncState === "reconnecting" ? (bn ? "আবার সংযোগ হচ্ছে..." : "Reconnecting...") : (bn ? "সংযোগ হচ্ছে..." : "Connecting...");
   const syncColor = syncState === "connected" ? "#22c55e" : syncState === "offline" ? "#ef4444" : "#f59e0b";
 
   return (

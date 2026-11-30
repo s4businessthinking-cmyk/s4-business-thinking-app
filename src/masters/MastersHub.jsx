@@ -32,7 +32,7 @@ const COL_LABEL = {
   purchasePayments: ["পেমেন্ট", "Payments"], supplierPayments: ["সাপ্লায়ার পেমেন্ট (পুরনো)", "Supplier payments (old)"], purchaseReturns: ["পারচেজ রিটার্ন", "Purchase returns"],
 };
 
-export default function MastersHub({ lang = "en", shopId, shop, user, profile, isOwner = false, customers = [], vendors = [], cur = "AED", toast, onShopUpdated, onPartiesChanged }) {
+export default function MastersHub({ lang = "en", shopId, shop, user, profile, isOwner = false, customers = [], vendors = [], cur = "AED", toast, onShopUpdated, onPartiesChanged, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [section, setSection] = useState(isOwner ? "merge" : "allowance");
@@ -125,6 +125,23 @@ export default function MastersHub({ lang = "en", shopId, shop, user, profile, i
   // ── small masters ──
   const allowances = useMemo(() => normalizeAllowances(shop?.allowanceTypes), [shop?.allowanceTypes]);
   const adjustments = useMemo(() => normalizeAdjustments(shop?.adjustmentReasons), [shop?.adjustmentReasons]);
+  // The open allowance / reason row keeps the text it opened with; leaving the page with it changed asks first.
+  const openedAs = useRef(null);
+  useEffect(() => {
+    if (!draft) { openedAs.current = null; return; }
+    const id = `${draft.master}:${draft.row?.id || ""}`;
+    if (openedAs.current?.id !== id) openedAs.current = { id, json: JSON.stringify(draft) };
+  }, [draft]);
+  const leaveOk = () => !draft || openedAs.current == null || openedAs.current.json === JSON.stringify(draft) || window.confirm(L("সেভ না করা পরিবর্তন আছে। তবুও চলে যাবেন?", "You have unsaved changes. Leave anyway?"));
+  useEffect(() => {
+    if (!leaveGuard || !draft) return undefined;
+    const guard = {
+      leave: () => leaveOk(),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
   const saveDraft = async () => {
     if (!isOwner || !draft || busy) return;
     const list = draft.master === "allowance" ? allowances : adjustments;
@@ -307,7 +324,7 @@ export default function MastersHub({ lang = "en", shopId, shop, user, profile, i
                 <thead><tr><th>{L("কোড", "Code")}</th><th>{L("নাম", "Name")}</th><th>{L("কোথায় ব্যবহার", "Used for")}</th><th>{L("অবস্থা", "Status")}</th></tr></thead>
                 <tbody>
                   {allowances.map((a) => (
-                    <tr key={a.id} onClick={() => isOwner && setDraft({ master: "allowance", row: { ...a } })} style={{ cursor: isOwner ? "pointer" : "default" }}>
+                    <tr key={a.id} onClick={() => isOwner && leaveOk() && setDraft({ master: "allowance", row: { ...a } })} style={{ cursor: isOwner ? "pointer" : "default" }}>
                       <td>{a.code}</td><td>{a.nameEn}{a.nameBn ? <span className="si-muted"> · {a.nameBn}</span> : null}</td>
                       <td>{a.system ? L("কর্মচারীর বেতনের ঘর", "Employee salary field") : L("কর্মচারী খরচ: ভাতা", "Employee expense: Allowance")}</td>
                       <td style={{ color: a.active ? "#15803d" : "#92400e" }}>{a.active ? L("চালু", "Active") : L("বন্ধ", "Off")}</td>
@@ -333,7 +350,7 @@ export default function MastersHub({ lang = "en", shopId, shop, user, profile, i
                 <thead><tr><th>{L("কোড", "Code")}</th><th>{L("নাম", "Name")}</th><th>{L("কোথায়", "Used on")}</th><th>{L("অবস্থা", "Status")}</th></tr></thead>
                 <tbody>
                   {adjustments.map((a) => (
-                    <tr key={a.id} onClick={() => isOwner && setDraft({ master: "adjustment", row: { ...a } })} style={{ cursor: isOwner ? "pointer" : "default" }}>
+                    <tr key={a.id} onClick={() => isOwner && leaveOk() && setDraft({ master: "adjustment", row: { ...a } })} style={{ cursor: isOwner ? "pointer" : "default" }}>
                       <td>{a.code}</td><td>{rowName(a, false)}{a.nameBn ? <span className="si-muted"> · {a.nameBn}</span> : null}</td>
                       <td>{{ sales: L("বিক্রয়", "Sales"), purchase: L("ক্রয়", "Purchase"), both: L("দুটোই", "Both") }[a.side]}</td>
                       <td style={{ color: a.active ? "#15803d" : "#92400e" }}>{a.active ? L("চালু", "Active") : L("বন্ধ", "Off")}</td>

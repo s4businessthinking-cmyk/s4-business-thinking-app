@@ -88,7 +88,7 @@ export async function postponeCheque(type, voucher, newChequeDate, uid) {
 }
 
 // Old-ERP "Post Dated Cheques"register for both supplier payments (issued) and customer receipts (received).
-export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "", shopName = "", inline = false, onOpenVoucher, onClose, canPrint = false, canDelete = false }) {
+export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "", shopName = "", inline = false, onOpenVoucher, onClose, canPrint = false, canDelete = false, leaveGuard = null }) {
   const bn = lang === "bn";
   const [type, setType] = useState("received");
   const [bank, setBank] = useState("");
@@ -134,7 +134,16 @@ export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "
   const total = rows.reduce((a, r) => a + r.amount, 0);
   const pendingTotal = rows.filter((r) => r.chequeStatus === "pending").reduce((a, r) => a + r.amount, 0);
 
-  const switchType = (t) => { setType(t); setEdits({}); setSelId(null); setBank(""); };
+  // Cleared / bounced picks are only kept on screen until Save; leaving or switching type asks first.
+  const leaveOk = () => !changed.length || window.confirm(bn ? "চেকের অবস্থা বদল সেভ হয়নি। তবুও চলে যাবেন?" : "Cheque status changes are not saved. Leave anyway?");
+  const switchType = (t) => { if (t === type || !leaveOk()) return; setType(t); setEdits({}); setSelId(null); setBank(""); };
+  useEffect(() => {
+    if (!leaveGuard || !changed.length) return undefined;
+    // Back has no sub-view here; it falls through to the tab change, which asks once through leave().
+    const guard = { leave: () => leaveOk(), back: () => false };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
 
   const save = async () => {
     if (!changed.length) return;

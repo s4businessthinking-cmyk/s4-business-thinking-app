@@ -42,13 +42,13 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
       <div className="si-toolbar">
         {canOpenNew && <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {peerOnly && !canSendTransfer ? L("স্টক অনুরোধ", "Stock request") : t.newTransfer}</button>}
         <div className="si-pills">
-          <button type="button"className={`pm-btn-secondary${section === "all" ? "is-active" : ""}`} onClick={() => setSection("all")}>{canSendTransfer ? L("সব ট্রান্সফার", "All transfers") : L("আমার ট্রান্সফার", "My transfers")}</button>
+          <button type="button"className={`pm-btn-secondary${section === "all" ? " is-active" : ""}`} onClick={() => setSection("all")}>{canSendTransfer ? L("সব ট্রান্সফার", "All transfers") : L("আমার ট্রান্সফার", "My transfers")}</button>
           {canReceiveTransfer && (
-            <button type="button"className={`pm-btn-secondary${section === "incoming" ? "is-active" : ""}`} onClick={() => setSection("incoming")}>
+            <button type="button"className={`pm-btn-secondary${section === "incoming" ? " is-active" : ""}`} onClick={() => setSection("incoming")}>
                {t.incoming}{incomingList.length ? ` (${incomingList.length})` : ""}
             </button>
           )}
-          <button type="button"className={`pm-btn-secondary${section === "stock" ? "is-active" : ""}`} onClick={() => setSection("stock")}> {t.stock}</button>
+          <button type="button"className={`pm-btn-secondary${section === "stock" ? " is-active" : ""}`} onClick={() => setSection("stock")}> {t.stock}</button>
         </div>
         <span className="si-toolbar-gap" />
         <button type="button"className="pm-btn-secondary"disabled={busy} onClick={reload}> {t.refresh}</button>

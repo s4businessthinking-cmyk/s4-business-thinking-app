@@ -295,8 +295,8 @@ export default function AttendanceTab({ lang = "en", shopId, user, profile, canM
         <span>{view === "day" ? fmtDay(date) : month}</span>
       </div>
       <div className="si-pills"style={{ margin: "4px 0" }}>
-        <button type="button"className={`pm-btn-secondary${view === "day" ? "is-active" : ""}`} onClick={() => setView("day")}> {L("দৈনিক হাজিরা", "Daily marking")}</button>
-        <button type="button"className={`pm-btn-secondary${view === "month" ? "is-active" : ""}`} onClick={() => { if (dirty && !window.confirm(L("হাজিরা সেভ করা হয়নি। চলে যাবেন?", "Attendance is not saved. Leave anyway?"))) return; setDraft(saved); setView("month"); }}> {L("মাসিক রেজিস্টার", "Monthly register")}</button>
+        <button type="button"className={`pm-btn-secondary${view === "day" ? " is-active" : ""}`} onClick={() => setView("day")}> {L("দৈনিক হাজিরা", "Daily marking")}</button>
+        <button type="button"className={`pm-btn-secondary${view === "month" ? " is-active" : ""}`} onClick={() => { if (dirty && !window.confirm(L("হাজিরা সেভ করা হয়নি। চলে যাবেন?", "Attendance is not saved. Leave anyway?"))) return; setDraft(saved); setView("month"); }}> {L("মাসিক রেজিস্টার", "Monthly register")}</button>
         {isOwner && <button type="button" className={`pm-btn-secondary${view === "payroll" ? " is-active" : ""}`} onClick={() => { if (dirty && !window.confirm(L("হাজিরা সেভ করা হয়নি। চলে যাবেন?", "Attendance is not saved. Leave anyway?"))) return; setDraft(saved); setView("payroll"); }}>{L("বেতন (পে-রোল)", "Payroll run")}</button>}
       </div>
       {view === "payroll" && isOwner && (

@@ -38,7 +38,7 @@ const MATCH_LABEL = {
   invalid: ["ভুল অঙ্ক", "Bad amount"], zero: ["শূন্য", "Zero"],
 };
 
-export default function OpeningHub({ lang = "en", shopId, shop, user, profile, isOwner = false, customers = [], vendors = [], cur = "AED", toast, onShopUpdated, onPartiesChanged }) {
+export default function OpeningHub({ lang = "en", shopId, shop, user, profile, isOwner = false, customers = [], vendors = [], cur = "AED", toast, onShopUpdated, onPartiesChanged, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [data, setData] = useState(null);
@@ -171,6 +171,16 @@ export default function OpeningHub({ lang = "en", shopId, shop, user, profile, i
   const who = profile?.personName || profile?.username || user?.email || "";
   const plan = existing && values ? planOpenings(planRows, { date, existing, bills: billsMap, lockDate, uid: user?.uid || "", by: who, shopId }) : null;
   const changes = plan ? plan.journals.length + plan.parties.length : 0;
+  // Typed or applied openings stay on screen until Save; leaving asks first.
+  useEffect(() => {
+    if (!leaveGuard || !changes) return undefined;
+    const guard = {
+      leave: () => window.confirm(L("শুরুর ব্যালেন্সের পরিবর্তন সেভ হয়নি। তবুও চলে যাবেন?", "Opening balance changes are not saved. Leave anyway?")),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
 
   const save = async () => {
     if (!isOwner || !plan || plan.blockers.length || busy || !changes) return;

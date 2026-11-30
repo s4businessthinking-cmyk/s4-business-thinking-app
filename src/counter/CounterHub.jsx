@@ -45,7 +45,7 @@ const CH_CSS = `
 .ch-form label { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; font-weight: 700; }
 `;
 
-export default function CounterHub({ lang = "en", shopId, shop, user, profile, team = [], isOwner = false, canSell = false, canPrint = false, customers = [], shopName = "", cur = "AED", toast, onShopUpdated, onOpenCustomers }) {
+export default function CounterHub({ lang = "en", shopId, shop, user, profile, team = [], isOwner = false, canSell = false, canPrint = false, customers = [], shopName = "", cur = "AED", toast, onShopUpdated, onOpenCustomers, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [section, setSection] = useState("shift");
@@ -141,6 +141,17 @@ export default function CounterHub({ lang = "en", shopId, shop, user, profile, t
     date: L("শুরুর তারিখ দিন", "Enter the start date"),
   }[code] || code);
 
+  // Typed opening cash, a counted closing amount or a new loyalty rate are lost on leaving; ask first.
+  const unsaved = !!(String(openForm.openingCash).trim() || String(closeForm.closingCash).trim() || String(closeForm.note).trim() || String(rateForm.per).trim());
+  useEffect(() => {
+    if (!leaveGuard || !unsaved) return undefined;
+    const guard = {
+      leave: () => window.confirm(L("কাউন্টারের লেখা টাকা সেভ হয়নি। তবুও চলে যাবেন?", "Counter amounts you typed are not saved. Leave anyway?")),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
   const doOpen = async () => {
     if (!canSell || busy) return;
     const res = openShiftDoc({ ...openForm, branchId, branchName }, shifts, { shopId, uid: user?.uid || "", name: actorName });

@@ -431,7 +431,7 @@ export default function TaxReport({ lang = "en", shopId, shop, user, profile = n
       <legend className="pm-panel-legend">{title}</legend>
       <div className="si-panel-body">
         {lines.map(([label, value, strong, color]) => (
-          <div key={label} className={`si-total-row${strong ? "is-grand" : ""}`} style={strong ? { fontSize: mobile ? 15 : 12 } : undefined}>
+          <div key={label} className={`si-total-row${strong ? " is-grand" : ""}`} style={strong ? { fontSize: mobile ? 15 : 12 } : undefined}>
             <span style={{ whiteSpace: "pre-wrap", color: strong ? undefined : "#1f2937", fontWeight: value === null ? 600 : undefined }}>{label}</span>
             {value !== null && <b style={{ whiteSpace: "nowrap", color: valColor(value, color) }}>{cur} {money(value)}</b>}
           </div>

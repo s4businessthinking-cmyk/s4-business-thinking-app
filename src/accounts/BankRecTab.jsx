@@ -31,7 +31,7 @@ const ENTRY_TYPES = [
   { key: "withdrawal", dir: "out", bn: "নগদ উত্তোলন", en: "Cash withdrawal" },
 ];
 
-export default function BankRecTab({ lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, cur = "AED", toast, shopName = "" }) {
+export default function BankRecTab({ lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, cur = "AED", toast, shopName = "", leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [data, setData] = useState(null);
@@ -142,6 +142,19 @@ export default function BankRecTab({ lang = "en", shopId, user, profile, isOwner
     for (const t of todo) await setCleared(t, asOf);
     toast?.(L("চিহ্নিত হয়েছে", "Marked as cleared"));
   };
+
+  // Typed bank details, a typed charge / interest entry, or an open statement import are lost on leaving; ask first.
+  const settingsDirty = !!settingsForm && (settingsForm.bankName !== (settings?.bankName || "") || settingsForm.accountNo !== (settings?.accountNo || "")
+    || settingsForm.openingBalance !== (settings ? String(settings.openingBalance ?? "") : "") || settingsForm.openingDate !== (settings?.openingDate || ""));
+  const entryDirty = !!entryForm && !!(entryForm.amount || entryForm.refNo || entryForm.note);
+  const unsaved = settingsDirty || entryDirty || !!imp;
+  const leaveOk = () => !unsaved || window.confirm(L("ব্যাংক মেলানোর কাজ সেভ হয়নি। তবুও চলে যাবেন?", "Bank reconciliation work is not saved. Leave anyway?"));
+  useEffect(() => {
+    if (!leaveGuard || !unsaved) return undefined;
+    const guard = { leave: () => leaveOk(), back: () => false };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
 
   const saveSettings = async () => {
     const f = settingsForm;
@@ -333,7 +346,7 @@ export default function BankRecTab({ lang = "en", shopId, user, profile, isOwner
         <div className="pm-window-body">
           <div className="si-panel-body"style={{ gap: 6 }}>
             <div className="si-types"style={{ gridTemplateColumns: "repeat(2, minmax(0,1fr))" }}>
-              {ENTRY_TYPES.map((x) => <button key={x.key} type="button"className={`pm-btn-secondary${entryForm.entryType === x.key ? "is-active" : ""}`} onClick={() => setEntryForm((f) => ({ ...f, entryType: x.key }))}>{x.dir === "in" ? "" : ""} {bn ? x.bn : x.en}</button>)}
+              {ENTRY_TYPES.map((x) => <button key={x.key} type="button"className={`pm-btn-secondary${entryForm.entryType === x.key ? " is-active" : ""}`} onClick={() => setEntryForm((f) => ({ ...f, entryType: x.key }))}>{x.dir === "in" ? "" : ""} {bn ? x.bn : x.en}</button>)}
             </div>
             <div className="si-grid2">
               {fField(`${L("টাকা", "Amount")} (${cur}) *`, <input autoFocus className="pm-input"inputMode="decimal"value={entryForm.amount} onChange={(e) => setEntryForm((f) => ({ ...f, amount: e.target.value }))} />)}
@@ -409,7 +422,7 @@ export default function BankRecTab({ lang = "en", shopId, user, profile, isOwner
         </div>
         <div className="si-pills">
           {[["uncleared", L("মেলেনি", "Uncleared")], ["cleared", L("মিলেছে", "Cleared")], ["all", L("সব", "All")]].map(([k, label]) => (
-            <button key={k} type="button"className={`pm-btn-secondary${show === k ? "is-active" : ""}`} onClick={() => setShow(k)}>{label}</button>
+            <button key={k} type="button"className={`pm-btn-secondary${show === k ? " is-active" : ""}`} onClick={() => setShow(k)}>{label}</button>
           ))}
         </div>
         {canManage && show !== "cleared" && <button type="button"className="pm-btn-secondary"disabled={!!busy} onClick={clearAllShown}> {L("দেখানো সব মিলেছে", "Clear all shown")}</button>}

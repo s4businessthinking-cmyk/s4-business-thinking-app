@@ -4,6 +4,7 @@ import { db, generateInviteCode } from "../firebase-config";
 import { deleteDoc, doc, serverTimestamp, setDoc } from "../backend/firestore";
 import { productRatesEnabled } from "../sales-invoice/salesInvoiceShared.js";
 import { useEffect, useRef, useState } from "react";
+import { billLeaveGuard } from "../shared/appShared.jsx";
 
 export function useProductForm({ isOwner, lang, setSelOrder, setSettingsPage, shopId, tab, toast }) {
   const hErr  = (e) => { console.error(e); toast(e.message||String(e),"err"); };
@@ -82,13 +83,28 @@ export function useProductForm({ isOwner, lang, setSelOrder, setSettingsPage, sh
   const [savingProduct,setSavingProduct]=useState(false);
   // Snapshot of the form as loaded, so leaving with unsaved edits can ask first.
   const pmBaselineRef = useRef(JSON.stringify(createEmptyPmForm()));
+  // Latest form, also set at once on load, so a reset made by Back is not asked about again by the leave guard.
+  const pmFormRef = useRef(pmForm);
+  pmFormRef.current = pmForm;
   const loadPmForm = (form) => {
     pmBaselineRef.current = JSON.stringify(form);
+    pmFormRef.current = form;
     setPmForm(form);
   };
   const confirmPmDiscard = () => JSON.stringify(pmForm) === pmBaselineRef.current
     || window.confirm(lang==="bn"?"সেভ না করা পরিবর্তন আছে। বাদ দিয়ে চলে যাবেন?":"You have unsaved changes. Discard them?");
   const pmReset = () => loadPmForm(createEmptyPmForm());
+  // Menu, shortcuts and search leave Product Master through the shared leave guard; Back keeps its own path (pmBackRef).
+  useEffect(() => {
+    if (tab !== "products") return undefined;
+    const guard = {
+      leave: () => JSON.stringify(pmFormRef.current) === pmBaselineRef.current
+        || window.confirm(lang==="bn"?"সেভ না করা পরিবর্তন আছে। বাদ দিয়ে চলে যাবেন?":"You have unsaved changes. Discard them?"),
+      back: () => false,
+    };
+    billLeaveGuard.current = guard;
+    return () => { if (billLeaveGuard.current === guard) billLeaveGuard.current = null; };
+  });
 
   // Every menu opens at its start screen; sub-pages left open are not restored.
   const lastTabRef = useRef(tab);

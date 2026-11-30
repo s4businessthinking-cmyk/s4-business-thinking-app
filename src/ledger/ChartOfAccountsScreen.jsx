@@ -20,7 +20,7 @@ import { GROUP_NATURES, applyGroups, assignIssue, canDeleteGroup, groupName, gro
 export const CHART_EXPENSE_NAMES = EXPENSE_CATEGORIES.filter((c) => c.key !== "other").map((c) => c.en);
 const lc = (v) => String(v || "").trim().toLowerCase();
 
-export default function ChartOfAccountsScreen({ lang = "en", shopId, shop, isOwner = false, customers = [], vendors = [], banks = [], shopName = "", canPrint = false, toast, onShopUpdated }) {
+export default function ChartOfAccountsScreen({ lang = "en", shopId, shop, isOwner = false, customers = [], vendors = [], banks = [], shopName = "", canPrint = false, toast, onShopUpdated, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [vouchers, setVouchers] = useState(null);
@@ -29,6 +29,23 @@ export default function ChartOfAccountsScreen({ lang = "en", shopId, shop, isOwn
   const [draft, setDraft] = useState(null);
   const [groupDraft, setGroupDraft] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  // An account or group window keeps the text it opened with; leaving the page with a changed one asks first.
+  const openedAs = useRef({});
+  useEffect(() => {
+    [["draft", draft], ["groupDraft", groupDraft]].forEach(([k, v]) => { if (!v) delete openedAs.current[k]; else if (openedAs.current[k]?.id !== (v.id || "")) openedAs.current[k] = { id: v.id || "", json: JSON.stringify(v) }; });
+  }, [draft, groupDraft]);
+  const unsaved = () => [["draft", draft], ["groupDraft", groupDraft]].some(([k, v]) => v && k in openedAs.current && openedAs.current[k].json !== JSON.stringify(v));
+  const leaveOk = () => !unsaved() || window.confirm(L("সেভ না করা পরিবর্তন আছে। তবুও চলে যাবেন?", "You have unsaved changes. Leave anyway?"));
+  useEffect(() => {
+    if (!leaveGuard || !(draft || groupDraft)) return undefined;
+    const guard = {
+      leave: () => leaveOk(),
+      back: () => false,
+    };
+    leaveGuard.current = guard;
+    return () => { if (leaveGuard.current === guard) leaveGuard.current = null; };
+  });
   const mobile = usePmMobile();
   const rootRef = useRef(null);
   const fitH = usePmFitHeight(rootRef, mobile);
@@ -188,7 +205,7 @@ export default function ChartOfAccountsScreen({ lang = "en", shopId, shop, isOwn
   // parents the group may sit under: same kind, active, and not itself / its own sub-group / too deep (same rule as save)
   const parentChoices = groupDraft ? groupTree(coaGroups, groupDraft.nature).filter(({ group }) => group.active
     && !["cycle", "depth", "parent"].includes(validateGroup({ ...groupDraft, nameEn: groupDraft.nameEn || "x", parentId: group.id }, coaGroups, chart).error)) : [];
-  const openAccount = (a) => setDraft({ id: a.id, code: a.code, name: a.name, active: a.active, groupId: a.groupId || "" });
+  const openAccount = (a) => leaveOk() && setDraft({ id: a.id, code: a.code, name: a.name, active: a.active, groupId: a.groupId || "" });
   const accountRow = (a, indent) => (
     <tr key={a.id} className={isOwner ? "pm-clickable" : undefined} onClick={isOwner ? () => openAccount(a) : undefined} style={!a.active ? { color: "#94a3b8" } : undefined}>
       <td>{a.code}</td><td className="si-strong" style={indent ? { paddingLeft: 8 + indent * 16 } : undefined}>{a.name}</td>{!mobile && <td>{[groupLabel(a.group, bn), a.groupId ? groupPath(coaGroups, a.groupId, bn) : ""].filter(Boolean).join(" > ")}</td>}
@@ -207,8 +224,8 @@ export default function ChartOfAccountsScreen({ lang = "en", shopId, shop, isOwn
         <span>{chart.filter((a) => a.active).length} {L("টি চালু", "active")} / {chart.length}</span>
       </div>
       <div className="si-toolbar">
-        {isOwner && <button type="button" className="pm-btn pm-btn--primary" onClick={() => { setGroupDraft(null); setDraft({ code: "", name: "", active: true, groupId: "" }); }} disabled={saving}>+ {L("নতুন খাত", "New account")}</button>}
-        {isOwner && <button type="button" className="pm-btn-secondary" onClick={() => { setDraft(null); setGroupDraft({ code: "", nameEn: "", nameBn: "", nature: "other", parentId: "", active: true }); }} disabled={saving}>+ {L("নতুন গ্রুপ", "New group")}</button>}
+        {isOwner && <button type="button" className="pm-btn pm-btn--primary" onClick={() => { if (!leaveOk()) return; setGroupDraft(null); setDraft({ code: "", name: "", active: true, groupId: "" }); }} disabled={saving}>+ {L("নতুন খাত", "New account")}</button>}
+        {isOwner && <button type="button" className="pm-btn-secondary" onClick={() => { if (!leaveOk()) return; setDraft(null); setGroupDraft({ code: "", nameEn: "", nameBn: "", nature: "other", parentId: "", active: true }); }} disabled={saving}>+ {L("নতুন গ্রুপ", "New group")}</button>}
         {canPrint && <button type="button" className="pm-btn-secondary" onClick={print}> {L("প্রিন্ট", "Print")}</button>}
         {canPrint && <button type="button" className="pm-btn-secondary" onClick={exportCsv}> Excel</button>}
         <span className="si-toolbar-gap" />
@@ -327,7 +344,7 @@ export default function ChartOfAccountsScreen({ lang = "en", shopId, shop, isOwn
                     {g.loose.map((a) => accountRow(a, 0))}
                     {g.tree.map(({ group, depth, rows: inGroup }) => (
                       <React.Fragment key={group.id}>
-                        <tr className={isOwner ? "pm-clickable" : undefined} onClick={isOwner ? () => { setDraft(null); setGroupDraft({ ...group }); } : undefined}>
+                        <tr className={isOwner ? "pm-clickable" : undefined} onClick={isOwner ? () => { if (!leaveOk()) return; setDraft(null); setGroupDraft({ ...group }); } : undefined}>
                           <td style={{ color: "#475569" }}>{group.code}</td>
                           <td colSpan={5} style={{ paddingLeft: 8 + depth * 16, fontWeight: 700, background: "#f4f7fc", color: group.active ? "#1e3a8a" : "#94a3b8" }}>
                             {groupName(group, bn)} ({inGroup.length}){group.active ? "" : ` - ${L("বন্ধ", "off")}`}

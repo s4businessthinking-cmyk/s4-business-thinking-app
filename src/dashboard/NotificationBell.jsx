@@ -52,7 +52,10 @@ export default function NotificationBell({ lang, theme, items = [] }) {
           cursor: "pointer", fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center", position: "relative",
         }}
       >
-        🔔
+        <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" focusable="false" style={{ color: colors.text }}>
+          <path d="M4 11.5V7a4 4 0 0 1 8 0v4.5l1.2 1.2H2.8z" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+          <path d="M6.5 14a1.6 1.6 0 0 0 3 0" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
         {count > 0 && (
           <span style={{
             position: "absolute", top: -6, right: -6, minWidth: 18, height: 18, padding: "0 5px", borderRadius: 9,

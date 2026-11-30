@@ -372,7 +372,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="pdc"&&(isOwner||can("managePdc"))?(
         <PdcWindow inline lang={lang} cur={t.cur||"AED"} shopId={shopId} userId={user?.uid||""}
           shopName={localShop?.companyName||""}
-          canPrint={isOwner||can("printPdc")} canDelete={isOwner||can("deletePdc")}
+          canPrint={isOwner||can("printPdc")} canDelete={isOwner||can("deletePdc")} leaveGuard={billLeaveGuard}
           onOpenVoucher={(isOwner||can("printPayments")) ? (raw)=>printPaymentVoucher(raw, localShop, lang) : undefined} />
       ):tab==="pdc"?(
         <div style={s.empty}>{lang==="bn"?"PDC দেখার অনুমতি নেই — Settings → User Groups-এ managePdc চালু করুন":"No PDC access — enable managePdc in Settings → User Groups"}</div>
@@ -411,7 +411,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="bankRec"&&(isOwner||can("bankReconcile"))&&(
         <BankRecTab lang={lang} shopId={shopId} user={user} profile={profile} isOwner={isOwner} canManage={isOwner||can("bankReconcile")}
           canDelete={isOwner||can("deleteBankRec")} canPrint={isOwner||can("printBankRec")}
-          cur={t.cur||"AED"} toast={toast} shopName={localShop?.companyName||""} />
+          cur={t.cur||"AED"} toast={toast} shopName={localShop?.companyName||""} leaveGuard={billLeaveGuard} />
       )}
 
       {tab==="attendance"&&(isOwner||can("manageEmployees"))&&(
@@ -491,7 +491,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="globalLedger"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"গ্লোবাল লেজার লক করা":"Global Ledger is locked")}
       {tab==="mergeMasters"&&(isOwner||can("manageCustomers")||can("manageEmployees"))&&(
         <MastersHub lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} isOwner={isOwner} customers={customers} vendors={vendors} cur={t.cur||"AED"} toast={toast}
-          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} onPartiesChanged={(kind)=>{ if (kind==="vendor") reloadVendorsFromOffline(); else reloadCustomersFromOffline(); }} />
+          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} onPartiesChanged={(kind)=>{ if (kind==="vendor") reloadVendorsFromOffline(); else reloadCustomersFromOffline(); }} leaveGuard={billLeaveGuard} />
       )}
       {tab==="bulkMessage"&&(isOwner||can("manageCustomers")||can("manageSales"))&&(
         <BulkMessageScreen lang={lang} shopId={shopId} shop={localShop} isOwner={isOwner} canSeeDue={isOwner||can("viewCustomerBalance")} customers={customers}
@@ -503,12 +503,12 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       )}
       {tab==="counter"&&(isOwner||can("manageSales"))&&(
         <CounterHub lang={lang} shopId={shopId} shop={{ ...localShop, branchTransferSettings: branchTransferSettings || localShop?.branchTransferSettings }} user={user} profile={profile} team={team} isOwner={isOwner} canSell={isOwner||can("manageSales")}
-          canPrint={isOwner||can("printSales")||can("manageSales")} customers={customers} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
-          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} onOpenCustomers={()=>setTab("customers")} />
+          canPrint={isOwner||can("printSales")} customers={customers} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
+          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} onOpenCustomers={()=>setTab("customers")} leaveGuard={billLeaveGuard} />
       )}
       {tab==="chartOfAccounts"&&(isOwner||can("viewAccounts")||can("accountVouchers"))&&(
         <ChartOfAccountsScreen lang={lang} shopId={shopId} shop={localShop} isOwner={isOwner} customers={customers} vendors={vendors} banks={UAE_BANKS.map(b=>b.name)}
-          shopName={localShop?.companyName||""} canPrint={isOwner||can("printLedger")||can("printAccounts")} toast={toast} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} />
+          shopName={localShop?.companyName||""} canPrint={isOwner||can("printLedger")||can("printAccounts")} toast={toast} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} leaveGuard={billLeaveGuard} />
       )}
       {tab==="accounts"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
         <ProfitLossReport lang={lang} th={th} s={s} shopId={shopId} shop={localShop} products={products}
@@ -534,7 +534,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="cashFlow"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"ক্যাশ ফ্লো লক করা":"Cash Flow is locked")}
       {tab==="openingBalances"&&isOwner&&ownerUnlocked&&(
         <OpeningHub lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} isOwner={isOwner} customers={customers} vendors={vendors} cur={t.cur||"AED"} toast={toast}
-          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} onPartiesChanged={(kind)=>{ if (kind==="vendor") reloadVendorsFromOffline(); else reloadCustomersFromOffline(); }} />
+          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} onPartiesChanged={(kind)=>{ if (kind==="vendor") reloadVendorsFromOffline(); else reloadCustomersFromOffline(); }} leaveGuard={billLeaveGuard} />
       )}
       {tab==="openingBalances"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"শুরুর ব্যালেন্স লক করা":"Opening & Migration is locked")}
       {tab==="trialBalance"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
@@ -564,13 +564,13 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="ratioAnalysis"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"অনুপাত বিশ্লেষণ লক করা":"Ratio Analysis is locked")}
       {tab==="costCentres"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
         <CostCentreReport lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} isOwner={isOwner} products={products}
-          shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printAccounts")} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} />
+          shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printAccounts")} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} leaveGuard={billLeaveGuard} />
       )}
       {tab==="costCentres"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"কস্ট সেন্টার লক করা":"Cost Centres is locked")}
       {tab==="budget"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
         <BudgetReport lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} isOwner={isOwner} products={products}
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printAccounts")} fyStartMonth={Number(localShop?.fyStartMonth || localShop?.taxSettings?.fyStartMonth) || 1}
-          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} />
+          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} leaveGuard={billLeaveGuard} />
       )}
       {tab==="budget"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"বাজেট লক করা":"Budget is locked")}
       {tab==="tallyExport"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
@@ -639,7 +639,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="partners"&&((isOwner&&ownerUnlocked)||(!isOwner&&(can("viewPartners")||can("managePartners"))))&&(
         <PartnersTab lang={lang} shopId={shopId} user={user} profile={profile} cur={t.cur||"AED"} toast={toast} shopName={localShop?.companyName||""}
           shop={localShop} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} products={products} alerts={partnerAlertList} isOwner={isOwner}
-          canManage={isOwner||can("managePartners")} canDelete={isOwner||can("deletePartners")} canPrint={isOwner||can("printPartners")} />
+          canManage={isOwner||can("managePartners")} canDelete={isOwner||can("deletePartners")} canPrint={isOwner||can("printPartners")} leaveGuard={billLeaveGuard} />
       )}
       {tab==="partners"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"পার্টনারের হিসাব লক করা":"Partners are locked")}
 

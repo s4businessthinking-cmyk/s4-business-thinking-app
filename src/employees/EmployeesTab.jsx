@@ -534,8 +534,8 @@ export default function EmployeesTab({ lang = "en", shopId, user, profile, isOwn
             </div>
           </div>
           <div className="si-pills"style={{ marginBottom: 6, flexWrap: "wrap" }}>
-            {SECTIONS.filter((s) => canSeeSalary || s.key !== "pay").map((s) => <button key={s.key} type="button"className={`pm-btn-secondary${section === s.key ? "is-active" : ""}`} onClick={() => setSection(s.key)}>{s.icon} {bn ? s.bn : s.en}</button>)}
-            <button type="button"className={`pm-btn-secondary${section === "docs" ? "is-active" : ""}`} onClick={() => setSection("docs")}> {L("ডকুমেন্ট / ছবি", "Documents")}{editId ? ` (${empDocs.length})` : ""}</button>
+            {SECTIONS.filter((s) => canSeeSalary || s.key !== "pay").map((s) => <button key={s.key} type="button"className={`pm-btn-secondary${section === s.key ? " is-active" : ""}`} onClick={() => setSection(s.key)}>{s.icon} {bn ? s.bn : s.en}</button>)}
+            <button type="button"className={`pm-btn-secondary${section === "docs" ? " is-active" : ""}`} onClick={() => setSection("docs")}> {L("ডকুমেন্ট / ছবি", "Documents")}{editId ? ` (${empDocs.length})` : ""}</button>
           </div>
           {section === "docs" ? docsPanel : (
             <div className="si-panel-body"style={{ gap: 6 }}>
@@ -591,7 +591,7 @@ export default function EmployeesTab({ lang = "en", shopId, user, profile, isOwn
           const expat = isExpat(r, shopCountry);
           const exp = expat ? r.visaExpiry || r.residentIdExpiry : r.localIdExpiry;
           return (
-            <tr key={r.id} className={`pm-clickable${editId === r.id ? "pm-selected" : ""}`} onClick={() => openEdit(r)} style={left ? { color: "#6b7280" } : undefined}>
+            <tr key={r.id} className={`pm-clickable${editId === r.id ? " pm-selected" : ""}`} onClick={() => openEdit(r)} style={left ? { color: "#6b7280" } : undefined}>
               <td>{r.photo ? <img src={r.photo} alt=""style={{ width: 26, height: 26, borderRadius: "50%", objectFit: "cover" }} /> : ""}</td>
               <td>{r.code}</td>
               <td className="si-strong">{r.name}{left ? <span className="si-badge"style={{ color: "#6b7280", marginLeft: 6 }}>{L("চলে গেছেন", "Left")} {fmtDay(r.leftDate)}</span> : expiryBadge(nextExpiry(r))}</td>

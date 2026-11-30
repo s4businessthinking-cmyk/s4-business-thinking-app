@@ -336,8 +336,10 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
   useEffect(() => {
     const onProductMasterShortcut = (event) => {
       if (event.key !== "F2") return;
+      if (isImeComposing(event)) return;
       if (!(isOwner || perms.viewProducts === true)) return;
       event.preventDefault();
+      if (document.querySelector("[data-si-modal-open]")) return;
       setTab("products");
     };
     window.addEventListener("keydown", onProductMasterShortcut);

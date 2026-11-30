@@ -51,7 +51,7 @@ export default function ProductListGrid({
             {!loading && visibleRows.map((p) => (
               <tr
                 key={p.id}
-                className={`pm-clickable${selectedId === p.id ? "pm-selected" : ""}`}
+                className={`pm-clickable${selectedId === p.id ? " pm-selected" : ""}`}
                 onClick={() => onSelect(p)}
               >
                 <td>{p.photoUrl ? <span title="Has photo"> </span> : null}{p.name}</td>

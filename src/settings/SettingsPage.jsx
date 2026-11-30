@@ -42,18 +42,18 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
           isOwner && cloudLicensed && itemOf("invite", { label:plain(t.inviteCodeTitle), sub:`${inviteCodes.filter(c=>!c.used).length} ${bnS?"টি active":"active"}` }),
           (isOwner || team.length>0) && itemOf("team", { label:plain(t.teamTitle), sub:`${team.length} ${bnS?"জন সদস্য":"members"}` }),
           isOwner && itemOf("groups", { label:bnS?"ইউজার গ্রুপ ও অনুমতি":"User groups & privileges", sub:`${userGroups.length} ${bnS?"টি গ্রুপ · দেখা / যোগ / এডিট / বাতিল / প্রিন্ট":"groups · view / add / edit / delete / print"}` }),
-          isOwner && itemOf("orderModule", { label:"Order Option", sub:orderModuleEnabled?(bnS?"চালু আছে":"Enabled"):(bnS?"বন্ধ আছে":"Disabled") }),
+          isOwner && itemOf("orderModule", { label:bnS?"অর্ডার অপশন":"Order Option", sub:orderModuleEnabled?(bnS?"চালু আছে":"Enabled"):(bnS?"বন্ধ আছে":"Disabled") }),
           isOwner && itemOf("branchTransfer", { label:btCopy.title, sub:btCopy.subtitle }),
           canUseBranchTransfer && branchTransferSettings?.enabled && activeBranch && itemOf("branchSession", {
             label: bnS ? "শাখা বদল / কাউন্টার লগইন" : "Switch branch / counter login",
             sub: activeBranch.branchName || activeBranch.branchId,
             action: onSwitchBranch,
           }),
-          isOwner && itemOf("wastyle", { label:"WhatsApp Message Style", sub:WA_STYLES.find(w=>w.id===waStyle)?.[bnS?"labelBn":"labelEn"]||"" }),
+          isOwner && itemOf("wastyle", { label:bnS?"WhatsApp মেসেজের ধরন":"WhatsApp Message Style", sub:WA_STYLES.find(w=>w.id===waStyle)?.[bnS?"labelBn":"labelEn"]||"" }),
           itemOf("theme", { label:bnS?"থিম / রঙ":"Theme", sub:theme==="dark"?(bnS?"ডার্ক মোড":"Dark Mode"):(bnS?"লাইট মোড":"Light Mode") }),
           itemOf("language", { label:bnS?"ভাষা":"Language", sub:bnS?"বাংলা":"English" }),
           itemOf("print", { label:bnS?"প্রিন্ট সেটিংস":"Print Settings", sub:bnS?"বিলের ধরন, কাগজের মাপ, কপি, প্রিভিউ":"Bill type, paper size, copies, preview", action:()=>setPrintSettingsOpen(true) }),
-          cloudLicensed && itemOf("sync", { label:plain(t.syncStatus), sub:syncState==="connected"?"Online":syncState==="offline"?"Offline":syncState==="reconnecting"?"Reconnecting...":"Connecting..." }),
+          cloudLicensed && itemOf("sync", { label:plain(t.syncStatus), sub:syncState==="connected"?(bnS?"অনলাইন":"Online"):syncState==="offline"?(bnS?"অফলাইন":"Offline"):syncState==="reconnecting"?(bnS?"আবার সংযোগ হচ্ছে...":"Reconnecting..."):(bnS?"সংযোগ হচ্ছে...":"Connecting...") }),
           (isOwner || may("manageBackup")) && itemOf("backup", { label:bnS?"ব্যাকআপ ও রিস্টোর":"Backup & restore", sub:bnS?"Google Drive / কম্পিউটারে দোকানের ডেটার কপি":"Copy of shop data to Google Drive / computer" }),
           itemOf("license", { label:bnS?"লাইসেন্স স্ট্যাটাস":"License status", sub:bnS?"ঐচ্ছিক লাইসেন্স অ্যাক্টিভেশন":"Optional license activation" }),
           itemOf("update", { label:plain(t.updateTitle), sub:`v${APP_VERSION} · ${t.updateSub}` }),
@@ -457,7 +457,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
 
           {stPage==="orderModule"&&isOwner&&(
             <div style={s.card}>
-              <div style={s.settingsLbl}>{lang==="bn"?"Order Option":"Order Option"}</div>
+              <div style={s.settingsLbl}>{lang==="bn"?"অর্ডার অপশন":"Order Option"}</div>
               <div style={{ fontSize:12, color:th.txtMuted, lineHeight:1.6, marginBottom:14 }}>
                 {lang==="bn"
                   ? "Single shop হলে এই option বন্ধ রাখতে পারেন। চালু করলে Orders/New Order দেখা যাবে (owner, salesman ও dashboard সবখানে)। বন্ধ থাকলে কারো কাছে দেখাবে না।"
@@ -465,7 +465,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
               </div>
               <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12, padding:"14px 0", borderTop:`1px solid ${th.border}`, borderBottom:`1px solid ${th.border}` }}>
                 <div style={{ flex:1 }}>
-                  <div style={{ fontSize:14, fontWeight:800, color:th.txtPrimary }}>{lang==="bn"?"Order system":"Order system"}</div>
+                  <div style={{ fontSize:14, fontWeight:800, color:th.txtPrimary }}>{lang==="bn"?"অর্ডার সিস্টেম":"Order system"}</div>
                   <div style={{ fontSize:12, color:th.txtMuted, marginTop:4 }}>
                     {orderModuleEnabled ? (lang==="bn"?"চালু আছে":"Enabled") : (lang==="bn"?"বন্ধ আছে (Default)":"Disabled (Default)")}
                   </div>
@@ -480,7 +480,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
 
           {stPage==="wastyle"&&(
             <div style={s.card}>
-              <div style={s.settingsLbl}>{lang==="bn"?"WhatsApp Message Style":"WhatsApp Message Style"}</div>
+              <div style={s.settingsLbl}>{lang==="bn"?"WhatsApp মেসেজের ধরন":"WhatsApp Message Style"}</div>
               <div style={{ fontSize:11, color:"#71717a", marginBottom:12 }}>
                 {lang==="bn"?"কোম্পানিকে WhatsApp করার সময় কোন style-এ message যাবে বেছে নিন":"Choose how messages look when sending to companies"}
               </div>

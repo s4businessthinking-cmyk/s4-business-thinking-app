@@ -230,7 +230,7 @@ export default function BarcodeLabelsTab({ lang = "bn", shopId, user, profile, s
           </div>
         </fieldset>
       </div>
-      <div className={`si-actions${mobile ? "si-sticky-actions" : ""}`}>
+      <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
         {queue.length > 0 && <button type="button"className="pm-btn-secondary pm-btn--danger"onClick={() => setQueue([])}> {L("তালিকা খালি", "Clear list")}</button>}
         {isOwner
           ? <button type="button"className="pm-btn-secondary"disabled={saving} onClick={saveSettings}> {L("এই সেটআপ সেভ", "Save this setup")}</button>

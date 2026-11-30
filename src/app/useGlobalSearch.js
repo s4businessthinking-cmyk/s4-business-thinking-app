@@ -6,7 +6,7 @@ export function useGlobalSearch({ can, globalFocusProductId, isDesktop, isOwner,
   const globalSearchCan = useMemo(() => ({
     products: isOwner || can("viewProducts") || can("manageSales") || can("managePurchase"),
     customers: isOwner || can("manageCustomers"),
-    vendors: isOwner || can("viewVendors") || can("manageVendors") || can("managePurchase"),
+    vendors: isOwner || can("viewVendors") || can("manageVendors"),
     sales: isOwner || can("manageSales"),
     purchase: isOwner || can("managePurchase"),
   }), [isOwner, perms.viewProducts, perms.viewVendors, perms.manageVendors, perms.manageCustomers, perms.manageSales, perms.managePurchase]);
