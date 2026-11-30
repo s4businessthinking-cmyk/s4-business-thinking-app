@@ -206,7 +206,7 @@ export default function OwnerPinModal({ lang = "bn", uid, localUserId, initialMo
 
         {mode === "setup" && (
           <form onSubmit={submitSetup}>
-            <div style={hint}>{bn ? "ড্যাশবোর্ডের টাকার হিসাব, Accounts আর চেক ফোল্ডার এই পিন ছাড়া দেখা যাবে না।" : "Dashboard money, Accounts and cheque folders will need this PIN."}</div>
+            <div style={hint}>{bn ? "ড্যাশবোর্ডের টাকা, গ্লোবাল লেজার, শুরুর ব্যালেন্স, পার্টনার, রিপোর্ট (স্টক হাব ও অডিট লগ ছাড়া) আর চেক প্রিন্টের ভেন্ডর ফোল্ডার এই পিন ছাড়া দেখা যাবে না।" : "Dashboard money, Global Ledger, Opening, Partners, Reports (except Stock Hub and Audit Log) and Cheque Print vendor folders will need this PIN."}</div>
             <span style={lbl}>{bn ? "লগইন পাসওয়ার্ড" : "Login password"}</span>
             <input ref={firstRef} type="password"autoComplete="current-password"value={password} onChange={(e) => setPassword(e.target.value)} style={inp} />
             {newPinFields}

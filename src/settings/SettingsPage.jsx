@@ -37,7 +37,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
         const items = [
           itemOf("profile", { label:plain(t.profileTitle), sub:profile.personName }),
           isOwner && itemOf("period", { label:bnS?"হিসাব বছর বন্ধ / লক":"Accounting period lock", sub:periodLock.lockDate?(bnS?`${periodLock.lockDate} পর্যন্ত বন্ধ`:`Closed up to ${periodLock.lockDate}`):(bnS?"লক নেই — পুরোনো এন্ট্রি বন্ধ করুন":"Not locked — close old entries") }),
-          isOwner && itemOf("pin", { label:bnS?"মালিকের পিন":"Owner PIN", sub:bnS?"ড্যাশবোর্ডের টাকা, Accounts ও চেক ফোল্ডার — পিন সেট / পরিবর্তন":"Dashboard money, Accounts & cheque folders — set / change PIN", action:()=>setPinModal("reset") }),
+          isOwner && itemOf("pin", { label:bnS?"মালিকের পিন":"Owner PIN", sub:bnS?"ড্যাশবোর্ডের টাকা, গ্লোবাল লেজার, শুরুর ব্যালেন্স, পার্টনার, রিপোর্ট (স্টক হাব ও অডিট লগ ছাড়া), চেক প্রিন্টের ভেন্ডর ফোল্ডার — পিন সেট / পরিবর্তন":"Dashboard money, Global Ledger, Opening, Partners, Reports (except Stock Hub and Audit Log), Cheque Print vendor folders — set / change PIN", action:()=>setPinModal("reset") }),
           localShop && itemOf("shop", { label:plain(t.shopInfoTitle), sub:`${localShop.companyName||""}${!isOwner?(bnS?" · শুধু দেখা":" · View only"):""}` }),
           isOwner && cloudLicensed && itemOf("invite", { label:plain(t.inviteCodeTitle), sub:`${inviteCodes.filter(c=>!c.used).length} ${bnS?"টি active":"active"}` }),
           (isOwner || team.length>0) && itemOf("team", { label:plain(t.teamTitle), sub:`${team.length} ${bnS?"জন সদস্য":"members"}` }),
