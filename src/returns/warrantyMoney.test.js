@@ -1,0 +1,126 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
+
+// warrantyMoney.js / returnsPost.js are browser modules, bundled with the app's own esbuild. Only the local store
+// (offlineRepository) and the shop serial (appShared.jsx, which needs Firebase) are in-memory; the rest runs as shipped.
+const STUBS = {
+  offlineRepository: `
+    const db = () => globalThis.__store;
+    const col = (c) => { if (!db().has(c)) db().set(c, new Map()); return db().get(c); };
+    const clone = (d) => JSON.parse(JSON.stringify(d));
+    export async function offlineGetById(c, id) { const d = col(c).get(id); return d ? { data: clone(d) } : null; }
+    export async function offlineCreate(c, data) {
+      const id = data.id || c + "-" + (col(c).size + 1);
+      col(c).set(id, clone({ ...data, id }));
+      globalThis.__writes.push({ op: "create", c, id, data: clone(data) });
+      return { documentId: id, data: clone({ ...data, id }) };
+    }
+    export async function offlinePatch(c, id, patch) {
+      const rec = clone({ ...(col(c).get(id) || {}), ...patch, id });
+      col(c).set(id, rec);
+      globalThis.__writes.push({ op: "patch", c, id, data: clone(patch) });
+      return { data: clone(rec) };
+    }
+    export async function offlineRemove(c, id) { col(c).delete(id); return { ok: true }; }
+  `,
+  appShared: `
+    export async function reserveShopSerial() { globalThis.__serial = (globalThis.__serial || 0) + 1; return globalThis.__serial; }
+    export function deviceSerialTag() { return "XX"; }
+  `,
+};
+const here = fileURLToPath(new URL(".", import.meta.url));
+const outDir = mkdtempSync(join(tmpdir(), "s4-warranty-money-"));
+const outFile = join(outDir, "bundle.mjs");
+await build({
+  stdin: {
+    contents: [
+      'export * from "./warrantyMoney.js";',
+      'export { saveReturn } from "./returnsPost.js";',
+      'export { buildGlobalLedger, balances } from "../ledger/globalLedger.js";',
+    ].join("\n"),
+    resolveDir: here, loader: "js",
+  },
+  bundle: true, format: "esm", platform: "node", outfile: outFile, logLevel: "silent", loader: { ".js": "jsx", ".jsx": "jsx" }, jsx: "automatic",
+  plugins: [{
+    name: "stub-store",
+    setup(b) {
+      b.onResolve({ filter: /offline\/offlineRepository$|shared\/appShared\.jsx$/ }, (a) => ({
+        path: a.path.includes("appShared") ? "appShared" : "offlineRepository", namespace: "stub",
+      }));
+      b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: STUBS[a.path], loader: "js" }));
+    },
+  }],
+});
+const M = await import(pathToFileURL(outFile).href);
+test.after(() => rmSync(outDir, { recursive: true, force: true }));
+
+const S = "s1";
+const claim = { id: "wc1", claimNo: "WC-1", status: "sent", productId: "bat", productName: "Battery 70Ah", qty: 1, serialNo: "SN-1",
+  invoiceId: "si1", invoiceNo: "SI-1", customerId: "c1", customerName: "Star", vendorId: "v1", vendorName: "Gulf" };
+const si = { id: "si1", shopId: S, invoiceNo: "SI-1", invoiceDate: "2026-11-01", status: "paid", customerId: "c1", customerName: "Star",
+  grandTotal: 315, totalVat: 15, amountPaid: 315, paymentMethod: "cash",
+  items: [{ productId: "oil", name: "Oil", qty: 1, lineTotal: 105, vatAmt: 5 }, { productId: "bat", name: "Battery 70Ah", qty: 1, lineTotal: 210, vatAmt: 10 }] };
+const pi = (id, date, qty) => ({ id, shopId: S, invoiceNo: id.toUpperCase(), invoiceDate: date, status: "paid", vendorId: "v1", vendorName: "Gulf",
+  grandTotal: 168 * qty, totalTax: 8 * qty, amountPaid: 168 * qty, paymentMethod: "cash",
+  items: [{ productId: "bat", name: "Battery 70Ah", qty, unitCost: 160, lineTotal: 168 * qty, taxAmt: 8 * qty }] });
+
+test("return lines take the claim's product and qty off its bill at the bill's own price and VAT", () => {
+  const res = M.warrantyReturnLines({ kind: "sales", claim, invoice: si });
+  assert.deepEqual(res.picked.map((l) => [l.idx, l.qty, l.amount, l.vat]), [[1, 1, 210, 10]]);
+  assert.deepEqual([res.total, res.totalVat], [210, 10]);
+});
+
+test("no bill, wrong product, nothing left to return or a cancelled bill is refused with a reason", () => {
+  assert.equal(M.warrantyReturnLines({ kind: "sales", claim, invoice: null }).error, "NO_BILL");
+  assert.equal(M.warrantyReturnLines({ kind: "sales", claim: { ...claim, productId: "x" }, invoice: si }).error, "NO_LINE");
+  assert.equal(M.warrantyReturnLines({ kind: "sales", claim, invoice: { ...si, status: "cancelled" } }).error, "BILL_NOT_RETURNABLE");
+  const prior = [{ id: "sr0", status: "confirmed", invoiceId: "si1", items: [{ lineIndex: 1, qty: 1 }] }];
+  assert.deepEqual(M.warrantyReturnLines({ kind: "sales", claim, invoice: si, returns: prior }), { error: "OVER_QTY", returnable: 0 });
+});
+
+test("vendor bill picker: the company's bills that still hold the product, newest first", () => {
+  const prior = [{ id: "pr0", status: "confirmed", invoiceId: "pi-old", items: [{ lineIndex: 0, qty: 2 }] }];
+  const bills = M.warrantyVendorBills({
+    claim, returns: prior,
+    invoices: [pi("pi-old", "2026-09-01", 2), pi("pi-mid", "2026-10-01", 1), pi("pi-new", "2026-11-01", 3),
+      { ...pi("pi-other", "2026-11-05", 1), vendorId: "v2" }, { ...pi("pi-void", "2026-11-06", 1), status: "cancelled" }],
+  });
+  assert.deepEqual(bills.map((b) => [b.invoice.id, b.total]), [["pi-new", 168], ["pi-mid", 168]]);
+});
+
+const freshStore = () => {
+  globalThis.__store = new Map([["salesInvoices", new Map([["si1", JSON.parse(JSON.stringify(si))]])]]);
+  globalThis.__writes = [];
+  globalThis.__serial = 0;
+};
+const ctxOf = (kind, invoices) => ({ kind, shopId: S, user: { uid: "u1" }, profile: { personName: "Owner" }, isOwner: true, invoices });
+
+test("customer money back is a Sales Return linked to the claim: credit, VAT reversal and cash refund, no warranty mark", async () => {
+  freshStore();
+  const lines = M.warrantyReturnLines({ kind: "sales", claim, invoice: si });
+  const { saved } = await M.saveReturn(ctxOf("sales", [si]), {
+    inv: si, returnDate: "2026-12-03", picked: lines.picked, serials: { 1: claim.serialNo }, total: lines.total, totalVat: lines.totalVat,
+    refundMethod: "cash", refundMode: "paid", reason: "Guarantee claim WC-1", extraFields: M.warrantyReturnLink(claim), returns: [],
+    nextReturnNo: async () => "SR-0001",
+  });
+  assert.deepEqual([saved.warrantyClaimId, saved.warrantyClaimNo, saved.total, saved.totalVat, saved.refundAmount], ["wc1", "WC-1", 210, 10, 210]);
+  assert.equal(saved.items[0].serialNo, "SN-1");
+  assert.equal(M.claimLinkedReturn([saved], claim)?.id, saved.id);
+
+  const rows = (c) => [...(globalThis.__store.get(c)?.values() || [])];
+  const { postings } = M.buildGlobalLedger({ salesInvoices: rows("salesInvoices"), salesReturns: rows("salesReturns"), receipts: rows("salesReceipts") },
+    { shopId: S, customers: [{ id: "c1", customerName: "Star" }] });
+  const b = M.balances(postings);
+  assert.equal(b.get("a:sales return"), 200);
+  assert.equal(b.get("a:vat output"), -5); // 15 on the sale, 10 back
+  assert.equal(b.get("c:c1"), 0); // paid bill, cash refund
+  assert.equal(b.get("a:cash in hand"), 315 - 210);
+  // Nothing wrote a warranty settle mark or touched amountPaid outside the return's own settlement (bill was paid: none).
+  assert.equal(globalThis.__writes.some((w) => w.data.settleKind === "warranty"), false);
+  assert.equal(globalThis.__writes.some((w) => w.c === "salesInvoices"), false);
+});

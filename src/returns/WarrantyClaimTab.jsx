@@ -17,14 +17,10 @@ import {
   productBatteryBrand, productWarrantyMonths, warrantyCandidateInvoices,
   warrantyReasonLabel, warrantyStatusLabel, warrantyWindow, ymd,
 } from "./warrantyClaim.js";
-import {
-  CUSTOMER_SETTLE_KINDS, canRecordCustomerSettle, claimCustomerSettleFields,
-  customerSettleErrorText, customerSettleLabel, hasCustomerSettle, invoiceBalanceDue,
-  validateCustomerSettle,
-} from "./warrantyCustomerSettle.js";
-import {
-  applyWarrantyCustomerCredit, createWarrantyCustomerRefundVoucher,
-} from "./warrantyCustomerSettleApply.js";
+import { customerSettleLabel, hasCustomerSettle } from "./warrantyCustomerSettle.js";
+import { RETURN_KINDS } from "./returnsDomain.js";
+import { saveReturn } from "./returnsPost.js";
+import { claimLinkedReturn, warrantyReturnLines, warrantyReturnLink } from "./warrantyMoney.js";
 import {
   VENDOR_SETTLE_KINDS, canRecordVendorSettle, claimVendorSettleFields,
   hasVendorSettle, purchaseBalanceDue, validateVendorSettle, vendorOpenPurchaseBills,
@@ -54,7 +50,7 @@ const fq = (v) => String(parseFloat(n2(v).toFixed(4)));
 const ACCENT = "#b45309";
 
 export default function WarrantyClaimTab({
-  lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false,
+  lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, canReturns = false,
   products = [], customers = [], vendors = [], shop = null, toast, shopName = "", makeNo, leaveGuard = null,
   openClaimId = null, onOpenClaimHandled = null,
 }) {
@@ -88,9 +84,11 @@ export default function WarrantyClaimTab({
   const [batteryBrand, setBatteryBrand] = useState("");
   const [replaceProduct, setReplaceProduct] = useState(null);
   const [replacedSerialNo, setReplacedSerialNo] = useState("");
-  const [custSettleKind, setCustSettleKind] = useState("refund");
-  const [custSettleAmount, setCustSettleAmount] = useState("");
-  const [custSettleMethod, setCustSettleMethod] = useState("cash");
+  // Money back goes through a Sales / Purchase Return: paid now (voucher) or kept as the party's advance.
+  const [custRefundMode, setCustRefundMode] = useState("paid");
+  const [custRefundMethod, setCustRefundMethod] = useState("cash");
+  const [salesReturns, setSalesReturns] = useState([]);
+  const [purchaseReturns, setPurchaseReturns] = useState([]);
   const [purchaseInvoices, setPurchaseInvoices] = useState([]);
   const [vendSettleKind, setVendSettleKind] = useState("receive");
   const [vendSettleAmount, setVendSettleAmount] = useState("");
@@ -114,10 +112,14 @@ export default function WarrantyClaimTab({
     const unsub = subscribeShopCollection({ collectionName: "warrantyClaims", shopId, onRows: (list) => setRows(list || []) });
     const unsubInv = subscribeShopCollection({ collectionName: "salesInvoices", shopId, onRows: (list) => setSalesInvoices(list || []) });
     const unsubPi = subscribeShopCollection({ collectionName: "purchaseInvoices", shopId, onRows: (list) => setPurchaseInvoices(list || []) });
+    const unsubSr = subscribeShopCollection({ collectionName: "salesReturns", shopId, onRows: (list) => setSalesReturns(list || []) });
+    const unsubPr = subscribeShopCollection({ collectionName: "purchaseReturns", shopId, onRows: (list) => setPurchaseReturns(list || []) });
     return () => {
       try { unsub?.(); } catch { /* ignore */ }
       try { unsubInv?.(); } catch { /* ignore */ }
       try { unsubPi?.(); } catch { /* ignore */ }
+      try { unsubSr?.(); } catch { /* ignore */ }
+      try { unsubPr?.(); } catch { /* ignore */ }
     };
   }, [shopId]);
 
@@ -442,68 +444,64 @@ export default function WarrantyClaimTab({
     { key: "cheque", bn: "চেক", en: "Cheque" },
   ];
 
-  const recordCustomerSettle = async (r) => {
-    if (!canManage || !canRecordCustomerSettle(r) || saving) return;
-    const kind = custSettleKind;
-    const amount = n2(custSettleAmount);
-    const method = custSettleMethod;
-    const invoice = kind === "credit" && r.invoiceId
-      ? (salesInvoices.find((x) => x.id === r.invoiceId) || null)
-      : null;
-    const code = validateCustomerSettle({ claim: r, kind, amount, method, invoice });
-    if (code) {
-      const [msg, tone] = customerSettleErrorText(code, bn);
-      toast?.(msg, tone);
-      return;
-    }
-    const settleDate = ymd(new Date());
-    const label = customerSettleLabel(kind, bn);
+  // Why the claim's product cannot be returned on that bill (warrantyMoney.js warrantyReturnLines error).
+  const returnLinesText = (res, kind) => {
+    if (res.error === "NO_BILL") return kind === "sales"
+      ? L("এই ক্লেইমে মূল সেলস বিল লিংক নেই। টাকা ফেরত সেলস রিটার্ন দিয়ে হয়, তাই আগে বিল লিংক করুন।", "No sales bill is linked to this claim. Money back goes through a Sales Return, so link the bill first.")
+      : L("কোম্পানির বিল বেছে নিন", "Pick the company's bill");
+    if (res.error === "BILL_NOT_RETURNABLE") return L("এই বিল থেকে রিটার্ন করা যায় না (বাতিল/ড্রাফট)", "This bill can't take a return (cancelled / draft)");
+    if (res.error === "NO_LINE") return L("এই পণ্য ওই বিলে নেই", "This product is not on that bill");
+    if (res.error === "OVER_QTY") return L(`ওই বিলে এই পণ্যের আর ${res.returnable ?? 0} টি ফেরত দেওয়া যায়`, `Only ${res.returnable ?? 0} of this product can still be returned on that bill`);
+    return "";
+  };
+  const returnSaveText = (e) => {
+    if (e?.code === "NOT_RETURNABLE") return L("এই বিল এখন আর ফেরতযোগ্য নয় (বাতিল/ড্রাফট)", "This bill can no longer be returned (cancelled/draft)");
+    if (e?.code === "INVALID" || e?.code === "OVER") return L("রিটার্নের পরিমাণ সঠিক নয়", "Return quantities are not valid");
+    return e?.message || e;
+  };
+
+  // Money back on a claim = a standard Sales Return (customer) or Purchase Return (company) on a real bill, linked
+  // both ways (return.warrantyClaimId, claim.salesReturnId / purchaseReturnId). Bills' amountPaid is only touched by the
+  // return's own settlement, exactly as from the Returns menu.
+  const postClaimReturn = async (r, kind, invoice, { mode, method }) => {
+    if (!canManage || !canReturns || saving) return;
+    const isSales = kind === "sales";
+    const K = RETURN_KINDS[kind];
+    const list = isSales ? salesReturns : purchaseReturns;
+    const done = claimLinkedReturn(list, r);
+    if (done) return toast?.(L(`এই ক্লেইমে আগেই ${done.returnNo} আছে`, `This claim already has ${done.returnNo}`), "err");
+    const lines = warrantyReturnLines({ kind, claim: r, invoice, returns: list });
+    if (lines.error) return toast?.(returnLinesText(lines, kind), "err");
+    const refundNote = mode === "advance"
+      ? L("টাকা অগ্রিম হিসেবে থাকবে (পরে দেওয়া/নেওয়া)", "money is kept as an advance (settled later)")
+      : L(`যা বিলের বাকিতে কাটা যাবে না তা এখনই ${PAY_METHODS.find((m) => m.key === method)?.bn || method}-এ`, `whatever is not taken off bill balances is paid now by ${PAY_METHODS.find((m) => m.key === method)?.en || method}`);
+    const stockNote = isSales ? L("পণ্যটি স্টকে ফিরবে", "the unit comes back into stock") : L("পণ্যটি স্টক থেকে বের হবে", "the unit goes out of stock");
     if (!window.confirm(L(
-      `${r.claimNo}: ${label} — ${amount.toFixed(2)}?\n\nস্টক বদলাবে না (পণ্য পথ আলাদা)। একবারই রেকর্ড হবে।`,
-      `${r.claimNo}: ${label} — ${amount.toFixed(2)}?\n\nStock does not change (product path is separate). Recorded once only.`,
+      `${r.claimNo}: ${isSales ? "সেলস রিটার্ন" : "পারচেজ রিটার্ন"} — বিল ${invoice.invoiceNo || ""}, ${r.qty} × ${r.productName || ""}, মোট ${lines.total.toFixed(2)}।\n${refundNote}; ${stockNote}।`,
+      `${r.claimNo}: ${isSales ? "Sales Return" : "Purchase Return"} on bill ${invoice.invoiceNo || ""}, ${r.qty} x ${r.productName || ""}, total ${lines.total.toFixed(2)}.\n${refundNote}; ${stockNote}.`,
     ))) return;
     setSaving(true);
-    // Lock claim first so a failed money write cannot be retried into a double settle.
-    let locked = null;
-    let moneyDone = false;
     try {
-      const lockFields = claimCustomerSettleFields({ kind, amount, method, settleDate, voucher: null });
-      locked = await patchClaim(r, lockFields, `Customer settle lock ${kind} ${amount}`);
-      let voucher = null;
-      if (kind === "refund") {
-        voucher = await createWarrantyCustomerRefundVoucher({
-          shopId, user, profile, isOwner, claim: locked, amount, method, settleDate,
-        });
-      } else if (kind === "credit") {
-        await applyWarrantyCustomerCredit({ claim: locked, invoice, amount, user });
-      }
-      moneyDone = true;
-      if (voucher) {
-        await patchClaim(locked, claimCustomerSettleFields({ kind, amount, method, settleDate, voucher }),
-          `Customer settle voucher ${voucher.no}`);
-      }
-      setCustSettleAmount("");
-      toast?.(L(
-        kind === "refund"
-          ? `রিফান্ড রেকর্ড · ${voucher?.no || ""}`
-          : `বিল ক্রেডিট · ${r.invoiceNo || ""}`,
-        kind === "refund"
-          ? `Refund recorded · ${voucher?.no || ""}`
-          : `Bill credited · ${r.invoiceNo || ""}`,
-      ));
+      const ctx = { kind, shopId, user, profile, isOwner, invoices: isSales ? salesInvoices : purchaseInvoices };
+      const first = lines.picked[0];
+      const { saved, core } = await saveReturn(ctx, {
+        inv: invoice, returnDate: ymd(new Date()), picked: lines.picked,
+        serials: isSales && r.serialNo && first ? { [first.idx]: r.serialNo } : {},
+        total: lines.total, totalVat: lines.totalVat, refundMethod: method, refundMode: mode,
+        reason: `${L("গ্যারান্টি ক্লেইম", "Guarantee claim")} ${r.claimNo}`,
+        locationFields: godownsOn ? billLocationFields(invoice.locationId || MAIN_LOCATION_ID, locations, {}) : {},
+        extraFields: warrantyReturnLink(r), returns: list,
+        nextReturnNo: () => makeNo(K.serial, K.prefix, list.map((x) => x.returnNo)),
+      });
+      logAudit({ shopId, user, profile, action: "create", collection: K.col, docId: saved.id, docNo: core.returnNo, amount: core.total, note: `${core.partyName} · ${core.invoiceNo} · ${r.claimNo}` });
+      if (isSales) setSalesReturns((x) => [saved, ...x.filter((y) => y.id !== saved.id)]);
+      else setPurchaseReturns((x) => [saved, ...x.filter((y) => y.id !== saved.id)]);
+      await patchClaim(r, isSales ? { salesReturnId: saved.id, salesReturnNo: core.returnNo } : { purchaseReturnId: saved.id, purchaseReturnNo: core.returnNo },
+        `${isSales ? "Sales" : "Purchase"} return ${core.returnNo}`);
+      invalidateInvoiceRowsCache();
+      toast?.(L(`${core.returnNo} সেভ হয়েছে`, `${core.returnNo} saved`));
     } catch (e) {
-      if (locked && !moneyDone) {
-        try {
-          await patchClaim(locked, {
-            customerSettleKind: "", customerSettleAmount: 0, customerSettleMethod: "",
-            customerSettleDate: "", customerSettleAt: "",
-            customerRefundVoucherId: null, customerRefundVoucherNo: "", customerRefundVoucherCol: "",
-          }, "Customer settle unlock after failure");
-        } catch (unlockErr) {
-          console.warn("[S4 Warranty] customer settle unlock failed", unlockErr);
-        }
-      }
-      toast?.(` ${e?.message || e}`, "err");
+      toast?.(` ${returnSaveText(e)}`, "err");
     } finally {
       setSaving(false);
     }
@@ -1316,52 +1314,62 @@ export default function WarrantyClaimTab({
                   </div>
                 </div>
               )}
-              {canManage && canRecordCustomerSettle(r) && (
-                <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e2e8f0", display: "grid", gap: 8 }}>
-                  <div className="pm-label">{L("কাস্টমার টাকা — রিফান্ড / বিল ক্রেডিট (স্টক নয়)", "Customer money — refund / bill credit (no stock)")}</div>
-                  <div className="si-field">
-                    <span className="pm-label">{L("ধরন", "Kind")}</span>
-                    <select className="pm-input" value={custSettleKind} onChange={(e) => setCustSettleKind(e.target.value)}>
-                      {Object.values(CUSTOMER_SETTLE_KINDS).map((k) => (
-                        <option key={k.key} value={k.key}>{k[bn ? "bn" : "en"]}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="si-field">
-                    <span className="pm-label">{L("পরিমাণ", "Amount")}</span>
-                    <input className="pm-input" inputMode="decimal" value={custSettleAmount}
-                      onChange={(e) => setCustSettleAmount(e.target.value)} placeholder="0.00" />
-                  </div>
-                  {custSettleKind === "refund" && (
-                    <div className="si-field">
-                      <span className="pm-label">{L("মাধ্যম", "Method")}</span>
-                      <select className="pm-input" value={custSettleMethod} onChange={(e) => setCustSettleMethod(e.target.value)}>
-                        {PAY_METHODS.map((m) => (
-                          <option key={m.key} value={m.key}>{m[bn ? "bn" : "en"]}</option>
-                        ))}
-                      </select>
+              {(() => {
+                const linked = claimLinkedReturn(salesReturns, r);
+                if (linked) return (
+                  <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e2e8f0" }}>
+                    <div className="pm-label">{L("কাস্টমারকে টাকা ফেরত", "Customer money back")}</div>
+                    <div>
+                      <b>{L("সেলস রিটার্ন", "Sales Return")} {linked.returnNo}</b>
+                      {` · ${Number(linked.total || 0).toFixed(2)}`}
+                      {Number(linked.refundAmount || 0) > 0.009
+                        ? (linked.refundMode === "advance"
+                          ? ` · ${L("অগ্রিম", "advance")} ${Number(linked.refundAmount).toFixed(2)}`
+                          : ` · ${L("ফেরত", "refund")} ${Number(linked.refundAmount).toFixed(2)}${linked.refundVoucherNo ? ` (${linked.refundVoucherNo})` : ""}`)
+                        : ""}
                     </div>
-                  )}
-                  {custSettleKind === "credit" && (
-                    <div className="si-muted">
-                      {r.invoiceId
-                        ? (() => {
-                          const inv = salesInvoices.find((x) => x.id === r.invoiceId);
-                          const due = inv ? invoiceBalanceDue(inv) : null;
-                          return L(
-                            `মূল বিল ${r.invoiceNo || "—"} · বাকি ${due == null ? "—" : due.toFixed(2)}`,
-                            `Bill ${r.invoiceNo || "—"} · due ${due == null ? "—" : due.toFixed(2)}`,
-                          );
-                        })()
-                        : L("মূল বিল লিংক নেই — আগে বিল বেঁধে নিন বা রিফান্ড ব্যবহার করুন", "No linked bill — link a bill first or use refund")}
-                    </div>
-                  )}
-                  <button type="button" className="pm-btn-secondary" disabled={saving}
-                    onClick={() => recordCustomerSettle(r)}>
-                    {L("কাস্টমার টাকা রেকর্ড", "Record customer money")}
-                  </button>
-                </div>
-              )}
+                  </div>
+                );
+                if (!canManage || !canReturns || r.status === "cancelled" || hasCustomerSettle(r)) return null;
+                const bill = r.invoiceId ? salesInvoices.find((x) => x.id === r.invoiceId) || null : null;
+                const lines = warrantyReturnLines({ kind: "sales", claim: r, invoice: bill, returns: salesReturns });
+                return (
+                  <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e2e8f0", display: "grid", gap: 8 }}>
+                    <div className="pm-label">{L("কাস্টমারকে টাকা ফেরত — সেলস রিটার্ন", "Customer money back — Sales Return")}</div>
+                    {lines.error ? (
+                      <>
+                        <div className="si-muted" style={{ color: "#b91c1c" }}>{returnLinesText(lines, "sales")}</div>
+                        {lines.error === "NO_BILL" && (canEditOpenClaim(r)
+                          ? <button type="button" className="pm-btn-secondary" disabled={saving} onClick={() => openEdit(r)}>{L("সেলস বিল লিংক করুন", "Link the sales bill")}</button>
+                          : <div className="si-muted">{L("ক্লেইম খোলা থাকতেই শুধু বিল লিংক করা যায় — না হলে সেলস রিটার্ন মেনু থেকে রিটার্ন করুন।", "A bill can only be linked while the claim is open — otherwise make the return from the Sales Return menu.")}</div>)}
+                      </>
+                    ) : (
+                      <>
+                        <div className="si-muted">{L(`বিল ${r.invoiceNo || ""} · ${r.qty} টি · মোট ${lines.total.toFixed(2)}`, `Bill ${r.invoiceNo || ""} · qty ${r.qty} · total ${lines.total.toFixed(2)}`)}</div>
+                        <div className="si-field">
+                          <span className="pm-label">{L("টাকা কখন", "Money when")}</span>
+                          <select className="pm-input" value={custRefundMode} onChange={(e) => setCustRefundMode(e.target.value)}>
+                            <option value="paid">{L("এখনই দেওয়া", "Paid now")}</option>
+                            <option value="advance">{L("অগ্রিম রাখুন — পরে দেওয়া", "Keep as advance — pay later")}</option>
+                          </select>
+                        </div>
+                        {custRefundMode === "paid" && (
+                          <div className="si-field">
+                            <span className="pm-label">{L("মাধ্যম", "Method")}</span>
+                            <select className="pm-input" value={custRefundMethod} onChange={(e) => setCustRefundMethod(e.target.value)}>
+                              {PAY_METHODS.map((m) => <option key={m.key} value={m.key}>{m[bn ? "bn" : "en"]}</option>)}
+                            </select>
+                          </div>
+                        )}
+                        <button type="button" className="pm-btn-secondary" disabled={saving}
+                          onClick={() => postClaimReturn(r, "sales", bill, { mode: custRefundMode, method: custRefundMethod })}>
+                          {L("সেলস রিটার্ন করুন", "Make Sales Return")}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
               {hasVendorSettle(r) && (
                 <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e2e8f0" }}>
                   <div className="pm-label">{L("কোম্পানি টাকা (BW06)", "Company money (BW06)")}</div>

@@ -43,10 +43,11 @@ export function returnDraftItems(picked, serials = {}) {
  * locationFields: billLocationFields(...) for a goods return when godowns are on, else {}.
  * refundMode "advance": the refund is not paid now - no method, no voucher; it stays on the party until payReturnAdvance.
  * "paid" (default) writes no refundMode field, so the document is the same as before the field existed.
+ * extraFields: links stored on the return, e.g. warrantyClaimId / warrantyClaimNo when a guarantee claim posts it.
  */
 export function buildReturnCore({
   kind, shopId, returnNo, returnDate, bill, items, valueNote = null, total, totalVat,
-  settlement, refundMethod, refundMode = "paid", reason, locationFields = {}, nowIso, uid = "",
+  settlement, refundMethod, refundMode = "paid", reason, locationFields = {}, extraFields = {}, nowIso, uid = "",
 }) {
   const K = RETURN_KINDS[kind];
   const refundNow = settlement.refundAmount;
@@ -65,6 +66,7 @@ export function buildReturnCore({
     reason: String(reason || "").trim(), status: "confirmed",
     refundVoucherId: null, refundVoucherNo: "", refundVoucherCol: "",
     ...locationFields,
+    ...extraFields,
     updatedAt: nowIso, updatedBy: uid,
   };
 }
@@ -221,7 +223,7 @@ function saveError(code, extra = {}) {
  */
 export async function saveReturn(ctx, {
   inv, editing = null, returnDate, picked = [], serials = {}, valueNote = null, total, totalVat,
-  refundMethod, refundMode = "paid", reason, locationFields = {}, returns = [], nextReturnNo,
+  refundMethod, refundMode = "paid", reason, locationFields = {}, extraFields = {}, returns = [], nextReturnNo,
 }) {
   const K = RETURN_KINDS[ctx.kind];
   const invoices = ctx.invoices || [];
@@ -266,7 +268,7 @@ export async function saveReturn(ctx, {
     const returnNo = editing ? editing.returnNo : await nextReturnNo();
     const core = buildReturnCore({
       kind: ctx.kind, shopId: ctx.shopId, returnNo, returnDate, bill, items: draftItems, valueNote, total, totalVat,
-      settlement, refundMethod, refundMode, reason, locationFields, nowIso, uid: ctx.user?.uid || "",
+      settlement, refundMethod, refundMode, reason, locationFields, extraFields, nowIso, uid: ctx.user?.uid || "",
     });
 
     let saved;
