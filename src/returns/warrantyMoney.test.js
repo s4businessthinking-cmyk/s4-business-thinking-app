@@ -190,3 +190,21 @@ test("regression: settling a claim never writes amountPaid itself or settleKind 
   assert.equal(existsSync(join(here, "warrantyCustomerSettleApply.js")), false);
   assert.equal(existsSync(join(here, "warrantyVendorSettleApply.js")), false);
 });
+
+test("replacement with no money (Option A): stock in at replaced, out at delivered; no cash, no VAT, no party", () => {
+  const bill = pi("pi-new", "2026-11-01", 3);
+  const products = [{ id: "bat", name: "Battery 70Ah", unit: "Pcs", averageCost: 160 }, { id: "oil", name: "Oil", unit: "Pcs" }];
+  const at = (status) => ({ ...claim, shopId: S, status, replacedDate: "2026-12-05", claimDate: "2026-12-01" });
+  const stock = (c) => M.computeStockMap(products, [bill], [si], S, [], { salesReturns: [], purchaseReturns: [], stockAdjustments: [], warrantyClaims: [c] }).get("bat");
+  assert.deepEqual(["received", "sent", "replaced", "delivered", "cancelled"].map((st) => stock(at(st))), [2, 2, 3, 2, 2]);
+
+  const accountsTouched = (c) => {
+    const { postings } = M.buildGlobalLedger({ salesInvoices: [], purchaseInvoices: [], warrantyClaims: [c] },
+      { shopId: S, products, customers: [{ id: "c1", customerName: "Star" }], vendors: [{ id: "v1", vendorName: "Gulf" }] });
+    return [...new Set(postings.map((p) => p.key))].sort();
+  };
+  // While the new unit sits at the shop its value is stock (Purchase / Warranty Replacement Stock) - never cash, VAT or the parties.
+  assert.deepEqual(accountsTouched(at("replaced")), ["a:purchase", "a:warranty replacement stock"]);
+  assert.deepEqual(accountsTouched(at("delivered")), []);
+  assert.deepEqual(accountsTouched(at("sent")), []);
+});
