@@ -20,7 +20,7 @@ import {
 import { customerSettleLabel, hasCustomerSettle } from "./warrantyCustomerSettle.js";
 import { RETURN_KINDS } from "./returnsDomain.js";
 import { saveReturn } from "./returnsPost.js";
-import { claimLinkedReturn, warrantyReturnLines, warrantyReturnLink, warrantyVendorBills } from "./warrantyMoney.js";
+import { claimLinkedReturn, claimStockConflict, warrantyReturnLines, warrantyReturnLink, warrantyVendorBills } from "./warrantyMoney.js";
 import { hasVendorSettle, vendorSettleLabel } from "./warrantyVendorSettle.js";
 import {
   WARRANTY_ATTACH_KINDS, WARRANTY_ATTACH_MAX, attachKindLabel, buildAttachment,
@@ -335,6 +335,8 @@ export default function WarrantyClaimTab({
 
   const markReplaced = async (r) => {
     if (!canAdvance(r.status, "replace") || saving) return;
+    const conflict = claimStockConflict({ action: "replace", claim: r, salesReturns, purchaseReturns });
+    if (conflict) return toast?.(stockConflictText(conflict), "err");
     const rp = replaceProduct?.productId
       ? replaceProduct
       : { productId: r.productId, name: r.productName || "", code: r.productCode || "", unit: r.unit || "Pcs" };
@@ -446,6 +448,12 @@ export default function WarrantyClaimTab({
     if (res.error === "OVER_QTY") return L(`ওই বিলে এই পণ্যের আর ${res.returnable ?? 0} টি ফেরত দেওয়া যায়`, `Only ${res.returnable ?? 0} of this product can still be returned on that bill`);
     return "";
   };
+  // Sales Return + company replacement on one claim would leave the customer's old unit counted in stock.
+  const stockConflictText = (code) => (code === "CUSTOMER_REFUNDED"
+    ? L("এই ক্লেইমে কাস্টমারকে টাকা ফেরত (সেলস রিটার্ন) দেওয়া হয়েছে, তাই পুরনো পণ্যটি স্টকে আছে। কোম্পানির নতুন পণ্য তোলার আগে পুরনো পণ্যটি কোম্পানিতে ফেরত (পারচেজ রিটার্ন) রেকর্ড করুন, না হলে স্টক ১টি বেশি দেখাবে।",
+      "The customer already got money back on this claim (Sales Return), so the old unit is in stock. Record it going back to the company (Purchase Return) before the company's new unit comes in, or stock ends one too high.")
+    : L("কোম্পানি এই ক্লেইমে নতুন পণ্য দিয়েছে। কাস্টমারকে টাকা ফেরত দিতে হলে আগে পুরনো পণ্যটি কোম্পানিতে ফেরত (পারচেজ রিটার্ন) রেকর্ড করুন, না হলে স্টক ১টি বেশি দেখাবে।",
+      "The company already replaced the unit on this claim. To give the customer money back, first record the old unit going back to the company (Purchase Return), or stock ends one too high."));
   const returnSaveText = (e) => {
     if (e?.code === "NOT_RETURNABLE") return L("এই বিল এখন আর ফেরতযোগ্য নয় (বাতিল/ড্রাফট)", "This bill can no longer be returned (cancelled/draft)");
     if (e?.code === "INVALID" || e?.code === "OVER") return L("রিটার্নের পরিমাণ সঠিক নয়", "Return quantities are not valid");
@@ -462,6 +470,10 @@ export default function WarrantyClaimTab({
     const list = isSales ? salesReturns : purchaseReturns;
     const done = claimLinkedReturn(list, r);
     if (done) return toast?.(L(`এই ক্লেইমে আগেই ${done.returnNo} আছে`, `This claim already has ${done.returnNo}`), "err");
+    if (isSales) {
+      const conflict = claimStockConflict({ action: "salesReturn", claim: r, salesReturns, purchaseReturns });
+      if (conflict) return toast?.(stockConflictText(conflict), "err");
+    }
     const lines = warrantyReturnLines({ kind, claim: r, invoice, returns: list });
     if (lines.error) return toast?.(returnLinesText(lines, kind), "err");
     const refundNote = mode === "advance"
@@ -1257,6 +1269,13 @@ export default function WarrantyClaimTab({
                   </div>
                 );
                 if (!canManage || !canReturns || r.status === "cancelled" || hasCustomerSettle(r)) return null;
+                const conflict = claimStockConflict({ action: "salesReturn", claim: r, salesReturns, purchaseReturns });
+                if (conflict) return (
+                  <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e2e8f0", display: "grid", gap: 8 }}>
+                    <div className="pm-label">{L("কাস্টমারকে টাকা ফেরত — সেলস রিটার্ন", "Customer money back — Sales Return")}</div>
+                    <div className="si-muted" style={{ color: "#b91c1c" }}>{stockConflictText(conflict)}</div>
+                  </div>
+                );
                 const bill = r.invoiceId ? salesInvoices.find((x) => x.id === r.invoiceId) || null : null;
                 const lines = warrantyReturnLines({ kind: "sales", claim: r, invoice: bill, returns: salesReturns });
                 return (

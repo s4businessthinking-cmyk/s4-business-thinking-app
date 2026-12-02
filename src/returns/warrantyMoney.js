@@ -6,6 +6,7 @@
 import { RETURNABLE_STATUSES, returnedQtyByLine } from "./returnsDomain.js";
 import { isBranchTransferBill } from "../branch-transfer/branchTransferDomain.js";
 import { lineValue } from "./returnsPost.js";
+import { offlineGetById, offlinePatch } from "../offline/offlineRepository";
 
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v) => Math.round((n2(v) + Number.EPSILON) * 100) / 100;
@@ -64,3 +65,33 @@ export function warrantyVendorBills({ claim, invoices = [], returns = [] }) {
 
 /** Fields that tie a return to its claim (stored on the return). */
 export const warrantyReturnLink = (claim) => ({ warrantyClaimId: claim.id, warrantyClaimNo: claim.claimNo || "" });
+
+/**
+ * A claim must not both take the customer's unit back into stock (Sales Return) and bring in the company's new unit
+ * (replaced), unless the old unit is recorded as leaving to the company (Purchase Return of the same claim) - else stock
+ * ends one too high. action: "replace" | "salesReturn". -> "" when allowed, else
+ * CUSTOMER_REFUNDED (replace blocked) | ALREADY_REPLACED (sales return blocked).
+ */
+export function claimStockConflict({ action, claim, salesReturns = [], purchaseReturns = [] }) {
+  if (claimLinkedReturn(purchaseReturns, claim)) return "";
+  if (action === "replace" && claimLinkedReturn(salesReturns, claim)) return "CUSTOMER_REFUNDED";
+  if (action === "salesReturn" && (claim?.status === "replaced" || claim?.status === "delivered")) return "ALREADY_REPLACED";
+  return "";
+}
+
+/**
+ * After a claim's Sales / Purchase Return is cancelled: clears salesReturnId/No or purchaseReturnId/No on its claim when
+ * they still point at that return (null, not removed, so the cloud copy clears too). -> the updated claim, or null.
+ */
+export async function clearClaimReturnLink(kind, ret, { user = null } = {}) {
+  if (!ret?.warrantyClaimId) return null;
+  const idKey = kind === "sales" ? "salesReturnId" : "purchaseReturnId";
+  const noKey = kind === "sales" ? "salesReturnNo" : "purchaseReturnNo";
+  const stored = await offlineGetById("warrantyClaims", ret.warrantyClaimId).catch(() => null);
+  const claim = stored?.data ? { ...stored.data, id: ret.warrantyClaimId } : null;
+  if (!claim || claim[idKey] !== ret.id) return null;
+  const nowIso = new Date().toISOString();
+  const patch = { [idKey]: null, [noKey]: "", updatedAt: nowIso, updatedBy: user?.uid || "" };
+  await offlinePatch("warrantyClaims", claim.id, patch, claim);
+  return { ...claim, ...patch };
+}

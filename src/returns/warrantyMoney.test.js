@@ -40,7 +40,7 @@ await build({
   stdin: {
     contents: [
       'export * from "./warrantyMoney.js";',
-      'export { saveReturn } from "./returnsPost.js";',
+      'export { reverseReturnEffects, saveReturn } from "./returnsPost.js";',
       'export { buildGlobalLedger, balances } from "../ledger/globalLedger.js";',
       'export { computeStockMap } from "../inventory/stockMath.js";',
     ].join("\n"),
@@ -207,4 +207,74 @@ test("replacement with no money (Option A): stock in at replaced, out at deliver
   assert.deepEqual(accountsTouched(at("replaced")), ["a:purchase", "a:warranty replacement stock"]);
   assert.deepEqual(accountsTouched(at("delivered")), []);
   assert.deepEqual(accountsTouched(at("sent")), []);
+});
+
+test("sales return + company replacement on one claim is blocked unless a purchase return sends the old unit out", () => {
+  const sr = { id: "sr1", status: "confirmed", warrantyClaimId: "wc1" };
+  const pr = { id: "pr1", status: "confirmed", warrantyClaimId: "wc1" };
+  const at = (status) => ({ ...claim, status });
+  assert.equal(M.claimStockConflict({ action: "replace", claim: at("sent"), salesReturns: [sr] }), "CUSTOMER_REFUNDED");
+  assert.equal(M.claimStockConflict({ action: "replace", claim: at("sent"), salesReturns: [sr], purchaseReturns: [pr] }), "");
+  assert.equal(M.claimStockConflict({ action: "replace", claim: at("sent"), salesReturns: [{ ...sr, status: "cancelled" }] }), "");
+  assert.equal(M.claimStockConflict({ action: "replace", claim: at("sent") }), "");
+  assert.equal(M.claimStockConflict({ action: "salesReturn", claim: at("replaced") }), "ALREADY_REPLACED");
+  assert.equal(M.claimStockConflict({ action: "salesReturn", claim: at("delivered") }), "ALREADY_REPLACED");
+  assert.equal(M.claimStockConflict({ action: "salesReturn", claim: at("delivered"), purchaseReturns: [pr] }), "");
+  assert.equal(M.claimStockConflict({ action: "salesReturn", claim: at("sent") }), "");
+
+  // Why: bought 3, sold 1 = 2 on hand. Customer's unit back (+1) and company's new unit given out at delivery.
+  const bill = pi("pi-new", "2026-11-01", 3);
+  const products = [{ id: "bat", name: "Battery 70Ah", unit: "Pcs" }, { id: "oil", name: "Oil", unit: "Pcs" }];
+  const srDoc = { id: "sr1", shopId: S, status: "confirmed", invoiceId: "si1", warrantyClaimId: "wc1", items: [{ lineIndex: 1, productId: "bat", qty: 1, unit: "Pcs" }] };
+  const prDoc = { id: "pr1", shopId: S, status: "confirmed", invoiceId: "pi-new", warrantyClaimId: "wc1", items: [{ lineIndex: 0, productId: "bat", qty: 1, unit: "Pcs" }] };
+  const stock = (extras) => M.computeStockMap(products, [bill], [si], S, [], { salesReturns: [], purchaseReturns: [], stockAdjustments: [], warrantyClaims: [], ...extras }).get("bat");
+  const delivered = { ...claim, shopId: S, status: "delivered" };
+  assert.equal(stock({ salesReturns: [srDoc], warrantyClaims: [delivered] }), 3); // one too high: the blocked case
+  assert.equal(stock({ salesReturns: [srDoc], purchaseReturns: [prDoc], warrantyClaims: [delivered] }), 2); // allowed case nets out
+});
+
+test("cancelling a claim's return clears the claim link; the money step can be redone with one live link", async () => {
+  freshStore();
+  globalThis.__store.set("warrantyClaims", new Map([["wc1", { ...claim }]]));
+  const ctx = ctxOf("sales", [si]);
+  const make = async (no, returns) => {
+    const lines = M.warrantyReturnLines({ kind: "sales", claim, invoice: si, returns });
+    const { saved } = await M.saveReturn(ctx, {
+      inv: si, returnDate: "2026-12-03", picked: lines.picked, total: lines.total, totalVat: lines.totalVat,
+      refundMethod: "cash", refundMode: "paid", reason: "Guarantee claim WC-1", extraFields: M.warrantyReturnLink(claim), returns,
+      nextReturnNo: async () => no,
+    });
+    // what WarrantyClaimTab.postClaimReturn stores on the claim
+    const c = globalThis.__store.get("warrantyClaims").get("wc1");
+    globalThis.__store.get("warrantyClaims").set("wc1", { ...c, salesReturnId: saved.id, salesReturnNo: no });
+    return saved;
+  };
+  const first = await make("SR-0001", []);
+  // ReturnsTab.cancelReturn: undo effects, mark cancelled, then free the claim
+  await M.reverseReturnEffects(ctx, first, "2026-12-04T00:00:00.000Z");
+  const cancelled = { ...first, status: "cancelled" };
+  globalThis.__store.get("salesReturns").set(first.id, cancelled);
+  const freed = await M.clearClaimReturnLink("sales", cancelled, { user: { uid: "u1" } });
+  assert.deepEqual([freed.salesReturnId, freed.salesReturnNo], [null, ""]);
+  const stored = globalThis.__store.get("warrantyClaims").get("wc1");
+  assert.equal(stored.salesReturnId, null); // written as null, so the cloud copy clears too
+  assert.equal(M.claimLinkedReturn([cancelled], claim), null); // money section shows again
+
+  const second = await make("SR-0002", [cancelled]);
+  const all = [...globalThis.__store.get("salesReturns").values()];
+  assert.deepEqual(all.filter((r) => r.status !== "cancelled" && r.warrantyClaimId === "wc1").map((r) => r.id), [second.id]);
+  assert.equal(M.claimLinkedReturn(all, claim).id, second.id);
+  assert.equal(globalThis.__store.get("warrantyClaims").get("wc1").salesReturnId, second.id);
+
+  // a stale cancel (claim already points at the new return) leaves the claim alone
+  assert.equal(await M.clearClaimReturnLink("sales", cancelled, { user: { uid: "u1" } }), null);
+  assert.equal(globalThis.__store.get("warrantyClaims").get("wc1").salesReturnId, second.id);
+  assert.equal(await M.clearClaimReturnLink("sales", { id: "x", status: "cancelled" }), null);
+});
+
+test("cancelling a claim's purchase return clears purchaseReturnId/No only", async () => {
+  globalThis.__store = new Map([["warrantyClaims", new Map([["wc1", { ...claim, salesReturnId: "sr9", salesReturnNo: "SR-9", purchaseReturnId: "pr9", purchaseReturnNo: "PR-9" }]])]]);
+  globalThis.__writes = [];
+  const c = await M.clearClaimReturnLink("purchase", { id: "pr9", status: "cancelled", warrantyClaimId: "wc1" });
+  assert.deepEqual([c.purchaseReturnId, c.purchaseReturnNo, c.salesReturnId, c.salesReturnNo], [null, "", "sr9", "SR-9"]);
 });

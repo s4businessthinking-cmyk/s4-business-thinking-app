@@ -16,6 +16,7 @@ import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, isAdvanceRefund, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
 import { convertRefundToAdvance, lineValue, payReturnAdvance, refundConvertBlock, reverseReturnEffects, saveReturn } from "./returnsPost.js";
+import { clearClaimReturnLink } from "./warrantyMoney.js";
 import { normalizeAdjustments, reasonsFor, rowName } from "../masters/simpleMasters.js";
 import BillLocationPicker from "../inventory/BillLocationPicker.jsx";
 import { billLocationFields, billLocationId, billLocationsOf, hasGodowns } from "../inventory/billLocation.js";
@@ -359,6 +360,13 @@ export default function ReturnsTab({
       setSel((s) => (s?.id === r.id ? updated : s));
       await refreshPurchaseAvgCosts((r.items || []).map((it) => it.productId), nextReturns);
       logAudit({ shopId, user, profile, action: "cancel", collection: K.col, docId: r.id, docNo: r.returnNo, amount: r.total, note: `${r.partyName} · ${r.invoiceNo}` });
+      // A guarantee claim's return: free the claim so its money step can be done again.
+      try {
+        const claim = await clearClaimReturnLink(kind, r, { user });
+        if (claim) logAudit({ shopId, user, profile, action: "update", collection: "warrantyClaims", docId: claim.id, docNo: claim.claimNo, note: `${r.returnNo} cancelled · return link cleared` });
+      } catch (err) {
+        console.warn("[S4 Return] guarantee claim link clear failed", err);
+      }
       if (!silent) toast?.(L("রিটার্ন বাতিল হয়েছে", "Return cancelled"), "err");
       if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
       return true;
