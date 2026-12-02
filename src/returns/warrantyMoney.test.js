@@ -42,6 +42,7 @@ await build({
       'export * from "./warrantyMoney.js";',
       'export { saveReturn } from "./returnsPost.js";',
       'export { buildGlobalLedger, balances } from "../ledger/globalLedger.js";',
+      'export { computeStockMap } from "../inventory/stockMath.js";',
     ].join("\n"),
     resolveDir: here, loader: "js",
   },
@@ -123,4 +124,43 @@ test("customer money back is a Sales Return linked to the claim: credit, VAT rev
   // Nothing wrote a warranty settle mark or touched amountPaid outside the return's own settlement (bill was paid: none).
   assert.equal(globalThis.__writes.some((w) => w.data.settleKind === "warranty"), false);
   assert.equal(globalThis.__writes.some((w) => w.c === "salesInvoices"), false);
+});
+
+test("company takes the unit back and pays: Purchase Return on its bill; with the Sales Return stock nets to zero", async () => {
+  freshStore();
+  const bill = pi("pi-new", "2026-11-01", 3);
+  globalThis.__store.set("purchaseInvoices", new Map([[bill.id, JSON.parse(JSON.stringify(bill))]]));
+  const sLines = M.warrantyReturnLines({ kind: "sales", claim, invoice: si });
+  const sr = (await M.saveReturn(ctxOf("sales", [si]), {
+    inv: si, returnDate: "2026-12-03", picked: sLines.picked, total: sLines.total, totalVat: sLines.totalVat,
+    refundMethod: "cash", refundMode: "advance", reason: "Guarantee claim WC-1", extraFields: M.warrantyReturnLink(claim), returns: [],
+    nextReturnNo: async () => "SR-0001",
+  })).saved;
+  const [{ invoice }] = M.warrantyVendorBills({ claim, invoices: [bill], returns: [] });
+  const pLines = M.warrantyReturnLines({ kind: "purchase", claim, invoice, returns: [] });
+  const pr = (await M.saveReturn(ctxOf("purchase", [bill]), {
+    inv: invoice, returnDate: "2026-12-04", picked: pLines.picked, total: pLines.total, totalVat: pLines.totalVat,
+    refundMethod: "bank_transfer", refundMode: "paid", reason: "Guarantee claim WC-1", extraFields: M.warrantyReturnLink(claim), returns: [],
+    nextReturnNo: async () => "PR-0001",
+  })).saved;
+  assert.deepEqual([pr.warrantyClaimId, pr.total, pr.totalVat, pr.refundAmount, pr.supplierInvoiceNo], ["wc1", 168, 8, 168, ""]);
+  assert.equal(M.claimLinkedReturn([pr], claim)?.id, pr.id);
+
+  const rows = (c) => [...(globalThis.__store.get(c)?.values() || [])];
+  const { postings } = M.buildGlobalLedger({
+    salesInvoices: rows("salesInvoices"), purchaseInvoices: rows("purchaseInvoices"), salesReturns: rows("salesReturns"),
+    purchaseReturns: rows("purchaseReturns"), receipts: rows("salesReceipts"), payments: rows("purchasePayments"),
+  }, { shopId: S, customers: [{ id: "c1", customerName: "Star" }], vendors: [{ id: "v1", vendorName: "Gulf" }] });
+  const b = M.balances(postings);
+  assert.equal(b.get("a:purchase return"), -160);
+  assert.equal(b.get("v:v1"), 0); // paid bill, company paid back by bank
+  assert.equal(b.get("c:c1"), -210); // customer's money kept as an advance
+  assert.equal(b.get("a:vat input"), 24 - 8);
+
+  const products = [{ id: "bat", name: "Battery 70Ah", unit: "Pcs" }, { id: "oil", name: "Oil", unit: "Pcs" }];
+  const stock = (extras) => M.computeStockMap(products, [bill], [si], S, [], { salesReturns: [], purchaseReturns: [], stockAdjustments: [], warrantyClaims: [], ...extras }).get("bat");
+  assert.equal(stock({}), 2); // bought 3, sold 1
+  assert.equal(stock({ salesReturns: [sr] }), 3); // the customer's unit came back
+  assert.equal(stock({ salesReturns: [sr], purchaseReturns: [pr] }), 2); // and went to the company: nets to zero
+  assert.equal(globalThis.__writes.some((w) => w.data.settleKind === "warranty"), false);
 });

@@ -20,15 +20,8 @@ import {
 import { customerSettleLabel, hasCustomerSettle } from "./warrantyCustomerSettle.js";
 import { RETURN_KINDS } from "./returnsDomain.js";
 import { saveReturn } from "./returnsPost.js";
-import { claimLinkedReturn, warrantyReturnLines, warrantyReturnLink } from "./warrantyMoney.js";
-import {
-  VENDOR_SETTLE_KINDS, canRecordVendorSettle, claimVendorSettleFields,
-  hasVendorSettle, purchaseBalanceDue, validateVendorSettle, vendorOpenPurchaseBills,
-  vendorSettleErrorText, vendorSettleLabel,
-} from "./warrantyVendorSettle.js";
-import {
-  applyWarrantyVendorDebit, createWarrantyVendorReceiveVoucher,
-} from "./warrantyVendorSettleApply.js";
+import { claimLinkedReturn, warrantyReturnLines, warrantyReturnLink, warrantyVendorBills } from "./warrantyMoney.js";
+import { hasVendorSettle, vendorSettleLabel } from "./warrantyVendorSettle.js";
 import {
   WARRANTY_ATTACH_KINDS, WARRANTY_ATTACH_MAX, attachKindLabel, buildAttachment,
   canAddAttachment, claimAttachments, withAttachmentAdded, withAttachmentRemoved,
@@ -90,10 +83,9 @@ export default function WarrantyClaimTab({
   const [salesReturns, setSalesReturns] = useState([]);
   const [purchaseReturns, setPurchaseReturns] = useState([]);
   const [purchaseInvoices, setPurchaseInvoices] = useState([]);
-  const [vendSettleKind, setVendSettleKind] = useState("receive");
-  const [vendSettleAmount, setVendSettleAmount] = useState("");
-  const [vendSettleMethod, setVendSettleMethod] = useState("cash");
-  const [vendDebitInvoiceId, setVendDebitInvoiceId] = useState("");
+  const [vendRefundMode, setVendRefundMode] = useState("paid");
+  const [vendRefundMethod, setVendRefundMethod] = useState("cash");
+  const [vendBillId, setVendBillId] = useState("");
   const [sendLocationId, setSendLocationId] = useState(MAIN_LOCATION_ID);
   const [replaceLocationId, setReplaceLocationId] = useState(MAIN_LOCATION_ID);
   const [attachKind, setAttachKind] = useState("battery");
@@ -629,74 +621,6 @@ export default function WarrantyClaimTab({
       toast?.(L("সরানো হয়েছে", "Removed"));
     } catch (e) {
       toast?.(` ${e?.message || e}`, "err");
-    }
-  };
-
-  const recordVendorSettle = async (r) => {
-    if (!canManage || !canRecordVendorSettle(r) || saving) return;
-    const kind = vendSettleKind;
-    const amount = n2(vendSettleAmount);
-    const method = vendSettleMethod;
-    const invoice = kind === "debit" && vendDebitInvoiceId
-      ? (purchaseInvoices.find((x) => x.id === vendDebitInvoiceId) || null)
-      : null;
-    const code = validateVendorSettle({ claim: r, kind, amount, method, invoice });
-    if (code) {
-      const [msg, tone] = vendorSettleErrorText(code, bn);
-      toast?.(msg, tone);
-      return;
-    }
-    const settleDate = ymd(new Date());
-    const label = vendorSettleLabel(kind, bn);
-    if (!window.confirm(L(
-      `${r.claimNo}: ${label} — ${amount.toFixed(2)}?\n\nস্টক বদলাবে না। একবারই রেকর্ড।`,
-      `${r.claimNo}: ${label} — ${amount.toFixed(2)}?\n\nStock does not change. Recorded once only.`,
-    ))) return;
-    setSaving(true);
-    let locked = null;
-    let moneyDone = false;
-    try {
-      const lockFields = claimVendorSettleFields({ kind, amount, method, settleDate, voucher: null, invoice });
-      locked = await patchClaim(r, lockFields, `Vendor settle lock ${kind} ${amount}`);
-      let voucher = null;
-      if (kind === "receive") {
-        voucher = await createWarrantyVendorReceiveVoucher({
-          shopId, user, profile, isOwner, claim: locked, amount, method, settleDate,
-        });
-      } else if (kind === "debit") {
-        await applyWarrantyVendorDebit({ invoice, amount, user });
-      }
-      moneyDone = true;
-      if (voucher) {
-        await patchClaim(locked, claimVendorSettleFields({ kind, amount, method, settleDate, voucher, invoice }),
-          `Vendor settle voucher ${voucher.no}`);
-      }
-      setVendSettleAmount("");
-      setVendDebitInvoiceId("");
-      toast?.(L(
-        kind === "receive"
-          ? `কোম্পানি থেকে পাওয়া · ${voucher?.no || ""}`
-          : `বিল ডেবিট · ${invoice?.invoiceNo || ""}`,
-        kind === "receive"
-          ? `Received from company · ${voucher?.no || ""}`
-          : `Vendor bill debited · ${invoice?.invoiceNo || ""}`,
-      ));
-    } catch (e) {
-      if (locked && !moneyDone) {
-        try {
-          await patchClaim(locked, {
-            vendorSettleKind: "", vendorSettleAmount: 0, vendorSettleMethod: "",
-            vendorSettleDate: "", vendorSettleAt: "",
-            vendorReceiveVoucherId: null, vendorReceiveVoucherNo: "", vendorReceiveVoucherCol: "",
-            vendorDebitInvoiceId: null, vendorDebitInvoiceNo: "",
-          }, "Vendor settle unlock after failure");
-        } catch (unlockErr) {
-          console.warn("[S4 Warranty] vendor settle unlock failed", unlockErr);
-        }
-      }
-      toast?.(` ${e?.message || e}`, "err");
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -1384,68 +1308,69 @@ export default function WarrantyClaimTab({
                   </div>
                 </div>
               )}
-              {canManage && canRecordVendorSettle(r) && (
-                <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e2e8f0", display: "grid", gap: 8 }}>
-                  <div className="pm-label">{L("কোম্পানি টাকা — রিসিভ / বিল ডেবিট (স্টক নয়)", "Company money — receive / bill debit (no stock)")}</div>
-                  <div className="si-field">
-                    <span className="pm-label">{L("ধরন", "Kind")}</span>
-                    <select className="pm-input" value={vendSettleKind} onChange={(e) => setVendSettleKind(e.target.value)}>
-                      {Object.values(VENDOR_SETTLE_KINDS).map((k) => (
-                        <option key={k.key} value={k.key}>{k[bn ? "bn" : "en"]}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="si-field">
-                    <span className="pm-label">{L("পরিমাণ", "Amount")}</span>
-                    <input className="pm-input" inputMode="decimal" value={vendSettleAmount}
-                      onChange={(e) => setVendSettleAmount(e.target.value)} placeholder="0.00" />
-                  </div>
-                  {vendSettleKind === "receive" && (
-                    <div className="si-field">
-                      <span className="pm-label">{L("মাধ্যম", "Method")}</span>
-                      <select className="pm-input" value={vendSettleMethod} onChange={(e) => setVendSettleMethod(e.target.value)}>
-                        {PAY_METHODS.map((m) => (
-                          <option key={m.key} value={m.key}>{m[bn ? "bn" : "en"]}</option>
-                        ))}
-                      </select>
+              {(() => {
+                const linked = claimLinkedReturn(purchaseReturns, r);
+                if (linked) return (
+                  <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e2e8f0" }}>
+                    <div className="pm-label">{L("কোম্পানি পণ্য ফেরত নিয়ে টাকা দিয়েছে", "Company took the unit back and pays")}</div>
+                    <div>
+                      <b>{L("পারচেজ রিটার্ন", "Purchase Return")} {linked.returnNo}</b>
+                      {` · ${linked.supplierInvoiceNo || linked.invoiceNo || ""} · ${Number(linked.total || 0).toFixed(2)}`}
+                      {Number(linked.refundAmount || 0) > 0.009
+                        ? (linked.refundMode === "advance"
+                          ? ` · ${L("অগ্রিম", "advance")} ${Number(linked.refundAmount).toFixed(2)}`
+                          : ` · ${L("পাওয়া", "received")} ${Number(linked.refundAmount).toFixed(2)}${linked.refundVoucherNo ? ` (${linked.refundVoucherNo})` : ""}`)
+                        : ""}
                     </div>
-                  )}
-                  {vendSettleKind === "debit" && (() => {
-                    const bills = vendorOpenPurchaseBills({
-                      invoices: purchaseInvoices,
-                      vendorId: r.vendorId || null,
-                      vendorName: r.vendorName || "",
-                    });
-                    return (
-                      <div className="si-field">
-                        <span className="pm-label">{L("কোম্পানির বাকি বিল", "Vendor open bill")}</span>
-                        <select className="pm-input" value={vendDebitInvoiceId}
-                          onChange={(e) => setVendDebitInvoiceId(e.target.value)}>
-                          <option value="">{L("বিল বেছে নিন…", "Pick a bill…")}</option>
-                          {bills.map((b) => (
-                            <option key={b.invoiceId} value={b.invoiceId}>
-                              {b.invoiceNo} · {L("বাকি", "due")} {b.balanceDue.toFixed(2)} · {fmtDay(b.invoiceDate)}
-                            </option>
-                          ))}
-                        </select>
-                        {!bills.length && (
-                          <div className="si-muted">{L("এই কোম্পানির বাকি বিল নেই", "No open bills for this company")}</div>
-                        )}
-                        {vendDebitInvoiceId && (() => {
-                          const inv = purchaseInvoices.find((x) => x.id === vendDebitInvoiceId);
-                          return inv ? (
-                            <div className="si-muted">{L("বাকি", "Due")}: {purchaseBalanceDue(inv).toFixed(2)}</div>
-                          ) : null;
-                        })()}
+                  </div>
+                );
+                if (!canManage || !canReturns || r.status === "cancelled" || hasVendorSettle(r)) return null;
+                const bills = warrantyVendorBills({ claim: r, invoices: purchaseInvoices, returns: purchaseReturns });
+                const pickedBill = bills.find((b) => b.invoice.id === vendBillId) || null;
+                return (
+                  <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #e2e8f0", display: "grid", gap: 8 }}>
+                    <div className="pm-label">{L("কোম্পানি পণ্য ফেরত নিয়ে টাকা দেয় — পারচেজ রিটার্ন", "Company takes the unit back and pays — Purchase Return")}</div>
+                    {!bills.length ? (
+                      <div className="si-muted" style={{ color: "#b91c1c" }}>
+                        {L(`${r.vendorName || "এই কোম্পানি"}-এর এমন কোনো পারচেজ বিল নেই যেখানে এই পণ্য ${r.qty} টি ফেরত দেওয়া যায়`, `No purchase bill of ${r.vendorName || "this company"} still holds ${r.qty} of this product to return`)}
                       </div>
-                    );
-                  })()}
-                  <button type="button" className="pm-btn-secondary" disabled={saving}
-                    onClick={() => recordVendorSettle(r)}>
-                    {L("কোম্পানি টাকা রেকর্ড", "Record company money")}
-                  </button>
-                </div>
-              )}
+                    ) : (
+                      <>
+                        <div className="si-field">
+                          <span className="pm-label">{L("কোন পারচেজ বিল", "Which purchase bill")}</span>
+                          <select className="pm-input" value={vendBillId} onChange={(e) => setVendBillId(e.target.value)}>
+                            <option value="">{L("বিল বেছে নিন…", "Pick a bill…")}</option>
+                            {bills.map((b) => (
+                              <option key={b.invoice.id} value={b.invoice.id}>
+                                {b.invoice.invoiceNo}{b.invoice.supplierInvoiceNo ? ` (${b.invoice.supplierInvoiceNo})` : ""} · {fmtDay(b.invoice.invoiceDate)} · {L("মোট", "total")} {b.total.toFixed(2)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="si-field">
+                          <span className="pm-label">{L("টাকা কখন", "Money when")}</span>
+                          <select className="pm-input" value={vendRefundMode} onChange={(e) => setVendRefundMode(e.target.value)}>
+                            <option value="paid">{L("এখনই পাওয়া", "Received now")}</option>
+                            <option value="advance">{L("অগ্রিম রাখুন — পরে পাওয়া", "Keep as advance — receive later")}</option>
+                          </select>
+                        </div>
+                        {vendRefundMode === "paid" && (
+                          <div className="si-field">
+                            <span className="pm-label">{L("মাধ্যম", "Method")}</span>
+                            <select className="pm-input" value={vendRefundMethod} onChange={(e) => setVendRefundMethod(e.target.value)}>
+                              {PAY_METHODS.map((m) => <option key={m.key} value={m.key}>{m[bn ? "bn" : "en"]}</option>)}
+                            </select>
+                          </div>
+                        )}
+                        <button type="button" className="pm-btn-secondary" disabled={saving || !pickedBill}
+                          onClick={() => postClaimReturn(r, "purchase", pickedBill.invoice, { mode: vendRefundMode, method: vendRefundMethod })}>
+                          {L("পারচেজ রিটার্ন করুন", "Make Purchase Return")}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </fieldset>
         </div>
