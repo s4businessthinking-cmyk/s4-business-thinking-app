@@ -39,7 +39,7 @@ const outDir = mkdtempSync(join(tmpdir(), "s4-returns-post-"));
 const outFile = join(outDir, "bundle.mjs");
 await build({
   stdin: {
-    contents: 'export * from "./returnsPost.js"; export { applyPartyReturnCreditToInvoice } from "./returnsCreditSettle.js";',
+    contents: 'export * from "./returnsPost.js"; export { applyPartyReturnCreditToInvoice } from "./returnsCreditSettle.js"; export { buildGlobalLedger, balances } from "../ledger/globalLedger.js"; export { partyReturnCredit } from "./returnsDomain.js";',
     resolveDir: here, loader: "js",
   },
   bundle: true, format: "esm", platform: "node", outfile: outFile, logLevel: "silent",
@@ -53,7 +53,7 @@ await build({
     },
   }],
 });
-const { applyPartyReturnCreditToInvoice, buildReturnCore, lineValue, payReturnAdvance, returnDraftItems, reverseReturnEffects, saveReturn } = await import(pathToFileURL(outFile).href);
+const { applyPartyReturnCreditToInvoice, balances, buildGlobalLedger, buildReturnCore, convertRefundToAdvance, lineValue, partyReturnCredit, payReturnAdvance, refundConvertBlock, returnDraftItems, reverseReturnEffects, saveReturn } = await import(pathToFileURL(outFile).href);
 test.after(() => rmSync(outDir, { recursive: true, force: true }));
 
 const NOW = "2026-12-03T10:00:00.000Z";
@@ -260,4 +260,45 @@ test("applying credit to a bill skips refunds already paid and never cancels the
   assert.equal(plan.applied, 0);
   assert.equal(stored("purchasePayments", "pv0").status, "active");
   assert.deepEqual([stored("purchaseReturns", "pr0").refundAmount, stored("purchaseReturns", "pr0").refundVoucherId], [100, "pv0"]);
+});
+
+test("convert refund to advance: voucher cancelled, ledger cash comes back, the credit stays and becomes usable", async () => {
+  freshStore();
+  // Fully paid bill, goods returned, refund 190 recorded as paid cash (voucher) - but it was never handed over.
+  const bill = stored("salesInvoices", "si1");
+  Object.assign(bill, { amountPaid: 475, balanceDue: 0, status: "paid" });
+  const { saved } = await saveReturn(ctx, saveArgs(2));
+  assert.deepEqual([saved.appliedToInvoice, saved.refundAmount], [0, 190]);
+  const ledgerOf = () => {
+    const rows = (c) => [...(globalThis.__store.get(c)?.values() || [])];
+    const { postings } = buildGlobalLedger({ salesInvoices: rows("salesInvoices"), salesReturns: rows("salesReturns"), receipts: rows("salesReceipts") },
+      { shopId: "S1", customers: [{ id: "c1", customerName: "Star" }] });
+    return balances(postings);
+  };
+  const before = ledgerOf();
+  assert.equal(before.get("c:c1"), 0);
+
+  const updated = await convertRefundToAdvance(ctx, saved);
+  assert.deepEqual([updated.refundMode, updated.refundMethod, updated.refundVoucherId, updated.refundConvertedVoucherNo], ["advance", "", null, saved.refundVoucherNo]);
+  assert.equal(stored("salesReceipts", saved.refundVoucherId).status, "cancelled");
+  const doc = stored("salesReturns", saved.id);
+  assert.deepEqual([doc.refundMode, doc.refundAmount, doc.refundVoucherId], ["advance", 190, null]);
+
+  const after = ledgerOf();
+  assert.equal(after.get("a:cash in hand") - before.get("a:cash in hand"), 190); // the refund no longer left the till
+  assert.equal(after.get("c:c1"), -190); // the shop still owes the customer 190
+  assert.equal(partyReturnCredit([doc], "c1", "Star"), 190);
+});
+
+test("convert is blocked when credit is already on a bill, or there is nothing to convert", async () => {
+  const base = { id: "x", status: "confirmed", returnNo: "SR-9", refundAmount: 50, appliedToInvoice: 0, refundVoucherId: "rv9", refundVoucherCol: "salesReceipts" };
+  assert.equal(refundConvertBlock(base), "");
+  assert.equal(refundConvertBlock({ ...base, appliedToInvoice: 10 }), "APPLIED");
+  assert.equal(refundConvertBlock({ ...base, refundMode: "advance" }), "ALREADY_ADVANCE");
+  assert.equal(refundConvertBlock({ ...base, refundAmount: 0 }), "NO_REFUND");
+  assert.equal(refundConvertBlock({ ...base, status: "cancelled" }), "CANCELLED");
+  freshStore();
+  globalThis.__store.set("salesReceipts", new Map([["rv9", { id: "rv9", status: "active" }]]));
+  await assert.rejects(convertRefundToAdvance(ctx, { ...base, appliedToInvoice: 10 }), (e) => e.code === "APPLIED");
+  assert.equal(stored("salesReceipts", "rv9").status, "active");
 });

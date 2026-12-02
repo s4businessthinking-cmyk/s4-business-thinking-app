@@ -438,7 +438,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
 
       {(tab==="salesReturn"||tab==="purchaseReturn")&&(isOwner||can("manageReturns"))&&(
         <ReturnsTab key={tab} kind={tab==="salesReturn"?"sales":"purchase"} lang={lang} th={th} shopId={shopId} user={user} profile={profile}
-          isOwner={isOwner} canManage={isOwner||can("manageReturns")} canDelete={isOwner||can("deleteReturns")} canPrint={isOwner||can("printReturns")} cur={t.cur||"AED"} isDesktop={isDesktop} toast={toast}
+          isOwner={isOwner} canManage={isOwner||can("manageReturns")} canDelete={isOwner||can("deleteReturns")} canPrint={isOwner||can("printReturns")} canConvertRefund={isOwner||can("convertReturnRefund")} cur={t.cur||"AED"} isDesktop={isDesktop} toast={toast}
           shopName={localShop?.companyName||""} shop={localShop} products={products} makeNo={makeShopNo} leaveGuard={billLeaveGuard}
           openInvoiceId={globalOpenReturnInvoiceId} onOpenInvoiceHandled={()=>setGlobalOpenReturnInvoiceId(null)} />
       )}

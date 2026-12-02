@@ -98,3 +98,8 @@ test("new group draft is discarded by empty selId only when it is not a create",
   assert.equal(groupDraftDirty({ ...saved, name: "Sales X", permissions: groupPermissions(saved, defaults) }, [saved], defaults), true);
   assert.equal(groupDraftDirty({ ...saved, permissions: groupPermissions(saved, defaults) }, [saved], defaults), false);
 });
+
+test("convert refund to advance is its own tick, off for staff presets", () => {
+  assert.equal(new Set(matrixKeys()).has("convertReturnRefund"), true);
+  GROUP_PRESETS.forEach((p) => assert.equal(p.permissions.convertReturnRefund === true, false, p.id));
+});

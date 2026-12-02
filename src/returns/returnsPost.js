@@ -321,6 +321,49 @@ export async function saveReturn(ctx, {
 }
 
 /**
+ * Why an old cash refund cannot be turned into an advance, or "" when it can:
+ * CANCELLED | ALREADY_ADVANCE | NO_REFUND | APPLIED (part of this return's credit already sits on a bill).
+ */
+export function refundConvertBlock(ret) {
+  if (!ret || ret.status === "cancelled") return "CANCELLED";
+  if (isAdvanceRefund(ret)) return "ALREADY_ADVANCE";
+  if (!(r2(ret.refundAmount) > 0.009)) return "NO_REFUND";
+  if (r2(ret.appliedToInvoice) > 0.009) return "APPLIED";
+  return "";
+}
+
+/**
+ * "Convert refund to advance": for an old return whose refund was recorded as paid but never really handed over.
+ * Cancels its refund voucher, then marks the refund refundMode "advance" - the ledger cash comes off and the credit
+ * stays on the customer / supplier, usable on the next bill or payable later with payReturnAdvance. The voucher is
+ * cancelled first so a failure part-way leaves the old paid state, never an advance next to a live voucher.
+ * Throws Error with code from refundConvertBlock before anything is written. -> the updated return
+ */
+export async function convertRefundToAdvance(ctx, ret) {
+  const K = RETURN_KINDS[ctx.kind];
+  const block = refundConvertBlock(ret);
+  if (block) throw saveError(block);
+  const nowIso = new Date().toISOString();
+  const uid = ctx.user?.uid || "";
+  if (ret.refundVoucherId && ret.refundVoucherCol) {
+    const stored = await offlineGetById(ret.refundVoucherCol, ret.refundVoucherId).catch(() => null);
+    if (stored?.data && stored.data.status !== "cancelled") {
+      await offlinePatch(ret.refundVoucherCol, ret.refundVoucherId, {
+        status: "cancelled", cancelledAt: nowIso, cancelledBy: uid, updatedAt: nowIso, updatedBy: uid,
+      }, { ...stored.data, id: ret.refundVoucherId });
+    }
+  }
+  const patch = {
+    refundMode: "advance", refundMethod: "",
+    refundVoucherId: null, refundVoucherNo: "", refundVoucherCol: "",
+    refundConvertedAt: nowIso, refundConvertedBy: uid, refundConvertedVoucherNo: ret.refundVoucherNo || "",
+    updatedAt: nowIso, updatedBy: uid,
+  };
+  await offlinePatch(K.col, ret.id, patch, ret);
+  return { ...ret, ...patch };
+}
+
+/**
  * Pay out (sales) / receive (purchase) a refund that was kept as an advance: creates the refund voucher for what is
  * still left of it and marks the return paid. Throws Error with code NOT_ADVANCE | METHOD before anything is written.
  * -> the updated return

@@ -41,7 +41,8 @@ const MATRIX_ROW_DEFS = [
       { key: "editDraftPurchase", bn: "ড্রাফট এডিট", en: "Edit draft" },
       { key: "editConfirmedPurchase", bn: "কনফার্মড এডিট", en: "Edit confirmed" },
     ] },
-  { key: "returns", group: "transactions", bn: "সেলস / পারচেজ রিটার্ন", en: "Sales / purchase returns", view: "manageReturns", add: "manageReturns", edit: "manageReturns", del: "deleteReturns", print: "printReturns" },
+  { key: "returns", group: "transactions", bn: "সেলস / পারচেজ রিটার্ন", en: "Sales / purchase returns", view: "manageReturns", add: "manageReturns", edit: "manageReturns", del: "deleteReturns", print: "printReturns",
+    extras: [{ key: "convertReturnRefund", bn: "রিফান্ড অগ্রিমে বদল", en: "Convert refund to advance" }] },
   { key: "stock", group: "transactions", bn: "স্টক সমন্বয় ও গণনা", en: "Stock adjust & count", view: "stockAdjust", add: "stockAdjust", edit: "stockAdjust", del: "deleteStock", print: "printStock" },
   { key: "branch", group: "transactions", bn: "Branch ট্রান্সফার", en: "Branch transfer", view: "sendBranchTransfer", add: "sendBranchTransfer", edit: "sendBranchTransfer", del: "deleteBranch", print: "printBranch",
     extras: [{ key: "receiveBranchTransfer", bn: "রিসিভ", en: "Receive" }] },
@@ -119,7 +120,8 @@ export const GROUP_PRESETS = [
   { id: "preset_accountant", bn: "হিসাবরক্ষক", en: "Accountant",
     permissions: on("viewProducts", "viewVendors", "viewSupplierLedger", "vendorPayments", "managePdc", "manageExpenses", "printCheques", "viewCustomerBalance", "accountVouchers", "bankReconcile", "manageCustomers", "manageSecurityCheques") },
   { id: "preset_manager", bn: "ম্যানেজার", en: "Manager",
-    permissions: Object.fromEntries(matrixKeys().map((k) => [k, true])) },
+    // Every tick except converting a recorded refund to an advance (moves cash in the books): the owner grants that one by hand.
+    permissions: Object.fromEntries(matrixKeys().map((k) => [k, k !== "convertReturnRefund"])) },
 ];
 
 export function userGroupsOf(shop) {

@@ -139,6 +139,7 @@ export const DEFAULT_PERMISSIONS = {
   printPurchase: false,
   deleteReturns: false,
   printReturns: false,
+  convertReturnRefund: false,
   deleteStock: false,
   printStock: false,
   deleteBranch: false,

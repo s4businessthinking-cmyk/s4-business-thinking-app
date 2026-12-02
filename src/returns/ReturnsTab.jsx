@@ -15,7 +15,7 @@ import { rowsOf } from "../inventory/stockFromInvoices";
 import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, isAdvanceRefund, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
-import { lineValue, payReturnAdvance, reverseReturnEffects, saveReturn } from "./returnsPost.js";
+import { convertRefundToAdvance, lineValue, payReturnAdvance, refundConvertBlock, reverseReturnEffects, saveReturn } from "./returnsPost.js";
 import { normalizeAdjustments, reasonsFor, rowName } from "../masters/simpleMasters.js";
 import BillLocationPicker from "../inventory/BillLocationPicker.jsx";
 import { billLocationFields, billLocationId, billLocationsOf, hasGodowns } from "../inventory/billLocation.js";
@@ -41,7 +41,7 @@ const REFUND_METHODS = [
 ];
 
 export default function ReturnsTab({
-  kind = "sales", lang = "en", th, shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false,
+  kind = "sales", lang = "en", th, shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, canConvertRefund = false,
   cur = "AED", isDesktop, toast, shopName = "", shop = null, products = [], makeNo, leaveGuard = null,
   openInvoiceId = null, onOpenInvoiceHandled = null,
 }) {
@@ -400,6 +400,33 @@ export default function ReturnsTab({
   const advanceLabel = kind === "sales"
     ? L("কাস্টমারের অগ্রিম (এখনো দেওয়া হয়নি)", "Customer advance (not paid yet)")
     : L("সাপ্লায়ারের কাছে অগ্রিম (এখনো পাওয়া যায়নি)", "Supplier advance (not received yet)");
+  // Old refund recorded as paid but never handed over: turn it into an advance (permission convertReturnRefund).
+  const canConvert = (r) => canConvertRefund && !refundConvertBlock(r);
+  const convertToAdvance = async (r) => {
+    if (!canConvert(r) || saving) return;
+    const who = kind === "sales" ? L("কাস্টমার", "customer") : L("সাপ্লায়ার", "supplier");
+    const ok = window.confirm(L(
+      `${r.returnNo}: রিফান্ড ${cur} ${f2(r.refundAmount)} অগ্রিমে বদলাবেন?\n\nশুধু তখনই করুন যখন টাকা আসলে দেওয়া/নেওয়া হয়নি। রিফান্ড ভাউচার${r.refundVoucherNo ? ` ${r.refundVoucherNo}` : ""} বাতিল হবে, ক্যাশ/ব্যাংক থেকে টাকা উঠে যাবে, আর টাকাটা ${who}-এর অগ্রিম হিসেবে থাকবে।`,
+      `${r.returnNo}: convert the refund of ${cur} ${f2(r.refundAmount)} to an advance?\n\nOnly do this if the money was never actually handed over. Refund voucher${r.refundVoucherNo ? ` ${r.refundVoucherNo}` : ""} is cancelled, the amount comes off cash/bank, and it stays as the ${who}'s advance.`,
+    ));
+    if (!ok) return;
+    setSaving(true);
+    try {
+      const updated = await convertRefundToAdvance(postCtx, r);
+      setReturns((list) => list.map((x) => (x.id === updated.id ? updated : x)));
+      setSel(updated);
+      logAudit({ shopId, user, profile, action: "edit", collection: K.col, docId: r.id, docNo: r.returnNo, amount: r.refundAmount,
+        note: `refund converted to advance${r.refundVoucherNo ? ` · voucher ${r.refundVoucherNo} cancelled` : ""}` });
+      toast?.(L(`${r.returnNo}: রিফান্ড এখন অগ্রিম`, `${r.returnNo}: refund is now an advance`));
+      if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
+    } catch (e) {
+      const msg = e?.code === "APPLIED" ? L("এই রিটার্নের ক্রেডিট আগেই বিলে লাগানো হয়েছে — বদলানো যাবে না", "Part of this return's credit is already on a bill — it can't be converted")
+        : e?.code ? L("এই রিটার্নের রিফান্ড অগ্রিমে বদলানো যায় না", "This return's refund can't be converted to an advance") : (e?.message || e);
+      toast?.(` ${msg}`, "err");
+    } finally {
+      setSaving(false);
+    }
+  };
   const canPayAdvance = (r) => canManage && r.status !== "cancelled" && isAdvanceRefund(r) && n2(r.refundAmount) > 0.009;
   const payAdvance = async (r) => {
     if (!canPayAdvance(r) || saving) return;
@@ -837,6 +864,7 @@ export default function ReturnsTab({
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}> {L("প্রিন্ট", "Print")}</button>}
           {canPrint && r.status !== "cancelled" && <WhatsAppButton lang={lang} toast={toast} className="pm-btn-secondary" build={() => returnWhatsAppDoc(r)} />}
           {canCancel(r) && <button type="button"className="pm-btn"disabled={saving} onClick={() => startEdit(r)}> {L("এডিট", "Edit")}</button>}
+          {canConvert(r) && <button type="button"className="pm-btn-secondary"disabled={saving} onClick={() => convertToAdvance(r)}>{L("রিফান্ড অগ্রিমে বদলান", "Convert refund to advance")}</button>}
           <span className="si-toolbar-gap" />
           {canCancel(r) && <button type="button"className="pm-btn-secondary pm-btn--danger"disabled={saving} onClick={() => cancelReturn(r)}> {L("রিটার্ন বাতিল", "Cancel Return")}</button>}
           {canDelete && r.status === "cancelled" && <button type="button"className="pm-btn-secondary pm-btn--danger"onClick={() => deleteReturn(r)}> {L("মুছুন", "Delete")}</button>}

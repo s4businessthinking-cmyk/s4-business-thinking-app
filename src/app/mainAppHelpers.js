@@ -112,6 +112,7 @@ export const PERMISSIONS_LIST = [
   { key: "printPurchase", bn: "ক্রয় প্রিন্ট", en: "Print Purchase" },
   { key: "deleteReturns", bn: "রিটার্ন মুছা", en: "Delete Returns" },
   { key: "printReturns", bn: "রিটার্ন প্রিন্ট", en: "Print Returns" },
+  { key: "convertReturnRefund", bn: "রিফান্ড অগ্রিমে বদল", en: "Convert Refund to Advance" },
   { key: "deleteStock", bn: "স্টক সমন্বয় মুছা", en: "Delete Stock Adjustments" },
   { key: "printStock", bn: "স্টক প্রিন্ট", en: "Print Stock" },
   { key: "deleteBranch", bn: "Branch ট্রান্সফার মুছা", en: "Delete Branch Transfers" },
