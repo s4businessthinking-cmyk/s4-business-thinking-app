@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -163,4 +163,30 @@ test("company takes the unit back and pays: Purchase Return on its bill; with th
   assert.equal(stock({ salesReturns: [sr] }), 3); // the customer's unit came back
   assert.equal(stock({ salesReturns: [sr], purchaseReturns: [pr] }), 2); // and went to the company: nets to zero
   assert.equal(globalThis.__writes.some((w) => w.data.settleKind === "warranty"), false);
+});
+
+test("regression: settling a claim never writes amountPaid itself or settleKind warranty", async () => {
+  // Bill with 100 still due: the claim's Sales Return settles that due first (the standard return settlement).
+  const due = { ...si, status: "partial", amountPaid: 215, balanceDue: 100 };
+  globalThis.__store = new Map([["salesInvoices", new Map([["si1", JSON.parse(JSON.stringify(due))]])]]);
+  globalThis.__writes = [];
+  const lines = M.warrantyReturnLines({ kind: "sales", claim, invoice: due });
+  const { saved } = await M.saveReturn(ctxOf("sales", [due]), {
+    inv: due, returnDate: "2026-12-03", picked: lines.picked, total: lines.total, totalVat: lines.totalVat,
+    refundMethod: "cash", refundMode: "paid", reason: "Guarantee claim WC-1", extraFields: M.warrantyReturnLink(claim), returns: [],
+    nextReturnNo: async () => "SR-0002",
+  });
+  assert.deepEqual([saved.appliedToInvoice, saved.refundAmount], [100, 110]);
+  const billWrites = globalThis.__writes.filter((w) => w.c === "salesInvoices" || w.c === "purchaseInvoices");
+  assert.equal(billWrites.length, 1);
+  assert.deepEqual([billWrites[0].data.amountPaid, billWrites[0].data.settleKind], [315, "return"]); // 215 + the return's 100, marked as a return
+  assert.equal(globalThis.__writes.some((w) => w.data.settleKind === "warranty"), false);
+
+  // The claim screen and money module never touch a bill directly, and the old bill debit/credit writers are gone.
+  for (const f of ["WarrantyClaimTab.jsx", "warrantyMoney.js"]) {
+    const src = readFileSync(join(here, f), "utf8");
+    assert.doesNotMatch(src, /amountPaid\s*:|byWarranty|applyWarranty|offline(Patch|Create)\(\s*"(salesInvoices|purchaseInvoices)"/, f);
+  }
+  assert.equal(existsSync(join(here, "warrantyCustomerSettleApply.js")), false);
+  assert.equal(existsSync(join(here, "warrantyVendorSettleApply.js")), false);
 });

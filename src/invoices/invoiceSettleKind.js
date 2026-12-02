@@ -1,5 +1,6 @@
 // When a return or warranty credit closes a bill's balance, status is still "paid" (balance due 0)
 // but settleKind marks that no cash was collected — UI must not say "Paid" as if the customer paid money.
+// "warranty" is only read now (bills settled by older guarantee claims); claim money goes through returns.
 
 export const SETTLE_BY_RETURN = "return";
 export const SETTLE_BY_WARRANTY = "warranty";
@@ -16,9 +17,8 @@ export function invoiceStatusLabel(inv, lang = "en", statuses = null) {
 }
 
 /** Status + settleKind patch when amountPaid / balanceDue change. */
-export function settleStatusPatch(balance, amountPaid, { byReturn = false, byWarranty = false } = {}) {
+export function settleStatusPatch(balance, amountPaid, { byReturn = false } = {}) {
   if (balance < 0.01) {
-    if (byWarranty) return { status: "paid", settleKind: SETTLE_BY_WARRANTY };
     if (byReturn) return { status: "paid", settleKind: SETTLE_BY_RETURN };
     return { status: "paid", settleKind: "" };
   }

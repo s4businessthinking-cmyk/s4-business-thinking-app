@@ -1,4 +1,4 @@
-// Money on a company guarantee claim goes through the standard returns (returnsPost.js), never a bill's amountPaid:
+// Money on a company guarantee claim goes through the standard returns (returnsPost.js), never by writing a bill's amountPaid.
 // - customer gets money back -> Sales Return on the claim's linked sales bill (the unit comes back into stock)
 // - company takes the unit back and pays -> Purchase Return on a purchase bill of that company that holds the product
 //   (the unit goes out of stock again, so a claim with both nets to zero)

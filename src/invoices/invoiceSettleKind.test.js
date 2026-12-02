@@ -20,7 +20,8 @@ test("warranty-closed bill label is not Paid", () => {
 
 test("settleStatusPatch marks return vs warranty vs cash close", () => {
   assert.deepEqual(settleStatusPatch(0, 100, { byReturn: true }), { status: "paid", settleKind: SETTLE_BY_RETURN });
-  assert.deepEqual(settleStatusPatch(0, 100, { byWarranty: true }), { status: "paid", settleKind: SETTLE_BY_WARRANTY });
+  // New writes never mark "warranty"; only old bills carry it (read above).
+  assert.deepEqual(settleStatusPatch(0, 100, { byWarranty: true }), { status: "paid", settleKind: "" });
   assert.deepEqual(settleStatusPatch(0, 100, { byReturn: false }), { status: "paid", settleKind: "" });
   assert.deepEqual(settleStatusPatch(50, 50, {}), { status: "partial", settleKind: "" });
   assert.deepEqual(settleStatusPatch(100, 0, {}), { status: "confirmed", settleKind: "" });
