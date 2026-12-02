@@ -100,8 +100,18 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
   // Refund vouchers are not customer receipts — refundsPaid/Received come from returns.
   const receiptsIn = receipts.filter((r) => !r.isRefund && inRange(dayOf(r.receiptDate || r.createdAt), from, to)).reduce((t, r) => t + n(r.totalAmount), 0);
   const cashOnPurch = purchIn.reduce((t, inv) => t + Math.max(0, n(inv.amountPaid) - allocSum(payments, inv.id) - appliedSum(purchRet, inv.id)), 0);
-  const refundsPaid = salesRetIn.reduce((t, r) => t + n(r.refundAmount), 0);
-  const refundsReceived = purchRetIn.reduce((t, r) => t + n(r.refundAmount), 0);
+  // A refund kept as an advance (refundMode "advance") moved no money. One paid out later (refundPaidDate, set with its
+  // voucher by returnsPost.js payReturnAdvance) counts on its voucher's date, or the payout date if that voucher is gone;
+  // every other refund counts on the return date, as before.
+  const paidLater = (r) => !!r.refundPaidDate && r.refundMode !== "advance";
+  const refundsOf = (retIn, allRet, vouchers, dateKey) => {
+    const byId = new Map(vouchers.map((v) => [v.id, v]));
+    const paidOutDay = (r) => dayOf(byId.get(r.refundVoucherId)?.[dateKey] || r.refundPaidDate);
+    return retIn.filter((r) => r.refundMode !== "advance" && !paidLater(r)).reduce((t, r) => t + n(r.refundAmount), 0)
+      + allRet.filter((r) => paidLater(r) && inRange(paidOutDay(r), from, to)).reduce((t, r) => t + n(r.refundAmount), 0);
+  };
+  const refundsPaid = refundsOf(salesRetIn, salesRet, receipts, "receiptDate");
+  const refundsReceived = refundsOf(purchRetIn, purchRet, payments, "paymentDate");
   const paymentsIn = payments.filter((p) => !p.isRefund && inRange(dayOf(p.paymentDate || p.createdAt), from, to));
   const paymentsOut = paymentsIn.reduce((t, p) => t + n(p.chequeAmount ?? p.totalAmount), 0);
   const vendorDiscount = paymentsIn.reduce((t, p) => t + n(p.discountAmount), 0);

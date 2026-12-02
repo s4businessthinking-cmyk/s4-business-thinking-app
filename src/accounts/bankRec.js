@@ -47,14 +47,17 @@ export function collectBankTransactions(data, shopId) {
       date: day(e.method === "cheque" ? e.chequeDate || e.expenseDate : e.expenseDate), ref: e.chequeNo || e.refNo || "", chequeStatus: e.chequeStatus, clearedAt: e.clearedAt });
   });
   // Skip return row only while linked refund voucher is still live; cancelled link → fall back here.
+  // A refund kept as an advance (refundMode "advance") has moved no money; once paid out its voucher row above carries it.
   const liveReceiptIds = new Set(receipts.map((v) => v.id));
   const livePaymentIds = new Set(payments.map((v) => v.id));
   salesRet.forEach((r) => {
+    if (r.refundMode === "advance") return;
     if (r.refundVoucherId && liveReceiptIds.has(r.refundVoucherId)) return;
     push({ col: "salesReturns", id: r.id, dir: "out", method: r.refundMethod, amount: r.refundAmount, no: r.returnNo, party: r.partyName || "",
       date: day(r.returnDate), ref: r.invoiceNo || "" });
   });
   purchRet.forEach((r) => {
+    if (r.refundMode === "advance") return;
     if (r.refundVoucherId && livePaymentIds.has(r.refundVoucherId)) return;
     push({ col: "purchaseReturns", id: r.id, dir: "in", method: r.refundMethod, amount: r.refundAmount, no: r.returnNo, party: r.partyName || "",
       date: day(r.returnDate), ref: r.supplierInvoiceNo || r.invoiceNo || "" });

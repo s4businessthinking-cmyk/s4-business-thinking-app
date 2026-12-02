@@ -1,0 +1,29 @@
+{
+  "month": {
+    "moneyIn": 441,
+    "moneyOut": 504,
+    "cashOnSales": 315,
+    "receiptsIn": 0,
+    "refundsReceived": 126,
+    "cashOnPurch": 420,
+    "paymentsOut": 0,
+    "refundsPaid": 84,
+    "expensePaid": 0
+  },
+  "day6": {
+    "moneyIn": 0,
+    "moneyOut": 42,
+    "cashOnSales": 0,
+    "receiptsIn": 0,
+    "refundsReceived": 0,
+    "cashOnPurch": 0,
+    "paymentsOut": 0,
+    "refundsPaid": 42,
+    "expensePaid": 0
+  },
+  "bank": [
+    "salesInvoices:si2:in:bank_transfer:105:2026-10-02",
+    "salesReturns:sr2:out:bank_transfer:21:2026-10-06",
+    "purchaseReturns:pr2:in:cheque:42:2026-10-09"
+  ]
+}
