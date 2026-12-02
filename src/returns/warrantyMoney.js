@@ -104,6 +104,25 @@ export async function purchaseReturnCancelBlock(ret) {
 }
 
 /**
+ * Cancelling a claim's Sales Return while its Purchase Return is live: allowed, but the old unit then leaves stock
+ * (Purchase Return) without having come in (no Sales Return), so stock shows one too low until that Purchase Return is
+ * cancelled too. -> { purchaseReturnNo } to warn about, or null.
+ */
+export function salesReturnCancelNotice({ ret, purchaseReturns = [] }) {
+  if (!ret?.warrantyClaimId) return null;
+  const pr = claimLinkedReturn(purchaseReturns, { id: ret.warrantyClaimId });
+  return pr ? { purchaseReturnNo: pr.returnNo || "" } : null;
+}
+
+/** salesReturnCancelNotice with the purchase returns read from the local store (reads only). */
+export async function salesReturnCancelCheck(ret) {
+  if (!ret?.warrantyClaimId) return null;
+  const res = await offlineList("purchaseReturns");
+  const purchaseReturns = (res?.records || []).map((r) => ({ ...(r.data || {}), id: r.data?.id || r.document_id }));
+  return salesReturnCancelNotice({ ret, purchaseReturns });
+}
+
+/**
  * After a claim's Sales / Purchase Return is cancelled: clears salesReturnId/No or purchaseReturnId/No on its claim when
  * they still point at that return (null, not removed, so the cloud copy clears too). -> the updated claim, or null.
  */

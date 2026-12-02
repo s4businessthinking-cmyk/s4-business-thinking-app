@@ -16,7 +16,7 @@ import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, isAdvanceRefund, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
 import { convertRefundToAdvance, lineValue, payReturnAdvance, refundConvertBlock, reverseReturnEffects, saveReturn } from "./returnsPost.js";
-import { clearClaimReturnLink, purchaseReturnCancelBlock } from "./warrantyMoney.js";
+import { clearClaimReturnLink, purchaseReturnCancelBlock, salesReturnCancelCheck } from "./warrantyMoney.js";
 import { normalizeAdjustments, reasonsFor, rowName } from "../masters/simpleMasters.js";
 import BillLocationPicker from "../inventory/BillLocationPicker.jsx";
 import { billLocationFields, billLocationId, billLocationsOf, hasGodowns } from "../inventory/billLocation.js";
@@ -366,7 +366,20 @@ export default function ReturnsTab({
         return false;
       }
     }
-    if (!silent && !window.confirm(L(`${r.returnNo} বাতিল করবেন? স্টক আর বিলের বাকি আগের মতো হয়ে যাবে।`, `Cancel ${r.returnNo}? Stock and the bill balance go back to before.`))) return false;
+    // A guarantee claim's Sales Return with its Purchase Return still live: allowed, but stock runs one short until that
+    // Purchase Return is cancelled too - say so before and after.
+    let lowStock = null;
+    if (kind === "sales" && r.warrantyClaimId) {
+      try {
+        lowStock = await salesReturnCancelCheck(r);
+      } catch (err) {
+        console.warn("[S4 Return] guarantee claim check failed", err);
+      }
+    }
+    const lowStockText = lowStock
+      ? L(`\n\nসতর্কতা: পারচেজ রিটার্ন ${lowStock.purchaseReturnNo} বাতিল না করা পর্যন্ত স্টক ১টি কম দেখাবে।`, `\n\nWarning: stock will show one too low until you also cancel the Purchase Return ${lowStock.purchaseReturnNo}.`)
+      : "";
+    if (!silent && !window.confirm(L(`${r.returnNo} বাতিল করবেন? স্টক আর বিলের বাকি আগের মতো হয়ে যাবে।`, `Cancel ${r.returnNo}? Stock and the bill balance go back to before.`) + lowStockText)) return false;
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
@@ -386,7 +399,10 @@ export default function ReturnsTab({
       } catch (err) {
         console.warn("[S4 Return] guarantee claim link clear failed", err);
       }
-      if (!silent) toast?.(L("রিটার্ন বাতিল হয়েছে", "Return cancelled"), "err");
+      if (lowStock) {
+        toast?.(L(`রিটার্ন বাতিল হয়েছে। মনে রাখুন: পারচেজ রিটার্ন ${lowStock.purchaseReturnNo} এখনও চালু — সেটাও বাতিল করুন, না হলে স্টক ১টি কম দেখাবে।`,
+          `Return cancelled. Reminder: Purchase Return ${lowStock.purchaseReturnNo} is still live — cancel it too, or stock stays one too low.`), "err");
+      } else if (!silent) toast?.(L("রিটার্ন বাতিল হয়েছে", "Return cancelled"), "err");
       if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
       return true;
     } catch (e) {

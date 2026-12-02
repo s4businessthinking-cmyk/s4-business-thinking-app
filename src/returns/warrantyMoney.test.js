@@ -322,3 +322,58 @@ test("a claim's purchase return cannot be cancelled while the claim is replaced 
   globalThis.__store.get("salesReturns").set("sr1", srDoc);
   assert.equal(await M.purchaseReturnCancelBlock(prDoc), null); // claim not replaced
 });
+
+test("cancelling a claim's sales return with its purchase return live: warned, completes, and the purchase return can follow", async () => {
+  const pr = { id: "pr1", returnNo: "PR-1", status: "confirmed", warrantyClaimId: "wc1" };
+  const sr = { id: "sr1", returnNo: "SR-1", status: "confirmed", warrantyClaimId: "wc1" };
+  // the warning appears only for a claim's sales return whose claim still has a live purchase return
+  assert.deepEqual(M.salesReturnCancelNotice({ ret: sr, purchaseReturns: [pr] }), { purchaseReturnNo: "PR-1" });
+  assert.equal(M.salesReturnCancelNotice({ ret: sr, purchaseReturns: [{ ...pr, status: "cancelled" }] }), null);
+  assert.equal(M.salesReturnCancelNotice({ ret: sr, purchaseReturns: [{ ...pr, warrantyClaimId: "wc2" }] }), null);
+  assert.equal(M.salesReturnCancelNotice({ ret: sr, purchaseReturns: [] }), null);
+  assert.equal(M.salesReturnCancelNotice({ ret: { ...sr, warrantyClaimId: undefined }, purchaseReturns: [pr] }), null);
+
+  // A delivered claim with both returns, built through returnsPost.js as the claim screen does.
+  freshStore();
+  const bill = pi("pi-new", "2026-11-01", 3);
+  globalThis.__store.set("purchaseInvoices", new Map([[bill.id, JSON.parse(JSON.stringify(bill))]]));
+  const sLines = M.warrantyReturnLines({ kind: "sales", claim, invoice: si });
+  const srDoc = (await M.saveReturn(ctxOf("sales", [si]), {
+    inv: si, returnDate: "2026-12-03", picked: sLines.picked, total: sLines.total, totalVat: sLines.totalVat,
+    refundMethod: "cash", refundMode: "paid", reason: "Guarantee claim WC-1", extraFields: M.warrantyReturnLink(claim), returns: [],
+    nextReturnNo: async () => "SR-1",
+  })).saved;
+  const pLines = M.warrantyReturnLines({ kind: "purchase", claim, invoice: bill, returns: [] });
+  const prDoc = (await M.saveReturn(ctxOf("purchase", [bill]), {
+    inv: bill, returnDate: "2026-12-04", picked: pLines.picked, total: pLines.total, totalVat: pLines.totalVat,
+    refundMethod: "cash", refundMode: "paid", reason: "Guarantee claim WC-1", extraFields: M.warrantyReturnLink(claim), returns: [],
+    nextReturnNo: async () => "PR-1",
+  })).saved;
+  globalThis.__store.set("warrantyClaims", new Map([["wc1", { ...claim, shopId: S, status: "delivered", salesReturnId: srDoc.id, salesReturnNo: "SR-1", purchaseReturnId: prDoc.id, purchaseReturnNo: "PR-1" }]]));
+  const products = [{ id: "bat", name: "Battery 70Ah", unit: "Pcs" }, { id: "oil", name: "Oil", unit: "Pcs" }];
+  const vals = (c) => [...(globalThis.__store.get(c)?.values() || [])];
+  const stock = () => M.computeStockMap(products, [bill], [si], S, [], {
+    salesReturns: vals("salesReturns"), purchaseReturns: vals("purchaseReturns"), stockAdjustments: [], warrantyClaims: vals("warrantyClaims"),
+  }).get("bat");
+  assert.equal(stock(), 2);
+  assert.deepEqual(await M.salesReturnCancelCheck(srDoc), { purchaseReturnNo: "PR-1" });
+
+  // ReturnsTab.cancelReturn for the sales return (the warning does not stop it)
+  const cancel = async (kind, ret) => {
+    await M.reverseReturnEffects(ctxOf(kind, kind === "sales" ? [si] : [bill]), ret, "2026-12-05T00:00:00.000Z");
+    const col = kind === "sales" ? "salesReturns" : "purchaseReturns";
+    globalThis.__store.get(col).set(ret.id, { ...ret, status: "cancelled" });
+    return M.clearClaimReturnLink(kind, { ...ret, status: "cancelled" });
+  };
+  await cancel("sales", srDoc);
+  assert.equal(globalThis.__store.get("salesReturns").get(srDoc.id).status, "cancelled");
+  assert.equal(globalThis.__store.get("warrantyClaims").get("wc1").salesReturnId, null);
+  assert.equal(stock(), 1); // one too low, as warned
+
+  // The purchase return is no longer held by the replaced-claim rule, and cancelling it nets stock back.
+  assert.equal(await M.purchaseReturnCancelBlock(prDoc), null);
+  await cancel("purchase", prDoc);
+  assert.equal(globalThis.__store.get("warrantyClaims").get("wc1").purchaseReturnId, null);
+  assert.equal(stock(), 2);
+  assert.equal(await M.salesReturnCancelCheck(srDoc), null);
+});
