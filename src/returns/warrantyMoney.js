@@ -6,7 +6,7 @@
 import { RETURNABLE_STATUSES, returnedQtyByLine } from "./returnsDomain.js";
 import { isBranchTransferBill } from "../branch-transfer/branchTransferDomain.js";
 import { lineValue } from "./returnsPost.js";
-import { offlineGetById, offlinePatch } from "../offline/offlineRepository";
+import { offlineGetById, offlineList, offlinePatch } from "../offline/offlineRepository";
 
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v) => Math.round((n2(v) + Number.EPSILON) * 100) / 100;
@@ -77,6 +77,30 @@ export function claimStockConflict({ action, claim, salesReturns = [], purchaseR
   if (action === "replace" && claimLinkedReturn(salesReturns, claim)) return "CUSTOMER_REFUNDED";
   if (action === "salesReturn" && (claim?.status === "replaced" || claim?.status === "delivered")) return "ALREADY_REPLACED";
   return "";
+}
+
+/**
+ * Cancelling a claim's Purchase Return puts the customer's old unit back into stock (it no longer left to the company).
+ * While the claim is replaced / delivered and its customer Sales Return is live, that leaves stock one too high, so the
+ * cancel waits until the Sales Return is cancelled first. -> null when allowed, else { code: "CLAIM_REPLACED",
+ * claimNo, salesReturnNo }.
+ */
+export function purchaseReturnCancelConflict({ ret, claim, salesReturns = [] }) {
+  if (!ret?.warrantyClaimId || !claim || claim.id !== ret.warrantyClaimId) return null;
+  if (claim.status !== "replaced" && claim.status !== "delivered") return null;
+  const sr = claimLinkedReturn(salesReturns, claim);
+  return sr ? { code: "CLAIM_REPLACED", claimNo: claim.claimNo || "", salesReturnNo: sr.returnNo || "" } : null;
+}
+
+/** purchaseReturnCancelConflict with the claim and sales returns read from the local store (reads only). */
+export async function purchaseReturnCancelBlock(ret) {
+  if (!ret?.warrantyClaimId) return null;
+  const stored = await offlineGetById("warrantyClaims", ret.warrantyClaimId).catch(() => null);
+  if (!stored?.data) return null;
+  const claim = { ...stored.data, id: ret.warrantyClaimId };
+  const res = await offlineList("salesReturns");
+  const salesReturns = (res?.records || []).map((r) => ({ ...(r.data || {}), id: r.data?.id || r.document_id }));
+  return purchaseReturnCancelConflict({ ret, claim, salesReturns });
 }
 
 /**

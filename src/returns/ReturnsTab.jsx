@@ -16,7 +16,7 @@ import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, isAdvanceRefund, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
 import { convertRefundToAdvance, lineValue, payReturnAdvance, refundConvertBlock, reverseReturnEffects, saveReturn } from "./returnsPost.js";
-import { clearClaimReturnLink } from "./warrantyMoney.js";
+import { clearClaimReturnLink, purchaseReturnCancelBlock } from "./warrantyMoney.js";
 import { normalizeAdjustments, reasonsFor, rowName } from "../masters/simpleMasters.js";
 import BillLocationPicker from "../inventory/BillLocationPicker.jsx";
 import { billLocationFields, billLocationId, billLocationsOf, hasGodowns } from "../inventory/billLocation.js";
@@ -347,6 +347,25 @@ export default function ReturnsTab({
 
   const cancelReturn = async (r, { silent = false } = {}) => {
     if (!canCancel(r)) return false;
+    // A guarantee claim's Purchase Return (old unit back to the company) cannot go while the claim is replaced and the
+    // customer's Sales Return is still live: stock would end one too high. Checked before anything is written.
+    if (kind === "purchase" && r.warrantyClaimId) {
+      let block = null;
+      try {
+        block = await purchaseReturnCancelBlock(r);
+      } catch (err) {
+        console.warn("[S4 Return] guarantee claim check failed", err);
+        toast?.(L("গ্যারান্টি ক্লেইম যাচাই করা যায়নি — আবার চেষ্টা করুন", "Could not check the guarantee claim — try again"), "err");
+        return false;
+      }
+      if (block) {
+        toast?.(L(
+          `${r.returnNo} বাতিল করা যাবে না: এটা গ্যারান্টি ক্লেইম ${block.claimNo}-এর পুরনো পণ্য কোম্পানিতে ফেরতের রেকর্ড। কোম্পানি নতুন পণ্য দিয়েছে আর কাস্টমারের সেলস রিটার্ন ${block.salesReturnNo} চালু আছে, তাই এটা বাতিল করলে স্টক ১টি বেশি দেখাবে। আগে সেলস রিটার্ন ${block.salesReturnNo} বাতিল করুন, তারপর এটা।`,
+          `${r.returnNo} can't be cancelled: it records the old unit of guarantee claim ${block.claimNo} going back to the company. The company already replaced the unit and the customer's Sales Return ${block.salesReturnNo} is live, so cancelling this would leave stock one too high. Cancel Sales Return ${block.salesReturnNo} first, then this one.`,
+        ), "err");
+        return false;
+      }
+    }
     if (!silent && !window.confirm(L(`${r.returnNo} বাতিল করবেন? স্টক আর বিলের বাকি আগের মতো হয়ে যাবে।`, `Cancel ${r.returnNo}? Stock and the bill balance go back to before.`))) return false;
     setSaving(true);
     try {

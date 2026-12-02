@@ -14,6 +14,7 @@ const STUBS = {
     const col = (c) => { if (!db().has(c)) db().set(c, new Map()); return db().get(c); };
     const clone = (d) => JSON.parse(JSON.stringify(d));
     export async function offlineGetById(c, id) { const d = col(c).get(id); return d ? { data: clone(d) } : null; }
+    export async function offlineList(c) { return { records: [...col(c).entries()].map(([id, d]) => ({ document_id: id, data: clone(d) })) }; }
     export async function offlineCreate(c, data) {
       const id = data.id || c + "-" + (col(c).size + 1);
       col(c).set(id, clone({ ...data, id }));
@@ -277,4 +278,47 @@ test("cancelling a claim's purchase return clears purchaseReturnId/No only", asy
   globalThis.__writes = [];
   const c = await M.clearClaimReturnLink("purchase", { id: "pr9", status: "cancelled", warrantyClaimId: "wc1" });
   assert.deepEqual([c.purchaseReturnId, c.purchaseReturnNo, c.salesReturnId, c.salesReturnNo], [null, "", "sr9", "SR-9"]);
+});
+
+test("a claim's purchase return cannot be cancelled while the claim is replaced and its sales return is live", async () => {
+  const pr = { id: "pr1", returnNo: "PR-1", status: "confirmed", warrantyClaimId: "wc1" };
+  const sr = { id: "sr1", returnNo: "SR-1", status: "confirmed", warrantyClaimId: "wc1" };
+  const at = (status) => ({ ...claim, status });
+  const blocked = { code: "CLAIM_REPLACED", claimNo: "WC-1", salesReturnNo: "SR-1" };
+  assert.deepEqual(M.purchaseReturnCancelConflict({ ret: pr, claim: at("replaced"), salesReturns: [sr] }), blocked);
+  assert.deepEqual(M.purchaseReturnCancelConflict({ ret: pr, claim: at("delivered"), salesReturns: [sr] }), blocked);
+  // allowed: claim not replaced yet, no live sales return, or a purchase return that is not a claim's
+  assert.equal(M.purchaseReturnCancelConflict({ ret: pr, claim: at("sent"), salesReturns: [sr] }), null);
+  assert.equal(M.purchaseReturnCancelConflict({ ret: pr, claim: at("replaced"), salesReturns: [{ ...sr, status: "cancelled" }] }), null);
+  assert.equal(M.purchaseReturnCancelConflict({ ret: pr, claim: at("replaced"), salesReturns: [] }), null);
+  assert.equal(M.purchaseReturnCancelConflict({ ret: { ...pr, warrantyClaimId: undefined }, claim: at("replaced"), salesReturns: [sr] }), null);
+
+  // The check ReturnsTab runs before cancelling reads the local store only and writes nothing.
+  const bill = pi("pi-new", "2026-11-01", 3);
+  const prDoc = { ...pr, shopId: S, invoiceId: "pi-new", total: 168, refundAmount: 168, items: [{ lineIndex: 0, productId: "bat", qty: 1, unit: "Pcs" }] };
+  const srDoc = { ...sr, shopId: S, invoiceId: "si1", total: 210, items: [{ lineIndex: 1, productId: "bat", qty: 1, unit: "Pcs" }] };
+  const replaced = { ...claim, shopId: S, status: "delivered", salesReturnId: "sr1", salesReturnNo: "SR-1", purchaseReturnId: "pr1", purchaseReturnNo: "PR-1" };
+  globalThis.__store = new Map([
+    ["warrantyClaims", new Map([["wc1", replaced]])],
+    ["salesReturns", new Map([["sr1", srDoc]])],
+    ["purchaseReturns", new Map([["pr1", prDoc]])],
+  ]);
+  globalThis.__writes = [];
+  const snapshot = JSON.stringify([...globalThis.__store.entries()].map(([c, m]) => [c, [...m.entries()]]));
+  assert.deepEqual(await M.purchaseReturnCancelBlock(prDoc), blocked);
+  assert.equal(globalThis.__writes.length, 0);
+  assert.equal(JSON.stringify([...globalThis.__store.entries()].map(([c, m]) => [c, [...m.entries()]])), snapshot);
+  const products = [{ id: "bat", name: "Battery 70Ah", unit: "Pcs" }, { id: "oil", name: "Oil", unit: "Pcs" }];
+  const stock = () => M.computeStockMap(products, [bill], [si], S, [], {
+    salesReturns: [...globalThis.__store.get("salesReturns").values()], purchaseReturns: [...globalThis.__store.get("purchaseReturns").values()],
+    stockAdjustments: [], warrantyClaims: [...globalThis.__store.get("warrantyClaims").values()],
+  }).get("bat");
+  assert.equal(stock(), 2); // unchanged, and correct while both returns stand
+
+  // Once the sales return is cancelled, the purchase return may go.
+  globalThis.__store.get("salesReturns").set("sr1", { ...srDoc, status: "cancelled" });
+  assert.equal(await M.purchaseReturnCancelBlock(prDoc), null);
+  globalThis.__store.get("warrantyClaims").set("wc1", { ...replaced, status: "sent" });
+  globalThis.__store.get("salesReturns").set("sr1", srDoc);
+  assert.equal(await M.purchaseReturnCancelBlock(prDoc), null); // claim not replaced
 });
