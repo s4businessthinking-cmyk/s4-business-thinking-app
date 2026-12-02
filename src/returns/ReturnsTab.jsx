@@ -14,8 +14,8 @@ import { savedAverageCost } from "../reports/averageCost.js";
 import { rowsOf } from "../inventory/stockFromInvoices";
 import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
-import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
-import { lineValue, reverseReturnEffects, saveReturn } from "./returnsPost.js";
+import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, isAdvanceRefund, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
+import { lineValue, payReturnAdvance, reverseReturnEffects, saveReturn } from "./returnsPost.js";
 import { normalizeAdjustments, reasonsFor, rowName } from "../masters/simpleMasters.js";
 import BillLocationPicker from "../inventory/BillLocationPicker.jsx";
 import { billLocationFields, billLocationId, billLocationsOf, hasGodowns } from "../inventory/billLocation.js";
@@ -65,6 +65,9 @@ export default function ReturnsTab({
   const [serials, setSerials] = useState({});
   const [reason, setReason] = useState("");
   const [refundMethod, setRefundMethod] = useState("cash");
+  // "paid" = refund handed over now (voucher); "advance" = kept on the party, paid out / received later from the return
+  const [refundMode, setRefundMode] = useState("paid");
+  const [payMethod, setPayMethod] = useState("cash");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [editOf, setEditOf] = useState(null);
@@ -108,6 +111,7 @@ export default function ReturnsTab({
     setSerials({});
     setReason("");
     setRefundMethod("cash");
+    setRefundMode("paid");
     setEditOf(null);
     setNoteMode("goods"); setValueAmt(""); setValueVat("");
     setInv(found);
@@ -219,7 +223,7 @@ export default function ReturnsTab({
 
   const resetForm = () => {
     setDate(localDay()); setInvQ(""); setItemQ(""); setInv(null); setQtys({}); setSerials({});
-    setReason(""); setRefundMethod("cash"); setEditOf(null);
+    setReason(""); setRefundMethod("cash"); setRefundMode("paid"); setEditOf(null);
     setNoteMode("goods"); setValueAmt(""); setValueVat("");
     setReturnLocationId("");
   };
@@ -251,6 +255,7 @@ export default function ReturnsTab({
     setValueVat(r.noteType === "value" ? String(r.vatPerc ?? "") : "");
     setReason(r.reason || "");
     setRefundMethod(r.refundMethod || "cash");
+    setRefundMode(isAdvanceRefund(r) ? "advance" : "paid");
     setReturnLocationId(r.locationId || bill.locationId || "");
     setEditOf(r);
     setSel(null);
@@ -307,7 +312,7 @@ export default function ReturnsTab({
       const { saved, core } = await saveReturn(postCtx, {
         inv, editing, returnDate: date, picked, serials,
         valueNote: isValueNote ? { vatPerc: valueTotals.vatPerc } : null, total, totalVat,
-        refundMethod, reason, returns,
+        refundMethod, refundMode, reason, returns,
         locationFields: !isValueNote && godownsOn ? billLocationFields(returnLocationId, locations, { prior: editing }) : {},
         nextReturnNo: () => makeNo(K.serial, K.prefix, returns.map((r) => r.returnNo)),
       });
@@ -392,6 +397,30 @@ export default function ReturnsTab({
 
   const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
   const methodName = (key) => (REFUND_METHODS.find((m) => m.key === key) || {})[bn ? "bn" : "en"] || key || "";
+  const advanceLabel = kind === "sales"
+    ? L("কাস্টমারের অগ্রিম (এখনো দেওয়া হয়নি)", "Customer advance (not paid yet)")
+    : L("সাপ্লায়ারের কাছে অগ্রিম (এখনো পাওয়া যায়নি)", "Supplier advance (not received yet)");
+  const canPayAdvance = (r) => canManage && r.status !== "cancelled" && isAdvanceRefund(r) && n2(r.refundAmount) > 0.009;
+  const payAdvance = async (r) => {
+    if (!canPayAdvance(r) || saving) return;
+    const label = kind === "sales" ? L("কাস্টমারকে দেবেন", "Pay out to the customer") : L("সাপ্লায়ার থেকে নেবেন", "Receive from the supplier");
+    if (!window.confirm(`${r.returnNo}: ${label} ${cur} ${f2(r.refundAmount)} (${methodName(payMethod)})?`)) return;
+    setSaving(true);
+    try {
+      const updated = await payReturnAdvance(postCtx, r, { method: payMethod, payDate: localDay() });
+      setReturns((list) => list.map((x) => (x.id === updated.id ? updated : x)));
+      setSel(updated);
+      logAudit({ shopId, user, profile, action: "edit", collection: K.col, docId: r.id, docNo: r.returnNo, amount: r.refundAmount, note: `advance settled · ${updated.refundVoucherNo}` });
+      toast?.(L(`অগ্রিম নিষ্পন্ন · ${updated.refundVoucherNo}`, `Advance settled · ${updated.refundVoucherNo}`));
+      if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
+    } catch (e) {
+      const msg = e?.code === "NOT_ADVANCE" ? L("এই রিটার্নে বাকি অগ্রিম নেই", "No advance left on this return")
+        : e?.code === "METHOD" ? L("মাধ্যম বেছে নিন", "Pick a method") : (e?.message || e);
+      toast?.(` ${msg}`, "err");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const returnHtml = (r) => {
     const cols = [
@@ -421,7 +450,9 @@ export default function ReturnsTab({
     const summaryLines = [
       n2(r.totalVat) > 0.009 ? `VAT: ${cur} ${f2(r.totalVat)}` : "",
       n2(r.appliedToInvoice) > 0.009 ? `Applied to bill: ${cur} ${f2(r.appliedToInvoice)}` : "",
-      n2(r.refundAmount) > 0.009 ? `Refund (${methodName(r.refundMethod)})${r.refundVoucherNo ? ` · ${r.refundVoucherNo}` : ""}: ${cur} ${f2(r.refundAmount)}` : "",
+      n2(r.refundAmount) > 0.009 ? (isAdvanceRefund(r)
+        ? `Advance, not paid yet: ${cur} ${f2(r.refundAmount)}`
+        : `Refund (${methodName(r.refundMethod)})${r.refundVoucherNo ? ` · ${r.refundVoucherNo}` : ""}: ${cur} ${f2(r.refundAmount)}`) : "",
       r.reason ? `Reason: ${r.reason}` : "",
       `Return total: ${cur} ${f2(r.total)}`,
     ].filter(Boolean);
@@ -674,6 +705,15 @@ export default function ReturnsTab({
                     {isValueNote && <datalist id="vn-reasons">{reasonChoices.map((r) => <option key={r} value={r} />)}</datalist>}
                     {refund > 0.009 && (
                       <div className="si-field">
+                        <span className="pm-label">{K.refund[bn ? "bn" : "en"]} — {L("কখন", "when")}</span>
+                        <select className="pm-input"value={refundMode} onChange={(e) => setRefundMode(e.target.value)}>
+                          <option value="paid">{L("এখনই টাকা দেওয়া/নেওয়া", "Paid now")}</option>
+                          <option value="advance">{L("অগ্রিম রাখুন — পরে দেওয়া/নেওয়া", "Keep as advance — settle later")}</option>
+                        </select>
+                      </div>
+                    )}
+                    {refund > 0.009 && refundMode === "paid" && (
+                      <div className="si-field">
                         <span className="pm-label">{K.refund[bn ? "bn" : "en"]} — {L("কীভাবে", "how")}</span>
                         <select className="pm-input"value={refundMethod} onChange={(e) => setRefundMethod(e.target.value)}>
                           {REFUND_METHODS.map((m) => <option key={m.key} value={m.key}>{bn ? m.bn : m.en}</option>)}
@@ -692,7 +732,7 @@ export default function ReturnsTab({
                         {L(`একই ${K.party.bn}-এর অন্য বাকি বিলও কাটা হবে — পরের চেক/বাকিতে কম দেখাবে`, `Also nets other open bills of this ${K.party.en.toLowerCase()} — next cheque / balance will be lower`)}
                       </div>
                     )}
-                    {refund > 0.009 && totalRow(K.refund[bn ? "bn" : "en"], `${cur} ${f2(refund)}`, { color: "#b91c1c" })}
+                    {refund > 0.009 && totalRow(refundMode === "advance" ? advanceLabel : K.refund[bn ? "bn" : "en"], `${cur} ${f2(refund)}`, { color: "#b91c1c" })}
                     {totalRow(L("ফেরতের মোট", "Return total"), `${cur} ${f2(total)}`, { grand: true, color: K.accent })}
                   </div>
                 </fieldset>
@@ -738,7 +778,20 @@ export default function ReturnsTab({
               <div className="si-panel-body">
                 {n2(r.totalVat) > 0 && totalRow("VAT", `${cur} ${f2(r.totalVat)}`)}
                 {totalRow(L("বিলের বাকি থেকে কাটা হয়েছে", "Taken off the bill balance"), `${cur} ${f2(r.appliedToInvoice)}`)}
-                {n2(r.refundAmount) > 0 && totalRow(`${K.refund[bn ? "bn" : "en"]} (${methodName(r.refundMethod)})`, `${cur} ${f2(r.refundAmount)}`, { color: "#b91c1c" })}
+                {n2(r.refundAmount) > 0 && totalRow(isAdvanceRefund(r) ? advanceLabel : `${K.refund[bn ? "bn" : "en"]} (${methodName(r.refundMethod)})`, `${cur} ${f2(r.refundAmount)}`, { color: "#b91c1c" })}
+                {canPayAdvance(r) && (
+                  <div className="si-field"style={{ marginTop: 6 }}>
+                    <span className="pm-label">{kind === "sales" ? L("অগ্রিম কাস্টমারকে দিন — কীভাবে", "Pay out the advance — how") : L("অগ্রিম সাপ্লায়ার থেকে নিন — কীভাবে", "Receive the advance — how")}</span>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <select className="pm-input"value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
+                        {REFUND_METHODS.map((m) => <option key={m.key} value={m.key}>{bn ? m.bn : m.en}</option>)}
+                      </select>
+                      <button type="button"className="pm-btn pm-btn--primary"disabled={saving} onClick={() => payAdvance(r)}>
+                        {kind === "sales" ? L("টাকা দিলাম", "Paid out") : L("টাকা পেলাম", "Received")}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {totalRow(L("ফেরতের মোট", "Return total"), `${cur} ${f2(r.total)}`, { grand: true, color: K.accent })}
               </div>
             </fieldset>
@@ -805,7 +858,7 @@ export default function ReturnsTab({
   const liveShown = filtered.filter((r) => r.status !== "cancelled");
   const shownTotal = liveShown.reduce((t, r) => t + n2(r.total), 0);
   const shownApplied = liveShown.reduce((t, r) => t + n2(r.appliedToInvoice), 0);
-  const shownRefund = liveShown.reduce((t, r) => t + n2(r.refundAmount), 0);
+  const shownRefund = liveShown.filter((r) => !isAdvanceRefund(r)).reduce((t, r) => t + n2(r.refundAmount), 0);
   const openDetail = (r) => { setSel(r); setView("detail"); };
 
   return shell(K.title[bn ? "bn" : "en"], `${L("মোট", "Total")} ${cur} ${f2(activeTotal)}`, (
@@ -866,7 +919,7 @@ export default function ReturnsTab({
                     <td className="si-center">{r.noteType === "value" ? L("নোট", "Note") : (r.items || []).length}</td>
                     <td title={r.reason || ""}>{r.reason || ""}</td>
                     <td className="si-num">{f2(r.appliedToInvoice)}</td>
-                    <td className="si-num">{n2(r.refundAmount) > 0 ? f2(r.refundAmount) : "—"}</td>
+                    <td className="si-num">{n2(r.refundAmount) > 0 ? `${f2(r.refundAmount)}${isAdvanceRefund(r) ? ` ${L("অগ্রিম", "adv.")}` : ""}` : "—"}</td>
                     <td className="si-num si-strong"style={r.status === "cancelled" ? { textDecoration: "line-through" } : undefined}>{f2(r.total)}</td>
                     <td className="si-center">{statusBadge(r)}</td>
                   </tr>

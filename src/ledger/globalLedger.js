@@ -211,7 +211,8 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
     const doc = { date: r.returnDate, no: r.returnNo, col: "salesReturns", id: r.id, narration: r.invoiceNo ? `Inv ${r.invoiceNo}` : "" };
     entry({ ...doc, type: "salesReturn" }, [[named("Sales Return"), total - vat, 0], [named("VAT Output"), vat, 0], [c, 0, total]]);
     // Refund cash on linked live voucher; if voucher cancelled/missing, post here (same as bankRec).
-    if (refund > 0.009 && !(r.refundVoucherId && liveReceiptIds.has(r.refundVoucherId))) {
+    // refundMode "advance": not paid yet, so no cash - the credit stays on the customer until it is paid out.
+    if (refund > 0.009 && r.refundMode !== "advance" && !(r.refundVoucherId && liveReceiptIds.has(r.refundVoucherId))) {
       const inv = r.invoiceId ? salesInvById.get(r.invoiceId) : null;
       const refundCash = inv ? (cashForInvoice(inv, r.refundMethod) || named(CASH_ACCOUNT)) : (money(r.refundMethod) || named(CASH_ACCOUNT));
       entry({ ...doc, type: "refundPaid" }, [[c, refund, 0], [refundCash, 0, refund]]);
@@ -222,7 +223,8 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
     const total = n(r.total), vat = n(r.totalVat), refund = n(r.refundAmount);
     const doc = { date: r.returnDate, no: r.returnNo, col: "purchaseReturns", id: r.id, narration: r.supplierInvoiceNo || r.invoiceNo ? `Inv ${r.supplierInvoiceNo || r.invoiceNo}` : "" };
     entry({ ...doc, type: "purchaseReturn" }, [[v, total, 0], [named("Purchase Return"), 0, total - vat], [named("VAT Input"), 0, vat]]);
-    if (refund > 0.009 && !(r.refundVoucherId && livePaymentIds.has(r.refundVoucherId))) {
+    // refundMode "advance": not received yet, so no cash - the credit stays on the supplier until it is received.
+    if (refund > 0.009 && r.refundMode !== "advance" && !(r.refundVoucherId && livePaymentIds.has(r.refundVoucherId))) {
       entry({ ...doc, type: "refundReceived" }, [[money(r.refundMethod) || named(CASH_ACCOUNT), refund, 0], [v, 0, refund]]);
     }
   });

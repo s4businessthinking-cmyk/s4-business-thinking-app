@@ -5,7 +5,7 @@
 // ctx: { kind, shopId, user, profile, isOwner, invoices } - invoices is the in-memory bill list, used only when a
 // bill is not in the local store.
 import { offlineCreate, offlineGetById, offlinePatch, offlineRemove } from "../offline/offlineRepository";
-import { RETURN_KINDS, planPartyReturnSettlement, poGrnFieldsFromInvoice, validateReturnItems, validateValueNote, valueNoteRoom } from "./returnsDomain.js";
+import { RETURN_KINDS, isAdvanceRefund, planPartyReturnSettlement, poGrnFieldsFromInvoice, validateReturnItems, validateValueNote, valueNoteRoom } from "./returnsDomain.js";
 import { cancelReturnRefundVoucher, createReturnRefundVoucher } from "./returnsRefundVoucher.js";
 import { SETTLE_BY_RETURN, settleStatusPatch } from "../invoices/invoiceSettleKind.js";
 
@@ -41,13 +41,16 @@ export function returnDraftItems(picked, serials = {}) {
 /**
  * The return document before its bill / voucher effects. valueNote: null for goods, { vatPerc } for a money-only note.
  * locationFields: billLocationFields(...) for a goods return when godowns are on, else {}.
+ * refundMode "advance": the refund is not paid now - no method, no voucher; it stays on the party until payReturnAdvance.
+ * "paid" (default) writes no refundMode field, so the document is the same as before the field existed.
  */
 export function buildReturnCore({
   kind, shopId, returnNo, returnDate, bill, items, valueNote = null, total, totalVat,
-  settlement, refundMethod, reason, locationFields = {}, nowIso, uid = "",
+  settlement, refundMethod, refundMode = "paid", reason, locationFields = {}, nowIso, uid = "",
 }) {
   const K = RETURN_KINDS[kind];
   const refundNow = settlement.refundAmount;
+  const advance = refundMode === "advance" && refundNow > 0.009;
   return {
     shopId, returnNo, returnDate, kind,
     invoiceId: bill.id, invoiceNo: bill.invoiceNo || "", supplierInvoiceNo: bill.supplierInvoiceNo || "", invoiceDate: bill.invoiceDate || "",
@@ -57,7 +60,8 @@ export function buildReturnCore({
     ...(valueNote ? { noteType: "value", vatPerc: valueNote.vatPerc } : {}),
     subtotal: r2(total - totalVat), totalVat, total,
     appliedToInvoice: settlement.appliedToInvoice, appliedAllocations: settlement.appliedAllocations,
-    refundAmount: refundNow, refundMethod: refundNow > 0 ? refundMethod : "",
+    refundAmount: refundNow, refundMethod: refundNow > 0 && !advance ? refundMethod : "",
+    ...(advance ? { refundMode: "advance" } : {}),
     reason: String(reason || "").trim(), status: "confirmed",
     refundVoucherId: null, refundVoucherNo: "", refundVoucherCol: "",
     ...locationFields,
@@ -99,13 +103,14 @@ export async function applyReturnEffects(ctx, { ret, bill, appliedAmt, refundAmt
   const lines = (allocations && allocations.length)
     ? allocations
     : (appliedAmt > 0.009 ? [{ invoiceId: bill.id, invoiceNo: bill.invoiceNo || "", amount: appliedAmt }] : []);
+  const advance = isAdvanceRefund(ret);
   let nextBill = bill;
   let nextRet = {
     ...ret,
     appliedToInvoice: appliedAmt,
     appliedAllocations: lines,
     refundAmount: refundAmt,
-    refundMethod: refundAmt > 0.009 ? method : "",
+    refundMethod: refundAmt > 0.009 && !advance ? method : "",
     refundVoucherId: null,
     refundVoucherNo: "",
     refundVoucherCol: "",
@@ -124,7 +129,7 @@ export async function applyReturnEffects(ctx, { ret, bill, appliedAmt, refundAmt
     if (id === bill.id) nextBill = { ...fresh, amountPaid: newPaid, balanceDue: balance, status: settle.status, settleKind: settle.settleKind };
     if (progress) progress.ret = nextRet;
   }
-  if (refundAmt > 0.009) {
+  if (refundAmt > 0.009 && !advance) {
     const voucher = await createReturnRefundVoucher({
       kind: ctx.kind, shopId: ctx.shopId, user: ctx.user, profile: ctx.profile, isOwner: ctx.isOwner, ret: nextRet, invoice: nextBill,
       refundAmount: refundAmt, refundMethod: method, returnDate,
@@ -164,6 +169,7 @@ export async function restoreReturnAfterFailedEdit(ctx, snap, partialNew, nowIso
     appliedAllocations: snap.appliedAllocations || applicationLinesOf(snap),
     refundAmount: snap.refundAmount,
     refundMethod: snap.refundMethod || "",
+    ...(snap.refundMode || base.refundMode ? { refundMode: snap.refundMode || "paid" } : {}),
     reason: snap.reason || "",
     status: "confirmed",
     cancelledAt: null,
@@ -215,7 +221,7 @@ function saveError(code, extra = {}) {
  */
 export async function saveReturn(ctx, {
   inv, editing = null, returnDate, picked = [], serials = {}, valueNote = null, total, totalVat,
-  refundMethod, reason, locationFields = {}, returns = [], nextReturnNo,
+  refundMethod, refundMode = "paid", reason, locationFields = {}, returns = [], nextReturnNo,
 }) {
   const K = RETURN_KINDS[ctx.kind];
   const invoices = ctx.invoices || [];
@@ -260,7 +266,7 @@ export async function saveReturn(ctx, {
     const returnNo = editing ? editing.returnNo : await nextReturnNo();
     const core = buildReturnCore({
       kind: ctx.kind, shopId: ctx.shopId, returnNo, returnDate, bill, items: draftItems, valueNote, total, totalVat,
-      settlement, refundMethod, reason, locationFields, nowIso, uid: ctx.user?.uid || "",
+      settlement, refundMethod, refundMode, reason, locationFields, nowIso, uid: ctx.user?.uid || "",
     });
 
     let saved;
@@ -269,6 +275,8 @@ export async function saveReturn(ctx, {
         ...core,
         editedAt: nowIso,
         editedBy: ctx.user?.uid || "",
+        // Explicit "paid" (not undefined) so the cloud merge also drops an "advance" mark; untouched when neither has one.
+        ...(core.refundMode || editing.refundMode ? { refundMode: core.refundMode || "paid" } : {}),
         cancelledAt: undefined,
         cancelledBy: undefined,
         replacedByEdit: undefined,
@@ -310,4 +318,35 @@ export async function saveReturn(ctx, {
     }
     throw e;
   }
+}
+
+/**
+ * Pay out (sales) / receive (purchase) a refund that was kept as an advance: creates the refund voucher for what is
+ * still left of it and marks the return paid. Throws Error with code NOT_ADVANCE | METHOD before anything is written.
+ * -> the updated return
+ */
+export async function payReturnAdvance(ctx, ret, { method, payDate }) {
+  const K = RETURN_KINDS[ctx.kind];
+  const amount = r2(ret?.refundAmount);
+  if (!ret || ret.status === "cancelled" || !isAdvanceRefund(ret) || !(amount > 0.009)) throw saveError("NOT_ADVANCE");
+  if (!method) throw saveError("METHOD");
+  const stored = await offlineGetById(K.invCol, ret.invoiceId).catch(() => null);
+  const bill = stored?.data ? { ...stored.data, id: ret.invoiceId } : (ctx.invoices || []).find((i) => i.id === ret.invoiceId) || null;
+  const voucher = await createReturnRefundVoucher({
+    kind: ctx.kind, shopId: ctx.shopId, user: ctx.user, profile: ctx.profile, isOwner: ctx.isOwner, ret, invoice: bill,
+    refundAmount: amount, refundMethod: method, returnDate: payDate,
+  });
+  const nowIso = new Date().toISOString();
+  const patch = {
+    refundMode: "paid", refundMethod: method, refundPaidDate: payDate,
+    refundVoucherId: voucher.id, refundVoucherNo: voucher.no, refundVoucherCol: voucher.col,
+    updatedAt: nowIso, updatedBy: ctx.user?.uid || "",
+  };
+  try {
+    await offlinePatch(K.col, ret.id, patch, ret);
+  } catch (err) {
+    await cancelReturnRefundVoucher({ ...ret, refundVoucherId: voucher.id, refundVoucherCol: voucher.col }, ctx.user);
+    throw err;
+  }
+  return { ...ret, ...patch };
 }

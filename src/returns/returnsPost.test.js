@@ -38,7 +38,10 @@ const here = fileURLToPath(new URL(".", import.meta.url));
 const outDir = mkdtempSync(join(tmpdir(), "s4-returns-post-"));
 const outFile = join(outDir, "bundle.mjs");
 await build({
-  entryPoints: [join(here, "returnsPost.js")],
+  stdin: {
+    contents: 'export * from "./returnsPost.js"; export { applyPartyReturnCreditToInvoice } from "./returnsCreditSettle.js";',
+    resolveDir: here, loader: "js",
+  },
   bundle: true, format: "esm", platform: "node", outfile: outFile, logLevel: "silent",
   plugins: [{
     name: "stub-store",
@@ -50,7 +53,7 @@ await build({
     },
   }],
 });
-const { buildReturnCore, lineValue, returnDraftItems, reverseReturnEffects, saveReturn } = await import(pathToFileURL(outFile).href);
+const { applyPartyReturnCreditToInvoice, buildReturnCore, lineValue, payReturnAdvance, returnDraftItems, reverseReturnEffects, saveReturn } = await import(pathToFileURL(outFile).href);
 test.after(() => rmSync(outDir, { recursive: true, force: true }));
 
 const NOW = "2026-12-03T10:00:00.000Z";
@@ -100,6 +103,7 @@ test("sales return payload is the same as the ReturnsTab save built it", () => {
     refundVoucherId: null, refundVoucherNo: "", refundVoucherCol: "",
     updatedAt: NOW, updatedBy: "u1",
   });
+  assert.equal("refundMode" in core, false);
 });
 
 test("purchase return and value note payloads are the same as before", () => {
@@ -200,4 +204,48 @@ test("over-return is refused before anything is written", async () => {
   await assert.rejects(saveReturn(ctx, saveArgs(5)), (e) => e.code === "INVALID");
   assert.equal(globalThis.__store.has("salesReturns"), false);
   assert.equal(stored("salesInvoices", "si1").amountPaid, 400);
+});
+
+test("advance: the refund stays on the customer with no voucher until it is paid out", async () => {
+  freshStore();
+  const { saved } = await saveReturn(ctx, { ...saveArgs(2), refundMode: "advance" });
+  assert.deepEqual([saved.refundAmount, saved.refundMode, saved.refundMethod, saved.refundVoucherId], [115, "advance", "", null]);
+  assert.equal(globalThis.__store.has("salesReceipts"), false);
+  assert.equal(stored("salesReturns", saved.id).refundMode, "advance");
+  assert.equal(stored("salesInvoices", "si1").amountPaid, 475);
+
+  await assert.rejects(payReturnAdvance(ctx, saved, { method: "", payDate: "2026-12-10" }), (e) => e.code === "METHOD");
+  const paid = await payReturnAdvance(ctx, saved, { method: "bank_transfer", payDate: "2026-12-10" });
+  assert.deepEqual([paid.refundMode, paid.refundMethod, paid.refundPaidDate], ["paid", "bank_transfer", "2026-12-10"]);
+  const voucher = stored("salesReceipts", paid.refundVoucherId);
+  assert.deepEqual([voucher.isRefund, voucher.returnId, voucher.totalAmount, voucher.method, voucher.receiptDate], [true, saved.id, 115, "bank_transfer", "2026-12-10"]);
+  assert.equal(stored("salesReturns", saved.id).refundVoucherNo, voucher.receiptNo);
+  await assert.rejects(payReturnAdvance(ctx, paid, { method: "cash", payDate: "2026-12-11" }), (e) => e.code === "NOT_ADVANCE");
+
+  // Cancelling the return afterwards cancels the payout voucher too.
+  await reverseReturnEffects(ctx, paid, NOW);
+  assert.equal(stored("salesReceipts", paid.refundVoucherId).status, "cancelled");
+});
+
+test("editing an advance to paid now creates the voucher and drops the advance mark", async () => {
+  freshStore();
+  const first = (await saveReturn(ctx, { ...saveArgs(2), refundMode: "advance" })).saved;
+  const { saved } = await saveReturn(ctx, { ...saveArgs(2), editing: first, returns: [first] });
+  // "paid" is written, not removed, so the cloud copy (a merge of the patch) loses the advance mark too.
+  assert.equal(stored("salesReturns", first.id).refundMode, "paid");
+  assert.equal(saved.refundMode, "paid");
+  assert.equal(stored("salesReceipts", saved.refundVoucherId).totalAmount, 115);
+});
+
+test("a supplier advance is used on the next purchase bill without cash", async () => {
+  globalThis.__store = new Map();
+  const pr = { id: "pr1", status: "confirmed", returnNo: "PR-1", returnDate: "2026-12-01", invoiceId: "pi1", invoiceNo: "PI-1", partyId: "v1", partyName: "Gulf",
+    total: 84, appliedToInvoice: 0, appliedAllocations: [], refundAmount: 84, refundMethod: "", refundMode: "advance", refundVoucherId: null };
+  globalThis.__store.set("purchaseReturns", new Map([["pr1", pr]]));
+  const plan = await applyPartyReturnCreditToInvoice({ returns: [pr], partyId: "v1", partyName: "Gulf", invoiceId: "pi2", invoiceNo: "PI-2", amount: 50, returnCol: "purchaseReturns", user });
+  assert.equal(plan.applied, 50);
+  const after = stored("purchaseReturns", "pr1");
+  assert.deepEqual([after.refundAmount, after.appliedToInvoice, after.refundMode], [34, 50, "advance"]);
+  assert.deepEqual(after.appliedAllocations, [{ invoiceId: "pi2", invoiceNo: "PI-2", supplierInvoiceNo: "", amount: 50 }]);
+  assert.equal(globalThis.__store.has("purchasePayments"), false);
 });

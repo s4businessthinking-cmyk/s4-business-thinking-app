@@ -28,8 +28,12 @@ export function returnedQtyByLine(returns, invoiceId, exceptId = null) {
   return map;
 }
 
+/** Refund left on the party as an advance (refundMode "advance"): no cash has moved yet. Records without the field were paid. */
+export const isAdvanceRefund = (r) => r?.refundMode === "advance";
+
 // Credit/debit notes shown in the party ledger next to receipts/payments.
 // Refund-only notes still appear (audit) but settle amount stays appliedToInvoice so AR/AP is not skewed.
+// An unpaid advance also counts in the settle amount: no refund voucher exists, so the note itself carries the credit.
 export function returnsAsLedgerVouchers(returns, kind) {
   const k = RETURN_KINDS[kind];
   return (returns || [])
@@ -37,13 +41,15 @@ export function returnsAsLedgerVouchers(returns, kind) {
     .map((r) => {
       const applied = n2(r.appliedToInvoice);
       const refund = n2(r.refundAmount);
+      const advance = isAdvanceRefund(r) && refund > 0.009 ? refund : 0;
       const baseLabel = kind === "sales" ? "Credit Note" : "Debit Note";
-      const typeLabel = refund > 0.009 && applied < 0.009 ? `${baseLabel} (Refunded)` : baseLabel;
+      const typeLabel = advance > 0 ? `${baseLabel} (Advance)`
+        : refund > 0.009 && applied < 0.009 ? `${baseLabel} (Refunded)` : baseLabel;
       return {
         id: `ret-${r.id}`, no: r.returnNo, date: String(r.returnDate || "").slice(0, 10),
         partyId: r.partyId || null, partyName: r.partyName || "", partyMobile: r.partyMobile || "",
         method: typeLabel, typeLabel,
-        amount: applied,
+        amount: advance > 0 ? r2(applied + advance) : applied,
         status: r.status,
         // Settle only appliedToInvoice — never refund/total (else party-ledger "direct"paid shrinks).
         allocations: [{ invoiceId: r.invoiceId, invoiceNo: r.invoiceNo, amount: applied }],
