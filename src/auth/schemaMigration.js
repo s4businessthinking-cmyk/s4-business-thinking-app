@@ -1,4 +1,4 @@
-export const LOCAL_AUTH_SCHEMA_VERSION = 2;
+export const LOCAL_AUTH_SCHEMA_VERSION = 3;
 
 function nowIso() {
   return new Date().toISOString();
@@ -94,17 +94,26 @@ function migrateToLocalAuthV2({ executeSql, queryRows }) {
   );
 }
 
+// Accounts that existed before this column were already allowed in, so they default to verified.
+function migrateToLocalAuthV3({ executeSql, queryRows }) {
+  const userColumns = tableColumns(queryRows, "local_users");
+  addColumnIfMissing(
+    executeSql,
+    userColumns,
+    "local_users",
+    "email_verified",
+    "INTEGER NOT NULL DEFAULT 1"
+  );
+}
+
 export function migrateLocalAuthSchema({ executeSql, queryRows }) {
   const currentVersion = Number(readMeta(queryRows, "schema_version") || 1);
 
-  if (currentVersion < 2) {
-    migrateToLocalAuthV2({ executeSql, queryRows });
+  if (currentVersion < LOCAL_AUTH_SCHEMA_VERSION) {
+    if (currentVersion < 2) migrateToLocalAuthV2({ executeSql, queryRows });
+    migrateToLocalAuthV3({ executeSql, queryRows });
     writeMeta(executeSql, "schema_version", LOCAL_AUTH_SCHEMA_VERSION);
     return { ok: true, migrated: true, schemaVersion: LOCAL_AUTH_SCHEMA_VERSION };
-  }
-
-  if (currentVersion < LOCAL_AUTH_SCHEMA_VERSION) {
-    writeMeta(executeSql, "schema_version", LOCAL_AUTH_SCHEMA_VERSION);
   }
 
   return {

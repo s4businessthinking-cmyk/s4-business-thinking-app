@@ -315,7 +315,7 @@ export async function restoreLocalAuthSession() {
   if (!session) return null;
 
   const localUser = await getLocalUserById(session.userId);
-  if (!localUser) {
+  if (!localUser || isEmailVerificationPending(localUser)) {
     await clearOfflineSessions();
     return null;
   }
@@ -354,6 +354,10 @@ export async function restoreLocalAuthSession() {
     profile: buildProfileFromLocal(finalUser, access.profileExtras || {}),
     shop: shopId ? await resolveShopForLogin(shopId) : null,
   };
+}
+
+function isEmailVerificationPending(localUser) {
+  return localUser?.emailVerified === false && isRealAuthEmail(localUser.email);
 }
 
 function looksLikeEmail(value) {
@@ -578,6 +582,7 @@ async function loginWithFirebaseEmail(email, password) {
       role: profData.role || localUser.role,
       personName: profData.personName || localUser.personName,
       permissions: profData.permissions ?? localUser.permissions,
+      emailVerified: true,
     });
     localUser = await getLocalUserById(localUser.id);
   } else {
@@ -592,6 +597,7 @@ async function loginWithFirebaseEmail(email, password) {
       permissions: profData.permissions ?? null,
       mustChangePassword: false,
       isEmergencyBootstrap: false,
+      emailVerified: true,
     });
   }
 
@@ -674,6 +680,19 @@ export async function loginWithCredentials(identifier, password) {
       localResult = await verifyLocalUserPassword(byEmail.username, password, {
         createSession: true,
       });
+    }
+  }
+
+  // Unverified real-email accounts may only pass through the server, which re-checks verification.
+  if (localResult.ok && isEmailVerificationPending(localResult.user)) {
+    await clearOfflineSessions();
+    if (!isOnline()) {
+      return { ok: false, reason: "EMAIL_NOT_VERIFIED" };
+    }
+    try {
+      return await loginWithFirebaseEmail(localResult.user.email, password);
+    } catch (error) {
+      return buildFirebaseErrorResult(error);
     }
   }
 
@@ -919,6 +938,7 @@ export async function registerLocalOwnerAccount({
     shopId,
     mustChangePassword: false,
     isEmergencyBootstrap: false,
+    emailVerified: !authEmail.isRealEmail || fbUser.emailVerified,
   });
 
   const shop = {
@@ -978,6 +998,17 @@ export async function registerLocalOwnerAccount({
     user: buildAppUserFromLocal(localUser),
   });
 
+  if (authEmail.isRealEmail && !fbUser.emailVerified) {
+    try { await signOut(auth); } catch {}
+    return {
+      ok: false,
+      reason: "EMAIL_NOT_VERIFIED",
+      needsEmailVerification: true,
+      verificationSent,
+      rawFirebaseUser: fbUser,
+    };
+  }
+
   const login = await verifyLocalUserPassword(username, password, {
     createSession: true,
   });
@@ -988,19 +1019,6 @@ export async function registerLocalOwnerAccount({
 
   const appUser = buildAppUserFromLocal(localUser);
   appUser.email = authEmail.isRealEmail ? authEmail.email : email || "";
-  appUser.emailVerified = !authEmail.isRealEmail || fbUser.emailVerified;
-
-  if (authEmail.isRealEmail && !fbUser.emailVerified) {
-    return {
-      ok: true,
-      needsEmailVerification: true,
-      verificationSent,
-      rawFirebaseUser: fbUser,
-      user: appUser,
-      profile: buildProfileFromLocal(localUser, profileExtras),
-      shop,
-    };
-  }
 
   return {
     ok: true,
@@ -1050,6 +1068,7 @@ export async function registerLocalSalesmanAccount({
     permissions,
     mustChangePassword: false,
     isEmergencyBootstrap: false,
+    emailVerified: !authEmail.isRealEmail || fbUser.emailVerified,
   });
 
   const shop = {
@@ -1093,6 +1112,17 @@ export async function registerLocalSalesmanAccount({
 
   await saveShopRecord(inviteInfo.shopId, shop);
 
+  if (authEmail.isRealEmail && !fbUser.emailVerified) {
+    try { await signOut(auth); } catch {}
+    return {
+      ok: false,
+      reason: "EMAIL_NOT_VERIFIED",
+      needsEmailVerification: true,
+      verificationSent,
+      rawFirebaseUser: fbUser,
+    };
+  }
+
   const login = await verifyLocalUserPassword(username, password, {
     createSession: true,
   });
@@ -1103,19 +1133,6 @@ export async function registerLocalSalesmanAccount({
 
   const appUser = buildAppUserFromLocal(localUser);
   appUser.email = authEmail.isRealEmail ? authEmail.email : email || "";
-  appUser.emailVerified = !authEmail.isRealEmail || fbUser.emailVerified;
-
-  if (authEmail.isRealEmail && !fbUser.emailVerified) {
-    return {
-      ok: true,
-      needsEmailVerification: true,
-      verificationSent,
-      rawFirebaseUser: fbUser,
-      user: appUser,
-      profile: buildProfileFromLocal(localUser, profileExtras),
-      shop,
-    };
-  }
 
   return {
     ok: true,
@@ -1185,6 +1202,9 @@ export function friendlyLocalAuthError(result, lang = "bn") {
     OFFLINE_STAFF_LOGIN: isBn
       ? "নতুন device-এ প্রথম login-এর জন্য একবার internet লাগবে"
       : "Internet is required once for first login on a new device",
+    EMAIL_NOT_VERIFIED: isBn
+      ? "ইমেইল এখনো যাচাই হয়নি — ইমেইলের লিংকে ক্লিক করে ইন্টারনেট চালু রেখে আবার Login করুন"
+      : "Email not verified yet — open the link in your email, then log in again while online",
     ACCOUNT_DISABLED: isBn
       ? "এই অ্যাকাউন্ট বন্ধ করা হয়েছে। মালিকের সাথে যোগাযোগ করুন"
       : "This account has been closed. Contact the owner",

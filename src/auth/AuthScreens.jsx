@@ -674,6 +674,12 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
             permissions: { ...DEFAULT_PERMISSIONS },
           });
 
+      if (result.needsEmailVerification && result.rawFirebaseUser && onEmailVerificationRequired) {
+        toast(t.n11);
+        onEmailVerificationRequired(result.rawFirebaseUser);
+        return;
+      }
+
       if (!result.ok) {
         if (result.code === "invite/already-used") {
           toast(lang==="bn"?"এই Invite Code আগেই ব্যবহার হয়ে গেছে। মালিকের কাছ থেকে নতুন code নিন।":"This invite code has already been used. Please get a new one from the owner.","err");
@@ -682,12 +688,6 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
         } else {
           toast(result.message || friendlyLocalAuthError(result, lang), "err");
         }
-        return;
-      }
-
-      if (result.needsEmailVerification && result.rawFirebaseUser && onEmailVerificationRequired) {
-        toast(t.n11);
-        onEmailVerificationRequired(result.rawFirebaseUser);
         return;
       }
 

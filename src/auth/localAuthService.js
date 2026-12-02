@@ -56,6 +56,7 @@ function rowToPublicUser(row) {
     permissions: safeParseJson(row.permissions_json, null),
     mustChangePassword: Number(row.must_change_password || 0) === 1,
     isEmergencyBootstrap: Number(row.is_emergency_bootstrap || 0) === 1,
+    emailVerified: Number(row.email_verified ?? 1) === 1,
     failedLoginCount: Number(row.failed_login_count || 0),
     lockedUntil: row.locked_until || null,
     createdAt: row.created_at,
@@ -141,6 +142,7 @@ export async function createLocalUser({
   permissions = null,
   mustChangePassword = false,
   isEmergencyBootstrap = false,
+  emailVerified = true,
 } = {}) {
   const normalizedUsername = normalizeUsername(username);
 
@@ -161,9 +163,9 @@ export async function createLocalUser({
     `INSERT INTO local_users
       (id, username, password_hash, password_salt, password_algo, password_iterations,
        role, person_name, email, firebase_uid, shop_id, permissions_json,
-       must_change_password, is_emergency_bootstrap, failed_login_count,
+       must_change_password, is_emergency_bootstrap, email_verified, failed_login_count,
        locked_until, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`,
     [
       id,
       normalizedUsername,
@@ -179,6 +181,7 @@ export async function createLocalUser({
       permissions ? JSON.stringify(permissions) : null,
       mustChangePassword ? 1 : 0,
       isEmergencyBootstrap ? 1 : 0,
+      emailVerified ? 1 : 0,
       now,
       now,
     ]
@@ -390,6 +393,7 @@ export async function updateLocalUserProfile(userId, updates = {}) {
     permissions: "permissions_json",
     mustChangePassword: "must_change_password",
     isEmergencyBootstrap: "is_emergency_bootstrap",
+    emailVerified: "email_verified",
   };
 
   const assignments = [];
@@ -401,7 +405,7 @@ export async function updateLocalUserProfile(userId, updates = {}) {
     assignments.push(`${column} = ?`);
     if (key === "username") values.push(normalizeUsername(updates[key]));
     else if (key === "permissions") values.push(updates[key] ? JSON.stringify(updates[key]) : null);
-    else if (key === "mustChangePassword" || key === "isEmergencyBootstrap") values.push(updates[key] ? 1 : 0);
+    else if (key === "mustChangePassword" || key === "isEmergencyBootstrap" || key === "emailVerified") values.push(updates[key] ? 1 : 0);
     else values.push(updates[key] || "");
   }
 
