@@ -1,0 +1,203 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
+
+// returnsPost.js is a browser module, so it is bundled with the app's own esbuild. Only the local store
+// (offlineRepository) and the shop serial (appShared.jsx, which needs Firebase) are swapped for in-memory
+// versions; returnsPost.js and returnsRefundVoucher.js run as shipped.
+const STUBS = {
+  offlineRepository: `
+    const db = () => globalThis.__store;
+    const col = (c) => { if (!db().has(c)) db().set(c, new Map()); return db().get(c); };
+    const clone = (d) => JSON.parse(JSON.stringify(d));
+    export async function offlineGetById(c, id) { const d = col(c).get(id); return d ? { data: clone(d) } : null; }
+    export async function offlineCreate(c, data) {
+      if (globalThis.__failCreate === c) throw new Error("create failed: " + c);
+      const id = data.id || c + "-" + (col(c).size + 1);
+      const rec = clone({ ...data, id });
+      col(c).set(id, rec);
+      return { documentId: id, data: clone(rec) };
+    }
+    export async function offlinePatch(c, id, patch) {
+      const rec = clone({ ...(col(c).get(id) || {}), ...patch, id });
+      col(c).set(id, rec);
+      return { data: clone(rec) };
+    }
+    export async function offlineRemove(c, id) { col(c).delete(id); return { ok: true }; }
+  `,
+  appShared: `
+    export async function reserveShopSerial() { globalThis.__serial = (globalThis.__serial || 0) + 1; return globalThis.__serial; }
+    export function deviceSerialTag() { return "XX"; }
+  `,
+};
+const here = fileURLToPath(new URL(".", import.meta.url));
+const outDir = mkdtempSync(join(tmpdir(), "s4-returns-post-"));
+const outFile = join(outDir, "bundle.mjs");
+await build({
+  entryPoints: [join(here, "returnsPost.js")],
+  bundle: true, format: "esm", platform: "node", outfile: outFile, logLevel: "silent",
+  plugins: [{
+    name: "stub-store",
+    setup(b) {
+      b.onResolve({ filter: /offline\/offlineRepository$|shared\/appShared\.jsx$/ }, (a) => ({
+        path: a.path.includes("appShared") ? "appShared" : "offlineRepository", namespace: "stub",
+      }));
+      b.onLoad({ filter: /.*/, namespace: "stub" }, (a) => ({ contents: STUBS[a.path], loader: "js" }));
+    },
+  }],
+});
+const { buildReturnCore, lineValue, returnDraftItems, reverseReturnEffects, saveReturn } = await import(pathToFileURL(outFile).href);
+test.after(() => rmSync(outDir, { recursive: true, force: true }));
+
+const NOW = "2026-12-03T10:00:00.000Z";
+const user = { uid: "u1" };
+const profile = { personName: "Owner" };
+
+// Bill lines total 500 but the bill is 475: the 5% bill discount is spread over the returned lines.
+const si = {
+  id: "si1", shopId: "S1", invoiceNo: "SI-1", invoiceDate: "2026-12-01", status: "partial",
+  customerId: "c1", customerName: "Star", customerMobile: "050",
+  grandTotal: 475, amountPaid: 400, balanceDue: 75,
+  items: [
+    { productId: "p1", name: "Filter", code: "F1", qty: 4, unit: "Pcs", lineTotal: 400, vatAmt: 20 },
+    { productId: "p2", name: "Oil", code: "O1", qty: 2, unit: "Ltr", unitFactor: 1, lineTotal: 100, vatAmt: 6, serialNo: "SN9" },
+  ],
+};
+const pickedOf = (inv, qtyByLine, vatKey) => Object.entries(qtyByLine).map(([idx, qty]) => {
+  const i = Number(idx);
+  return { it: inv.items[i], idx: i, qty, ...lineValue(inv, i, qty, vatKey) };
+});
+const totalsOf = (picked) => ({
+  total: Math.round(picked.reduce((t, l) => t + l.amount, 0) * 100) / 100,
+  totalVat: Math.round(picked.reduce((t, l) => t + l.vat, 0) * 100) / 100,
+});
+
+test("sales return payload is the same as the ReturnsTab save built it", () => {
+  const picked = pickedOf(si, { 0: 1, 1: 1 }, "vatAmt");
+  const { total, totalVat } = totalsOf(picked);
+  const core = buildReturnCore({
+    kind: "sales", shopId: "S1", returnNo: "SR-0001", returnDate: "2026-12-03", bill: si,
+    items: returnDraftItems(picked, {}), valueNote: null, total, totalVat,
+    settlement: { appliedToInvoice: 75, refundAmount: 67.5, appliedAllocations: [{ invoiceId: "si1", invoiceNo: "SI-1", supplierInvoiceNo: "", amount: 75 }] },
+    refundMethod: "cash", reason: " Damaged ", locationFields: {}, nowIso: NOW, uid: "u1",
+  });
+  assert.deepEqual(core, {
+    shopId: "S1", returnNo: "SR-0001", returnDate: "2026-12-03", kind: "sales",
+    invoiceId: "si1", invoiceNo: "SI-1", supplierInvoiceNo: "", invoiceDate: "2026-12-01",
+    partyId: "c1", partyName: "Star", partyMobile: "050",
+    items: [
+      { lineIndex: 0, productId: "p1", name: "Filter", code: "F1", brand: "", qty: 1, unit: "Pcs", unitFactor: 1, rate: 95, amount: 95, vatAmt: 4.75 },
+      { lineIndex: 1, productId: "p2", name: "Oil", code: "O1", brand: "", qty: 1, unit: "Ltr", unitFactor: 1, rate: 47.5, amount: 47.5, vatAmt: 2.85, serialNo: "SN9" },
+    ],
+    subtotal: 134.9, totalVat: 7.6, total: 142.5,
+    appliedToInvoice: 75, appliedAllocations: [{ invoiceId: "si1", invoiceNo: "SI-1", supplierInvoiceNo: "", amount: 75 }],
+    refundAmount: 67.5, refundMethod: "cash",
+    reason: "Damaged", status: "confirmed",
+    refundVoucherId: null, refundVoucherNo: "", refundVoucherCol: "",
+    updatedAt: NOW, updatedBy: "u1",
+  });
+});
+
+test("purchase return and value note payloads are the same as before", () => {
+  const pi = {
+    id: "pi1", invoiceNo: "PI-1", supplierInvoiceNo: "V-77", invoiceDate: "2026-11-20", status: "paid",
+    vendorId: "v1", vendorName: "Gulf", vendorMobile: "055", purchaseOrderId: "po1", purchaseOrderNo: "PO-1",
+    goodsReceiptId: "g1", goodsReceiptNo: "GRN-1", grandTotal: 210, amountPaid: 210,
+    items: [{ productId: "p1", name: "Filter", code: "F1", brand: "Bosch", qty: 10, unit: "Pcs", lineTotal: 210, taxAmt: 10, batchNo: "B1" }],
+  };
+  const picked = pickedOf(pi, { 0: 2 }, "taxAmt");
+  const { total, totalVat } = totalsOf(picked);
+  const settlement = { appliedToInvoice: 0, refundAmount: 42, appliedAllocations: [] };
+  const core = buildReturnCore({
+    kind: "purchase", shopId: "S1", returnNo: "PR-0004", returnDate: "2026-12-02", bill: pi,
+    items: returnDraftItems(picked, { 0: " S-1 " }), total, totalVat, settlement,
+    refundMethod: "bank_transfer", reason: "", locationFields: { locationId: "L2", locationName: "Back" }, nowIso: NOW, uid: "u1",
+  });
+  assert.deepEqual(core, {
+    shopId: "S1", returnNo: "PR-0004", returnDate: "2026-12-02", kind: "purchase",
+    invoiceId: "pi1", invoiceNo: "PI-1", supplierInvoiceNo: "V-77", invoiceDate: "2026-11-20",
+    partyId: "v1", partyName: "Gulf", partyMobile: "055",
+    purchaseOrderId: "po1", purchaseOrderNo: "PO-1", goodsReceiptId: "g1", goodsReceiptNo: "GRN-1",
+    items: [{ lineIndex: 0, productId: "p1", name: "Filter", code: "F1", brand: "Bosch", qty: 2, unit: "Pcs", unitFactor: 1, rate: 21, amount: 42, vatAmt: 2, batchNo: "B1", serialNo: "S-1" }],
+    subtotal: 40, totalVat: 2, total: 42,
+    appliedToInvoice: 0, appliedAllocations: [],
+    refundAmount: 42, refundMethod: "bank_transfer",
+    reason: "", status: "confirmed",
+    refundVoucherId: null, refundVoucherNo: "", refundVoucherCol: "",
+    locationId: "L2", locationName: "Back",
+    updatedAt: NOW, updatedBy: "u1",
+  });
+
+  const note = buildReturnCore({
+    kind: "purchase", shopId: "S1", returnNo: "PR-0005", returnDate: "2026-12-02", bill: pi, items: [],
+    valueNote: { vatPerc: 5 }, total: 21, totalVat: 1, settlement: { appliedToInvoice: 0, refundAmount: 0, appliedAllocations: [] },
+    refundMethod: "cash", reason: "Rate diff", nowIso: NOW, uid: "u1",
+  });
+  assert.equal(note.noteType, "value");
+  assert.equal(note.vatPerc, 5);
+  assert.deepEqual(note.items, []);
+  assert.equal(note.refundMethod, "");
+});
+
+const freshStore = () => {
+  globalThis.__store = new Map([["salesInvoices", new Map([["si1", JSON.parse(JSON.stringify(si))]])]]);
+  globalThis.__serial = 0;
+  globalThis.__failCreate = null;
+};
+const ctx = { kind: "sales", shopId: "S1", user, profile, isOwner: true, invoices: [si] };
+const stored = (c, id) => globalThis.__store.get(c)?.get(id);
+const saveArgs = (qty) => {
+  const picked = pickedOf(si, { 0: qty }, "vatAmt");
+  return { inv: si, returnDate: "2026-12-03", picked, serials: {}, ...totalsOf(picked), refundMethod: "cash", reason: "Damaged", returns: [], nextReturnNo: async () => "SR-0001" };
+};
+
+test("save settles the bill due first and refunds the rest with a linked voucher", async () => {
+  freshStore();
+  // 2 filters = 190: 75 closes the bill due, 115 is refunded in cash.
+  const { saved } = await saveReturn(ctx, saveArgs(2));
+  assert.equal(saved.appliedToInvoice, 75);
+  assert.equal(saved.refundAmount, 115);
+  const bill = stored("salesInvoices", "si1");
+  assert.deepEqual([bill.amountPaid, bill.balanceDue, bill.status, bill.settleKind], [475, 0, "paid", "return"]);
+  const voucher = stored("salesReceipts", saved.refundVoucherId);
+  assert.equal(saved.refundVoucherCol, "salesReceipts");
+  assert.deepEqual([voucher.isRefund, voucher.returnId, voucher.totalAmount, voucher.method, voucher.allocations.length], [true, saved.id, 115, "cash", 0]);
+  assert.equal(stored("salesReturns", saved.id).refundVoucherNo, voucher.receiptNo);
+
+  await reverseReturnEffects(ctx, saved, NOW);
+  const back = stored("salesInvoices", "si1");
+  assert.deepEqual([back.amountPaid, back.balanceDue, back.status, back.settleKind], [400, 75, "partial", ""]);
+  assert.equal(stored("salesReceipts", saved.refundVoucherId).status, "cancelled");
+});
+
+test("edit updates the same return in place", async () => {
+  freshStore();
+  const first = (await saveReturn(ctx, saveArgs(2))).saved;
+  const { saved } = await saveReturn(ctx, { ...saveArgs(1), editing: first, returns: [first], nextReturnNo: async () => "SR-NEW" });
+  assert.equal(saved.id, first.id);
+  assert.equal(saved.returnNo, "SR-0001");
+  assert.equal(saved.total, 95);
+  assert.equal(stored("salesInvoices", "si1").amountPaid, 475);
+  assert.equal(stored("salesReceipts", first.refundVoucherId).status, "cancelled");
+  assert.equal(stored("salesReceipts", saved.refundVoucherId).totalAmount, 20);
+});
+
+test("a failed refund voucher drops the new return and restores the bill", async () => {
+  freshStore();
+  globalThis.__failCreate = "salesReceipts";
+  await assert.rejects(saveReturn(ctx, saveArgs(2)), /create failed/);
+  assert.equal(globalThis.__store.get("salesReturns").size, 0);
+  const bill = stored("salesInvoices", "si1");
+  assert.deepEqual([bill.amountPaid, bill.status, bill.settleKind], [400, "partial", ""]);
+});
+
+test("over-return is refused before anything is written", async () => {
+  freshStore();
+  await assert.rejects(saveReturn(ctx, saveArgs(5)), (e) => e.code === "INVALID");
+  assert.equal(globalThis.__store.has("salesReturns"), false);
+  assert.equal(stored("salesInvoices", "si1").amountPaid, 400);
+});

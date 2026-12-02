@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
-import { offlineCreate, offlineGetById, offlineList, offlinePatch, offlineRemove } from "../offline/offlineRepository";
+import { offlineGetById, offlineList, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { subscribeShopCollection } from "../offline/realtimeSync";
 import { printWithSettings } from "../print/printSettings.js";
 import WhatsAppButton from "../share/WhatsAppButton.jsx";
@@ -14,10 +14,9 @@ import { savedAverageCost } from "../reports/averageCost.js";
 import { rowsOf } from "../inventory/stockFromInvoices";
 import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
-import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, billVatPerc, grnLabel, planPartyReturnSettlement, poGrnFieldsFromInvoice, returnedQtyByLine, validateReturnItems, validateValueNote, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
+import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
+import { lineValue, reverseReturnEffects, saveReturn } from "./returnsPost.js";
 import { normalizeAdjustments, reasonsFor, rowName } from "../masters/simpleMasters.js";
-import { cancelReturnRefundVoucher, createReturnRefundVoucher } from "./returnsRefundVoucher.js";
-import { SETTLE_BY_RETURN, settleStatusPatch } from "../invoices/invoiceSettleKind.js";
 import BillLocationPicker from "../inventory/BillLocationPicker.jsx";
 import { billLocationFields, billLocationId, billLocationsOf, hasGodowns } from "../inventory/billLocation.js";
 
@@ -40,22 +39,6 @@ const REFUND_METHODS = [
   { key: "cheque", bn: "চেক", en: "Cheque" },
   { key: "card", bn: "কার্ড", en: "Card" },
 ];
-
-// Bill-level discount, adjustment and round off are spread over the lines in proportion to their totals.
-function billRatio(inv) {
-  const sum = (inv?.items || []).reduce((t, it) => t + n2(it.lineTotal), 0);
-  return sum > 0 ? n2(inv.grandTotal) / sum : 1;
-}
-
-function lineValue(inv, idx, qty, vatKey) {
-  const it = inv.items[idx];
-  const soldQty = n2(it.qty);
-  if (!soldQty) return { amount: 0, vat: 0, rate: 0 };
-  const ratio = billRatio(inv);
-  const amount = (n2(it.lineTotal) / soldQty) * qty * ratio;
-  const vat = (n2(it[vatKey]) / soldQty) * qty * ratio;
-  return { amount: r2(amount), vat: r2(vat), rate: r2((n2(it.lineTotal) / soldQty) * ratio) };
-}
 
 export default function ReturnsTab({
   kind = "sales", lang = "en", th, shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false,
@@ -298,132 +281,13 @@ export default function ReturnsTab({
     persistOfflineDb().catch(() => {});
   };
 
-  const applicationLinesOf = (r) => {
-    if (Array.isArray(r?.appliedAllocations) && r.appliedAllocations.length) return r.appliedAllocations;
-    if (n2(r?.appliedToInvoice) > 0.009) return [{ invoiceId: r.invoiceId, amount: n2(r.appliedToInvoice) }];
-    return [];
-  };
+  const postCtx = { kind, shopId, user, profile, isOwner, invoices };
 
-  const reverseReturnEffects = async (r, nowIso) => {
-    for (const a of applicationLinesOf(r)) {
-      const id = a.invoiceId;
-      const amt = n2(a.amount);
-      if (!id || !(amt > 0.009)) continue;
-      const stored = await offlineGetById(K.invCol, id).catch(() => null);
-      const fresh = stored?.data ? { ...stored.data, id } : invoices.find((i) => i.id === id);
-      if (!fresh || fresh.status === "cancelled") continue;
-      const newPaid = Math.max(0, r2(n2(fresh.amountPaid) - amt));
-      const balance = Math.max(0, r2(n2(fresh.grandTotal) - newPaid));
-      const settle = settleStatusPatch(balance, newPaid, { byReturn: false });
-      // Undo return: if bill opens again, clear return-settle mark; if still closed, keep prior settleKind.
-      const patch = { amountPaid: newPaid, balanceDue: balance, status: settle.status, updatedAt: nowIso, updatedBy: user?.uid || "" };
-      if (settle.status !== "paid") patch.settleKind = "";
-      else if (fresh.settleKind === SETTLE_BY_RETURN) patch.settleKind = "";
-      await offlinePatch(K.invCol, fresh.id, patch, fresh);
-    }
-    await cancelReturnRefundVoucher(r, user);
-  };
-
-  const applyReturnEffects = async (ret, bill, appliedAmt, refundAmt, method, returnDate, nowIso, progress = null, allocations = null) => {
-    const lines = (allocations && allocations.length)
-      ? allocations
-      : (appliedAmt > 0.009 ? [{ invoiceId: bill.id, invoiceNo: bill.invoiceNo || "", amount: appliedAmt }] : []);
-    let nextBill = bill;
-    let nextRet = {
-      ...ret,
-      appliedToInvoice: appliedAmt,
-      appliedAllocations: lines,
-      refundAmount: refundAmt,
-      refundMethod: refundAmt > 0.009 ? method : "",
-      refundVoucherId: null,
-      refundVoucherNo: "",
-      refundVoucherCol: "",
-    };
-    for (const a of lines) {
-      const id = a.invoiceId;
-      const amt = n2(a.amount);
-      if (!id || !(amt > 0.009)) continue;
-      const stored = await offlineGetById(K.invCol, id).catch(() => null);
-      const fresh = stored?.data ? { ...stored.data, id } : (id === bill.id ? nextBill : invoices.find((i) => i.id === id));
-      if (!fresh || fresh.status === "cancelled") continue;
-      const newPaid = r2(n2(fresh.amountPaid) + amt);
-      const balance = Math.max(0, r2(n2(fresh.grandTotal) - newPaid));
-      const settle = settleStatusPatch(balance, newPaid, { byReturn: true });
-      await offlinePatch(K.invCol, fresh.id, { amountPaid: newPaid, balanceDue: balance, status: settle.status, settleKind: settle.settleKind, updatedAt: nowIso, updatedBy: user?.uid || "" }, fresh);
-      if (id === bill.id) nextBill = { ...fresh, amountPaid: newPaid, balanceDue: balance, status: settle.status, settleKind: settle.settleKind };
-      if (progress) progress.ret = nextRet;
-    }
-    if (refundAmt > 0.009) {
-      const voucher = await createReturnRefundVoucher({
-        kind, shopId, user, profile, isOwner, ret: nextRet, invoice: nextBill,
-        refundAmount: refundAmt, refundMethod: method, returnDate,
-      });
-      if (voucher) {
-        const link = { refundVoucherId: voucher.id, refundVoucherNo: voucher.no, refundVoucherCol: voucher.col };
-        try {
-          await offlinePatch(K.col, nextRet.id, link, nextRet);
-          nextRet = { ...nextRet, ...link };
-          if (progress) progress.ret = nextRet;
-        } catch (err) {
-          await cancelReturnRefundVoucher({ ...nextRet, ...link }, user);
-          throw err;
-        }
-      }
-    }
-    return { bill: nextBill, ret: nextRet };
-  };
-
-  const restoreReturnAfterFailedEdit = async (snap, partialNew, nowIso) => {
-    if (partialNew) {
-      try { await reverseReturnEffects(partialNew, nowIso); } catch (err) {
-        console.warn("[S4 Return] undo partial edit effects failed", err);
-      }
-    }
-    const cur = await offlineGetById(K.col, snap.id).catch(() => null);
-    const base = cur?.data ? { ...cur.data, id: snap.id } : snap;
-    const restorePatch = {
-      returnDate: snap.returnDate,
-      items: snap.items,
-      subtotal: snap.subtotal,
-      totalVat: snap.totalVat,
-      total: snap.total,
-      appliedToInvoice: snap.appliedToInvoice,
-      appliedAllocations: snap.appliedAllocations || applicationLinesOf(snap),
-      refundAmount: snap.refundAmount,
-      refundMethod: snap.refundMethod || "",
-      reason: snap.reason || "",
-      status: "confirmed",
-      cancelledAt: null,
-      cancelledBy: null,
-      replacedByEdit: null,
-      refundVoucherId: null,
-      refundVoucherNo: "",
-      refundVoucherCol: "",
-      purchaseOrderId: snap.purchaseOrderId || null,
-      purchaseOrderNo: snap.purchaseOrderNo || "",
-      goodsReceiptId: snap.goodsReceiptId || null,
-      goodsReceiptNo: snap.goodsReceiptNo || "",
-      goodsReceiptIds: snap.goodsReceiptIds || null,
-      goodsReceiptNos: snap.goodsReceiptNos || null,
-      updatedAt: nowIso,
-      updatedBy: user?.uid || "",
-    };
-    await offlinePatch(K.col, snap.id, restorePatch, base);
-    const stored = await offlineGetById(K.invCol, snap.invoiceId).catch(() => null);
-    const bill = stored?.data ? { ...stored.data, id: snap.invoiceId } : invoices.find((i) => i.id === snap.invoiceId);
-    if (!bill) return { ...snap, ...restorePatch, id: snap.id };
-    const applied = await applyReturnEffects(
-      { ...snap, ...restorePatch, id: snap.id },
-      bill,
-      n2(snap.appliedToInvoice),
-      n2(snap.refundAmount),
-      snap.refundMethod || "cash",
-      snap.returnDate,
-      nowIso,
-      null,
-      restorePatch.appliedAllocations,
-    );
-    return applied.ret;
+  const saveErrorText = (e) => {
+    if (e?.code === "OVER") return L(`নোট বিলের বাকি অংশের (${cur} ${f2(e.room)}) বেশি হতে পারে না`, `The note can't be more than what is left of the bill (${cur} ${f2(e.room)})`);
+    if (e?.code === "NOT_RETURNABLE") return L("এই বিল এখন আর ফেরতযোগ্য নয় (বাতিল/ড্রাফট)", "This bill can no longer be returned (cancelled/draft)");
+    if (e?.code === "INVALID") return L("রিটার্নের পরিমাণ সঠিক নয়", "Return quantities are not valid");
+    return e?.message || e;
   };
 
   const save = async () => {
@@ -439,98 +303,15 @@ export default function ReturnsTab({
     if (over) return toast?.(L(` "${over.it.name}": সর্বোচ্চ ${over.returnable} ফেরত দেওয়া যায়`, ` "${over.it.name}": at most ${over.returnable} can be returned`), "err");
     setSaving(true);
     const editing = editOf && editOf.status !== "cancelled" ? editOf : null;
-    let reversedForEdit = false;
-    let createdId = null;
-    const progress = { ret: null };
     try {
-      const stored = await offlineGetById(K.invCol, inv.id).catch(() => null);
-      const fresh = stored?.data ? { ...stored.data, id: inv.id } : inv;
-      const draftItems = picked.map((l) => ({
-        lineIndex: l.idx, productId: l.it.productId || null, name: l.it.name || "", code: l.it.code || "", brand: l.it.brand || "",
-        qty: l.qty, unit: l.it.unit || "Pcs", unitFactor: n2(l.it.unitFactor) || 1, rate: l.rate, amount: l.amount, vatAmt: l.vat,
-        ...(l.it.batchNo ? { batchNo: l.it.batchNo } : {}),
-        ...((serials[l.idx] || l.it.serialNo) ? { serialNo: String(serials[l.idx] || l.it.serialNo).trim() } : {}),
-      }));
-      const priorForCap = editing ? returns.filter((x) => x.id !== editing.id) : returns;
-      const bad = isValueNote ? validateValueNote(fresh, total, priorForCap, editing?.id || null) : validateReturnItems(fresh, draftItems, priorForCap, editing?.id || null);
-      if (bad === "OVER") throw new Error(L(`নোট বিলের বাকি অংশের (${cur} ${f2(valueNoteRoom(fresh, priorForCap, editing?.id || null))}) বেশি হতে পারে না`, `The note can't be more than what is left of the bill (${cur} ${f2(valueNoteRoom(fresh, priorForCap, editing?.id || null))})`));
-      if (bad === "INVOICE_NOT_RETURNABLE" || bad === "INVOICE_MISSING") throw new Error(L("এই বিল এখন আর ফেরতযোগ্য নয় (বাতিল/ড্রাফট)", "This bill can no longer be returned (cancelled/draft)"));
-      if (bad) throw new Error(L("রিটার্নের পরিমাণ সঠিক নয়", "Return quantities are not valid"));
-
-      // Edit = reverse bill/voucher effects, then patch the SAME return in place (never cancel-then-create).
-      if (editing) {
-        await reverseReturnEffects(editing, new Date().toISOString());
-        reversedForEdit = true;
-      }
-
-      const stored2 = await offlineGetById(K.invCol, inv.id).catch(() => null);
-      const bill = stored2?.data ? { ...stored2.data, id: inv.id } : fresh;
-      // Reload party bills from SQLite so settlement sees post-reverse dues (and other open bills).
-      const partyId = bill[K.partyId] || null;
-      const partyName = bill[K.partyName] || "";
-      const partyBills = (invoices || []).filter((i) => i && i.id && (partyId ? i[K.partyId] === partyId : !!partyName && i[K.partyName] === partyName));
-      const freshParty = [];
-      for (const p of partyBills) {
-        const s = await offlineGetById(K.invCol, p.id).catch(() => null);
-        freshParty.push(s?.data ? { ...s.data, id: p.id } : p);
-      }
-      if (!freshParty.some((p) => p.id === bill.id)) freshParty.push(bill);
-      const settlement = planPartyReturnSettlement({
-        sourceInvoice: bill,
-        returnTotal: total,
-        invoices: freshParty,
-        partyIdKey: K.partyId,
-        partyNameKey: K.partyName,
+      const { saved, core } = await saveReturn(postCtx, {
+        inv, editing, returnDate: date, picked, serials,
+        valueNote: isValueNote ? { vatPerc: valueTotals.vatPerc } : null, total, totalVat,
+        refundMethod, reason, returns,
+        locationFields: !isValueNote && godownsOn ? billLocationFields(returnLocationId, locations, { prior: editing }) : {},
+        nextReturnNo: () => makeNo(K.serial, K.prefix, returns.map((r) => r.returnNo)),
       });
-      const appliedNow = settlement.appliedToInvoice;
-      const refundNow = settlement.refundAmount;
-      const allocNow = settlement.appliedAllocations;
-      const nowIso = new Date().toISOString();
-      const returnNo = editing
-        ? editing.returnNo
-        : await makeNo(K.serial, K.prefix, returns.map((r) => r.returnNo));
-      const core = {
-        shopId, returnNo, returnDate: date, kind,
-        invoiceId: bill.id, invoiceNo: bill.invoiceNo || "", supplierInvoiceNo: bill.supplierInvoiceNo || "", invoiceDate: bill.invoiceDate || "",
-        partyId: bill[K.partyId] || null, partyName: bill[K.partyName] || "", partyMobile: bill[K.partyMobile] || "",
-        ...poGrnFieldsFromInvoice(bill),
-        items: draftItems,
-        ...(isValueNote ? { noteType: "value", vatPerc: valueTotals.vatPerc } : {}),
-        subtotal: r2(total - totalVat), totalVat, total,
-        appliedToInvoice: appliedNow, appliedAllocations: allocNow,
-        refundAmount: refundNow, refundMethod: refundNow > 0 ? refundMethod : "",
-        reason: reason.trim(), status: "confirmed",
-        refundVoucherId: null, refundVoucherNo: "", refundVoucherCol: "",
-        ...(!isValueNote && godownsOn ? billLocationFields(returnLocationId, locations, { prior: editing }) : {}),
-        updatedAt: nowIso, updatedBy: user?.uid || "",
-      };
-
-      let saved;
-      if (editing) {
-        const patch = {
-          ...core,
-          editedAt: nowIso,
-          editedBy: user?.uid || "",
-          cancelledAt: undefined,
-          cancelledBy: undefined,
-          replacedByEdit: undefined,
-        };
-        await offlinePatch(K.col, editing.id, patch, editing);
-        saved = { ...editing, ...patch, id: editing.id };
-      } else {
-        const payload = {
-          ...core,
-          createdAt: nowIso, createdBy: user?.uid || "", createdByName: profile?.personName || "",
-        };
-        const res = await offlineCreate(K.col, payload);
-        saved = { ...res.data, id: res.documentId };
-        createdId = saved.id;
-      }
-
-      const applied = await applyReturnEffects(saved, bill, appliedNow, refundNow, refundMethod, date, nowIso, progress, allocNow);
-      saved = applied.ret;
-      reversedForEdit = false;
-      createdId = null; // effects committed — do not roll back on later UI errors
+      const returnNo = core.returnNo;
 
       logAudit({ shopId, user, profile, action: editing ? "edit" : "create", collection: K.col, docId: saved.id, docNo: returnNo, amount: total, note: `${core.partyName} · ${core.invoiceNo}` });
       const list = editing
@@ -543,24 +324,8 @@ export default function ReturnsTab({
       setEditOf(null);
       setSel(saved); setView("detail");
     } catch (e) {
-      if (reversedForEdit && editing) {
-        try {
-          const restored = await restoreReturnAfterFailedEdit(editing, progress.ret, new Date().toISOString());
-          setReturns((list) => list.map((r) => (r.id === restored.id ? restored : r)));
-        } catch (restoreErr) {
-          console.warn("[S4 Return] edit rollback failed", restoreErr);
-        }
-      } else if (createdId) {
-        // New return created but bill/voucher apply failed — undo effects and drop the orphan doc.
-        try {
-          const nowIso = new Date().toISOString();
-          if (progress.ret) await reverseReturnEffects(progress.ret, nowIso);
-          await offlineRemove(K.col, createdId);
-        } catch (restoreErr) {
-          console.warn("[S4 Return] create rollback failed", restoreErr);
-        }
-      }
-      toast?.(` ${e?.message || e}`, "err");
+      if (e?.restored) setReturns((list) => list.map((r) => (r.id === e.restored.id ? e.restored : r)));
+      toast?.(` ${saveErrorText(e)}`, "err");
     } finally {
       setSaving(false);
     }
@@ -580,7 +345,7 @@ export default function ReturnsTab({
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
-      await reverseReturnEffects(r, nowIso);
+      await reverseReturnEffects(postCtx, r, nowIso);
       const patch = { status: "cancelled", cancelledAt: nowIso, cancelledBy: user?.uid || "", updatedAt: nowIso, updatedBy: user?.uid || "" };
       await offlinePatch(K.col, r.id, patch, r);
       const updated = { ...r, ...patch };
