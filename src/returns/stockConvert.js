@@ -1,3 +1,5 @@
+import { unitFactorFor } from "../inventory/unitConversion.js";
+
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const q4 = (v) => parseFloat(n2(v).toFixed(4));
 
@@ -7,27 +9,50 @@ export const CONVERT_KINDS = {
   bundle: { prefix: "PB", serial: "lastPBSerial", singleDirection: "in" },
 };
 
-export function buildConvertItems(kind, single, singleQty, lines, stockMap) {
+// costOf (productId -> cost of 1 unit): when given for a loosening, the opened product's cost is spread over the
+// pieces it gives, so the conversion moves no value in or out of stock (accountsCalc stockEffects reads unitCost).
+export function buildConvertItems(kind, single, singleQty, lines, stockMap, costOf = null) {
   const meta = CONVERT_KINDS[kind];
   if (!meta) return { error: "kind" };
   if (!single?.productId) return { error: "noSingle" };
   const sq = n2(singleQty);
   if (sq <= 0) return { error: "noQty" };
-  const used = (lines || []).filter((l) => l?.productId && n2(l.per) > 0);
-  if (!used.length) return { error: "noLines" };
+  const picked = (lines || []).filter((l) => l?.productId);
+  if (!picked.length) return { error: "noLines" };
+  const noQty = picked.find((l) => n2(l.per) <= 0);
+  if (noQty) return { error: "lineQty", line: noQty };
+  const used = picked;
   if (used.some((l) => l.productId === single.productId)) return { error: "same" };
   const stockOf = (id) => (stockMap?.has?.(id) ? stockMap.get(id) : null);
   const otherDirection = meta.singleDirection === "out" ? "in" : "out";
-  const item = (l, role, direction, qty, per = null) => ({
+  const singleCost = kind === "loosen" && costOf ? n2(costOf(single.productId)) : 0;
+  const pieces = used.reduce((t, l) => t + n2(l.per) * sq, 0);
+  const pieceCost = singleCost > 0 && pieces > 0 ? q4((singleCost * sq) / pieces) : null;
+  const item = (l, role, direction, qty, per = null, unitCost = null) => ({
     productId: l.productId, name: l.name || "", code: l.code || "", unit: l.unit || "Pcs", unitFactor: 1,
     direction, qty: q4(qty), role, ...(per != null ? { perUnit: q4(per) } : {}), stockBefore: stockOf(l.productId),
+    ...(unitCost != null ? { unitCost } : {}),
   });
   return {
     items: [
-      item(single, "single", meta.singleDirection, sq),
-      ...used.map((l) => item(l, "part", otherDirection, n2(l.per) * sq, n2(l.per))),
+      item(single, "single", meta.singleDirection, sq, null, pieceCost != null ? q4(singleCost) : null),
+      ...used.map((l) => item(l, "part", otherDirection, n2(l.per) * sq, n2(l.per), pieceCost)),
     ],
   };
+}
+
+// How many of the part's unit one unit of the opened product holds, from a Selling Rates row ("1 Box = 24 Pcs") on
+// either product: a part-unit row on the opened product, or an opened-unit row on the part. null when neither has one.
+export function conversionPer(singleProduct, partProduct) {
+  const norm = (v) => String(v || "").trim().toLowerCase();
+  const singleUnit = singleProduct?.unit || "Pcs";
+  const partUnit = partProduct?.unit || "Pcs";
+  if (!singleProduct || !partProduct || norm(singleUnit) === norm(partUnit)) return null;
+  const onSingle = unitFactorFor(singleProduct, partUnit);
+  if (onSingle !== 1) return q4(1 / onSingle);
+  const onPart = unitFactorFor(partProduct, singleUnit);
+  if (onPart !== 1) return q4(onPart);
+  return null;
 }
 
 // The last saved conversion of the same product gives the per-unit quantities to start from.

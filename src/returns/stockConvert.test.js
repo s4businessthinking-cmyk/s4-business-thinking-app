@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildConvertItems, lastRecipe } from "./stockConvert.js";
+import { buildConvertItems, conversionPer, lastRecipe } from "./stockConvert.js";
 const box = { productId: "box", name: "Bulb Box", unit: "Box" };
 const pcs = { productId: "pcs", name: "Bulb", unit: "Pcs" };
 
@@ -20,7 +20,7 @@ test("bundling takes parts out and puts the kit in", () => {
 test("bad input is refused", () => {
   assert.equal(buildConvertItems("loosen", null, 1, [pcs], null).error, "noSingle");
   assert.equal(buildConvertItems("loosen", box, 0, [{ ...pcs, per: 1 }], null).error, "noQty");
-  assert.equal(buildConvertItems("loosen", box, 1, [{ ...pcs, per: 0 }], null).error, "noLines");
+  assert.equal(buildConvertItems("loosen", box, 1, [], null).error, "noLines");
   assert.equal(buildConvertItems("loosen", box, 1, [{ ...box, per: 1 }], null).error, "same");
 });
 
@@ -31,4 +31,38 @@ test("the last conversion of a product is remembered per unit", () => {
   ];
   assert.deepEqual(lastRecipe(rows, "loosen", "box"), [{ productId: "pcs", per: 10 }]);
   assert.deepEqual(lastRecipe(rows, "bundle", "box"), []);
+});
+
+test("a line without a quantity is named in the error", () => {
+  const r = buildConvertItems("loosen", box, 1, [{ ...pcs, per: "24" }, { productId: "cap", name: "Cap", per: "" }], null);
+  assert.equal(r.error, "lineQty");
+  assert.equal(r.line.name, "Cap");
+  assert.equal(buildConvertItems("loosen", box, 1, [{ ...pcs, per: "-2" }], null).error, "lineQty");
+});
+
+test("loosening spreads the box cost over the pieces it gives", () => {
+  const cost = { box: 120, pcs: 7 };
+  const r = buildConvertItems("loosen", box, "2", [{ ...pcs, per: "24" }], null, (id) => cost[id]);
+  assert.deepEqual(r.items.map((it) => [it.productId, it.qty, it.unitCost]), [["box", 2, 120], ["pcs", 48, 5]]);
+  const out = r.items.filter((it) => it.direction === "out").reduce((t, it) => t + it.qty * it.unitCost, 0);
+  const into = r.items.filter((it) => it.direction === "in").reduce((t, it) => t + it.qty * it.unitCost, 0);
+  assert.equal(out, into);
+});
+
+test("no cost split without a box cost, a cost lookup, or for bundling", () => {
+  const line = [{ ...pcs, per: "24" }];
+  assert.ok(buildConvertItems("loosen", box, 1, line, null).items.every((it) => !("unitCost" in it)));
+  assert.ok(buildConvertItems("loosen", box, 1, line, null, () => 0).items.every((it) => !("unitCost" in it)));
+  assert.ok(buildConvertItems("bundle", box, 1, line, null, () => 50).items.every((it) => !("unitCost" in it)));
+});
+
+test("per is read from a Selling Rates conversion on either product", () => {
+  const boxBase = { id: "box", unit: "Box", unitPrices: [{ unit: "Pcs", factor: 1 / 24 }] };
+  const pcsBase = { id: "pcs", unit: "Pcs" };
+  assert.equal(conversionPer(boxBase, pcsBase), 24);
+  const plainBox = { id: "box", unit: "Box" };
+  const pcsWithBox = { id: "pcs", unit: "Pcs", unitPrices: [{ unit: "Box", factor: 24 }] };
+  assert.equal(conversionPer(plainBox, pcsWithBox), 24);
+  assert.equal(conversionPer(plainBox, pcsBase), null);
+  assert.equal(conversionPer({ id: "a", unit: "Pcs" }, pcsWithBox), null);
 });

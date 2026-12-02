@@ -262,3 +262,20 @@ test("a branch transfer receipt bill never touches P&L, VAT, supplier dues, stoc
   const stock = (d) => [...computeStockMap(products, d.purchaseInvoices, d.salesInvoices, S, d.deliveryNotes, d.extras)];
   assert.deepEqual(stock(withBt), stock(base), "main-shop stock is not added again by the receipt bill");
 });
+
+test("loosening saved with its cost split moves no profit; older loosening without it is valued at average as before", () => {
+  const boxPcs = [{ id: "box", name: "Bulb Box", unit: "Box" }, { id: "pcs", name: "Bulb", unit: "Pcs" }];
+  const avg = new Map([["box", 120], ["pcs", 7]]);
+  const loosen = (items) => ({ id: "pl1", shopId: S, kind: "loosen", status: "confirmed", adjustNo: "PL-1", adjustDate: "2026-11-10", items });
+  const costed = loosen([
+    { productId: "box", qty: 1, unit: "Box", unitFactor: 1, direction: "out", role: "single", unitCost: 120 },
+    { productId: "pcs", qty: 24, unit: "Pcs", unitFactor: 1, direction: "in", role: "part", unitCost: 5 },
+  ]);
+  const old = loosen(costed.items.map(({ unitCost, ...it }) => it));
+  const opts = { products: boxPcs, shopId: S, from: FROM, to: TO, avg };
+  assert.equal(stockEffects({ stockAdjustments: [costed] }, opts).adjustLoss, 0);
+  assert.equal(stockEffects({ stockAdjustments: [old] }, opts).adjustLoss, 120 - 24 * 7);
+  assert.equal(stockEffects({ stockAdjustments: [{ ...costed, status: "cancelled" }] }, opts).adjustLoss, 0);
+  const damage = { id: "sa9", shopId: S, status: "confirmed", adjustDate: "2026-11-10", reason: "damage", items: [{ productId: "box", qty: 1, unit: "Box", direction: "out", unitCost: 1 }] };
+  assert.equal(stockEffects({ stockAdjustments: [damage] }, opts).adjustLoss, 120, "only convert adjustments use the saved cost");
+});

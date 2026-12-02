@@ -6,6 +6,11 @@ import { journalPlByAccount, journalPlTotal } from "./journalPl.js";
 import { averageCosts } from "./averageCost.js";
 import { fifoPeriod, fifoRun } from "./stockValuation.js";
 import { n, dayOf, inRange, isLive, liveSalesOf, livePurchasesOf, liveReturnsOf, r2 } from "./reportFilters.js";
+import { CONVERT_KINDS } from "../returns/stockConvert.js";
+
+// A loosening / bundling saved with its cost split (every item carries unitCost) moves stock at that cost, not the average.
+const hasConvertCost = (adj) => Boolean(CONVERT_KINDS[adj?.kind]) && (adj.items || []).length > 0
+  && adj.items.every((it) => it?.unitCost != null && it.unitCost !== "" && Number.isFinite(Number(it.unitCost)));
 
 export { r2 } from "./reportFilters.js";
 
@@ -20,11 +25,17 @@ export function stockEffects(extras, { products = [], shopId, from, to, avg }) {
   const adjIn = (extras?.stockAdjustments || []).filter((a) => inRange(adjustmentDay(a), from, to));
   const wcIn = (extras?.warrantyClaims || []).filter((c) => inRange(warrantyStockDay(c), from, to));
   const adj = new Map(), wc = new Map();
-  addAdjustments(adjIn, shopId, adj, productById);
+  addAdjustments(adjIn.filter((a) => !hasConvertCost(a)), shopId, adj, productById);
   addWarrantyClaims(wcIn, shopId, wc, productById);
-  const value = (m) => { let t = 0; m.forEach((q, id) => { if (productById.has(id)) t += q * (avg.get(id) || 0); }); return t; };
+  const value = (m, costOf = (id) => avg.get(id) || 0) => { let t = 0; m.forEach((q, id) => { if (productById.has(id)) t += q * costOf(id); }); return t; };
+  const convertValue = adjIn.filter(hasConvertCost).reduce((t, a) => {
+    const moved = new Map();
+    addAdjustments([a], shopId, moved, productById);
+    const costById = new Map(a.items.map((it) => [it.productId, Number(it.unitCost)]));
+    return t + value(moved, (id) => costById.get(id) || 0);
+  }, 0);
   const counted = (list, status) => list.filter((d) => d && !d.isDeleted && !d.deleted && d.status === status && (!shopId || !d.shopId || d.shopId === shopId)).length;
-  return { adjustLoss: r2(-value(adj)), warrantyGain: r2(value(wc)), adjustCount: counted(adjIn, "confirmed"), warrantyCount: counted(wcIn, "replaced") };
+  return { adjustLoss: r2(-(value(adj) + convertValue)), warrantyGain: r2(value(wc)), adjustCount: counted(adjIn, "confirmed"), warrantyCount: counted(wcIn, "replaced") };
 }
 
 // natureOf: chart-of-accounts nature of custom accounts (ledger/accountNature.js), so journal P&L follows the shop's groups

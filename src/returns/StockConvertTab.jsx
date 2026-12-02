@@ -9,7 +9,7 @@ import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
 import { useEscapeKey } from "../components/WindowChrome.jsx";
-import { buildConvertItems, lastRecipe, CONVERT_KINDS } from "./stockConvert.js";
+import { buildConvertItems, conversionPer, lastRecipe, CONVERT_KINDS } from "./stockConvert.js";
 import { bomRecipeLines } from "../inventory/manufacturingBom.js";
 import DateField from "../components/DateField.jsx";
 import { useFormSaveShortcut } from "../utils/useDesktopFormShortcuts.js";
@@ -98,16 +98,20 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   });
   useEscapeKey(backToList, { enabled: view !== "list", level: view === "form" ? 2 : 1 });
 
-  const lineOf = (p, per = "") => ({ productId: p.id, name: p.name || "", code: p.code || "", unit: p.unit || "Pcs", per: String(per) });
+  const lineOf = (p, per = "") => ({ productId: p.id, name: p.name || "", code: p.code || "", unit: p.unit || "Pcs", per: String(per ?? "") });
+  // Loosening: "1 Box = 24 Pcs" from the products' Selling Rates fills an empty per; a typed per is never replaced.
+  const perFromUnits = (singleProduct, part) => (kind === "loosen" ? conversionPer(singleProduct, part) : null);
   const pickSingle = (p) => {
     setSingle(lineOf(p));
     const fromBom = kind === "bundle" ? bomRecipeLines(p) : [];
     const recipe = fromBom.length ? fromBom : lastRecipe(rows, kind, p.id);
     if (recipe.length && !lines.length) {
       setLines(recipe.map((r) => { const prod = productOf(r.productId); return prod ? lineOf(prod, r.per) : null; }).filter(Boolean));
+    } else if (lines.length) {
+      setLines((ls) => ls.map((l) => (String(l.per).trim() === "" ? { ...l, per: String(perFromUnits(p, productOf(l.productId)) ?? "") } : l)));
     }
   };
-  const addLine = (p) => setLines((ls) => [...ls, lineOf(p)]);
+  const addLine = (p) => setLines((ls) => [...ls, lineOf(p, single ? perFromUnits(productOf(single.productId), p) : "")]);
   const updLine = (id, per) => setLines((ls) => ls.map((l) => (l.productId === id ? { ...l, per } : l)));
   const removeLine = (id) => setLines((ls) => ls.filter((l) => l.productId !== id));
 
@@ -116,12 +120,13 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   const save = async () => {
     if (saving) return;
     if (!date) return toast?.(L("তারিখ দিন", "Pick a date"), "err");
-    const built = buildConvertItems(kind, single, singleQty, lines, stockMap);
+    const built = buildConvertItems(kind, single, singleQty, lines, stockMap, (id) => costOf(productOf(id)));
     if (built.error) {
       const msg = {
         noSingle: L("উপরের পণ্যটা বেছে নিন", "Pick the product at the top"),
         noQty: L("কতটা লিখুন", "Enter how many"),
         noLines: L("নিচে অন্তত একটা পণ্য ও পরিমাণ দিন", "Add at least one product with a quantity below"),
+        lineQty: L(`"${built.line?.name || ""}": ${T("per")} লিখুন`, `"${built.line?.name || ""}": enter ${T("per").toLowerCase()}`),
         same: L("একই পণ্য দুই দিকে রাখা যাবে না", "The same product can't be on both sides"),
       }[built.error];
       return toast?.(msg, "err");
@@ -308,7 +313,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
                 )}
               </div>
               {kind === "bundle" && partsCost > 0 && <div className="si-muted">{L("১টি কিটের পার্টসের খরচ", "Parts cost of 1 kit")}: <b>{fm(partsCost)}</b>{sq > 0 ? ` · ${L("মোট", "Total")} ${fm(partsCost * sq)}` : ""}</div>}
-              {kind === "loosen" && singleCost > 0 && totalPer > 0 && lines.length === 1 && <div className="si-muted">{L("খোলার পর প্রতি পিসের খরচ পড়বে", "Cost of each piece after opening")}: <b>{fm(singleCost / totalPer)}</b></div>}
+              {kind === "loosen" && singleCost > 0 && totalPer > 0 && <div className="si-muted">{L("খোলার পর প্রতি পিসের খরচ পড়বে", "Cost of each piece after opening")}: <b>{fm(singleCost / totalPer)}</b></div>}
             </div>
           </fieldset>
         </div>
