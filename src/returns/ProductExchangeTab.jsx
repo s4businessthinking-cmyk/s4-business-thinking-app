@@ -259,7 +259,7 @@ export default function ProductExchangeTab({
             <b>{L("এখানে কী করবেন", "Use this when")}:</b>{" "}
             {L("ভুল/নষ্ট/ফিটিং পণ্য দোকানেই সঠিক পণ্যে বদলাবেন — সঙ্গে সঙ্গে স্টক −/+।", "Wrong/damaged/fitting item swapped in the shop — stock −/+ immediately.")}
             <div style={{ marginTop: 4, color: "#9a3412", fontWeight: 700 }}>
-              {L("না: ব্যাটারি বা কোম্পানি গ্যারান্টি → মেনু “ব্যাটারি / কোম্পানি গ্যারান্টি”।", "Not for: battery / company guarantee → menu “Battery / Company Guarantee”.")}
+              {L("না: কোম্পানি গ্যারান্টি → মেনু “কোম্পানি গ্যারান্টি / এক্সচেঞ্জ”।", "Not for: company guarantee → menu “Company Guarantee / Exchange”.")}
             </div>
           </div>
           <fieldset className="pm-panel"style={{ margin: 0 }}>

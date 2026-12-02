@@ -6,7 +6,7 @@ import {
 } from "./warrantyAttachments.js";
 
 test("attach kinds and empty claim", () => {
-  assert.equal(attachKindLabel("battery", false), "Battery / unit photo");
+  assert.equal(attachKindLabel("battery", false), "Unit photo");
   assert.equal(claimAttachments({}).length, 0);
   assert.equal(canAddAttachment({ status: "received" }), true);
   assert.equal(canAddAttachment({ status: "cancelled" }), false);

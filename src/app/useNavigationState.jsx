@@ -293,9 +293,9 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
     salesReturn: lang==="bn"?"সেলস রিটার্ন":"Sales Return",
     purchaseReturn: lang==="bn"?"পারচেজ রিটার্ন":"Purchase Return",
     stockAdjust: lang==="bn"?"স্টক সমন্বয়":"Stock Adjustment",
-    // Names must not overlap: Exchange = in-shop stock swap; Warranty = company/battery guarantee path.
+    // In-shop swap = "Shop Stock Swap"; a unit going back to the company (any product) = "Company Guarantee / Exchange".
     productExchange: lang==="bn"?"দোকানে পণ্য বদল":"Shop Stock Swap",
-    warrantyClaim: lang==="bn"?"ব্যাটারি / কোম্পানি গ্যারান্টি":"Battery / Company Guarantee",
+    warrantyClaim: lang==="bn"?"কোম্পানি গ্যারান্টি / এক্সচেঞ্জ":"Company Guarantee / Exchange",
     loosen: lang==="bn"?"পণ্য খোলা (Loosening)":"Product Loosening",
     bundle: lang==="bn"?"পণ্য জোড়া / কিট":"Product Bundling",
     auditLog: lang==="bn"?"অডিট লগ":"Audit Log",

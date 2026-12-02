@@ -3,7 +3,8 @@
 export const WARRANTY_ATTACH_MAX = 6;
 
 export const WARRANTY_ATTACH_KINDS = [
-  { key: "battery", bn: "ব্যাটারি / ইউনিট ছবি", en: "Battery / unit photo" },
+  // key "battery" kept: older attachments are stored with it
+  { key: "battery", bn: "পণ্য / ইউনিট ছবি", en: "Unit photo" },
   { key: "serial", bn: "সিরিয়াল / লেবেল", en: "Serial / label" },
   { key: "invoice", bn: "বিলের কপি", en: "Invoice copy" },
   { key: "company", bn: "কোম্পানি ফর্ম", en: "Company form" },

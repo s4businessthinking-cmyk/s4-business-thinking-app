@@ -59,7 +59,7 @@ export default function WarrantyClaimTab({
   const [stockMap, setStockMap] = useState(null);
 
   const [date, setDate] = useState(ymd(new Date()));
-  const [reason, setReason] = useState("battery");
+  const [reason, setReason] = useState("product");
   const [note, setNote] = useState("");
   const [qty, setQty] = useState("1");
   const [serialNo, setSerialNo] = useState("");
@@ -72,7 +72,7 @@ export default function WarrantyClaimTab({
   const [salesInvoices, setSalesInvoices] = useState([]);
   const [invoiceLink, setInvoiceLink] = useState(null);
   const [invBillQ, setInvBillQ] = useState("");
-  const [warrantyMonths, setWarrantyMonths] = useState(12);
+  const [warrantyMonths, setWarrantyMonths] = useState(() => productWarrantyMonths(null, "product"));
   const [batteryAh, setBatteryAh] = useState("");
   const [batteryBrand, setBatteryBrand] = useState("");
   const [replaceProduct, setReplaceProduct] = useState(null);
@@ -154,9 +154,9 @@ export default function WarrantyClaimTab({
   useEscapeKey(view === "edit" ? backFromEdit : backToList, { enabled: view !== "list", level: view === "form" || view === "edit" ? 2 : 1 });
 
   const openNew = () => {
-    setDate(ymd(new Date())); setReason("battery"); setNote(""); setQty("1"); setSerialNo("");
+    setDate(ymd(new Date())); setReason("product"); setNote(""); setQty("1"); setSerialNo("");
     setReminderDays(15); setProduct(null); setCustomer(null); setCustomerQ(""); setVendor(null); setVendorQ("");
-    setInvoiceLink(null); setInvBillQ(""); setWarrantyMonths(12);
+    setInvoiceLink(null); setInvBillQ(""); setWarrantyMonths(productWarrantyMonths(null, "product"));
     setBatteryAh(""); setBatteryBrand("");
     setView("form");
   };
@@ -247,7 +247,7 @@ export default function WarrantyClaimTab({
         vendorId: vendor?.id || null, vendorName: vName,
         ...bill,
         ...period,
-        ...claimBatteryFields({ ah: batteryAh, brand: batteryBrand }),
+        ...claimBatteryFields(reason === "battery" ? { ah: batteryAh, brand: batteryBrand } : {}),
         reminderDays: days, reminderDueDate: "", reminderId: null,
         note: note.trim(),
         createdAt: nowIso, createdBy: user?.uid || "", createdByName: profile?.personName || "",
@@ -503,7 +503,7 @@ export default function WarrantyClaimTab({
     if (!canEditOpenClaim(r)) return;
     setEditForm({
       note: r.note || "",
-      reason: r.reason || "battery",
+      reason: r.reason || "product",
       serialNo: r.serialNo || "",
       reminderDays: String(r.reminderDays || 15),
       qty: String(r.qty || 1),
@@ -519,7 +519,7 @@ export default function WarrantyClaimTab({
       invoiceId: r.invoiceId || null,
       invoiceNo: r.invoiceNo || "",
       invoiceDate: r.invoiceDate || "",
-      warrantyMonths: String(r.warrantyMonths || productWarrantyMonths(null, r.reason || "battery")),
+      warrantyMonths: String(r.warrantyMonths || productWarrantyMonths(null, r.reason || "product")),
       batteryAh: r.batteryAh != null ? String(r.batteryAh) : "",
       batteryBrand: r.batteryBrand || "",
     });
@@ -563,7 +563,7 @@ export default function WarrantyClaimTab({
       claimDate: r.claimDate,
       months,
     });
-    Object.assign(form, period, claimBatteryFields({ ah: editForm.batteryAh, brand: editForm.batteryBrand }));
+    Object.assign(form, period, claimBatteryFields(editForm.reason === "battery" ? { ah: editForm.batteryAh, brand: editForm.batteryBrand } : {}));
     const patch = buildClaimEditPatch(r, form);
     if (!Object.keys(patch).length) {
       toast?.(L("কোনো পরিবর্তন নেই", "No changes"));
@@ -652,8 +652,8 @@ export default function WarrantyClaimTab({
       [L("নম্বর", "No"), r.claimNo], [L("তারিখ", "Date"), fmtDay(r.claimDate)], [L("অবস্থা", "Status"), warrantyStatusLabel(r.status)],
       [L("কারণ", "Reason"), warrantyReasonLabel(r.reason)], [L("পণ্য", "Product"), `${r.productName || ""} ${r.productCode || ""}`.trim()],
       [L("পরিমাণ", "Qty"), fq(r.qty)],
-      [L("ব্যাটারি Ah", "Battery Ah"), r.batteryAh != null ? String(r.batteryAh) : "—"],
-      [L("ব্যাটারি ব্র্যান্ড", "Battery brand"), r.batteryBrand || "—"],
+      ...(r.batteryAh != null ? [[L("ব্যাটারি Ah", "Battery Ah"), String(r.batteryAh)]] : []),
+      ...(r.batteryBrand ? [[L("ব্যাটারি ব্র্যান্ড", "Battery brand"), r.batteryBrand]] : []),
       [L("বেরোনো সিরিয়াল", "Serial out"), r.serialNo || "—"], [L("প্রতিস্থাপন সিরিয়াল", "Serial in"), r.replacedSerialNo || r.serialNo || "—"], [L("কাস্টমার", "Customer"), r.customerName || "—"],
       [L("কোম্পানি", "Company"), r.vendorName || "—"],
       [L("সেলস বিল", "Sales bill"), r.invoiceNo || "—"], [L("বিক্রির তারিখ", "Sale date"), r.invoiceDate ? fmtDay(r.invoiceDate) : "—"],
@@ -699,7 +699,7 @@ export default function WarrantyClaimTab({
   );
 
   if (view === "form") {
-    return shell(L("নতুন গ্যারান্টি ক্লেইম", "New guarantee claim"), L("ব্যাটারি / কোম্পানি গ্যারান্টি", "Battery / Company Guarantee"), (
+    return shell(L("নতুন গ্যারান্টি ক্লেইম", "New guarantee claim"), L("কোম্পানি গ্যারান্টি / এক্সচেঞ্জ", "Company Guarantee / Exchange"), (
       <>
         <div className="si-body">
           <div className="si-hint"style={{ padding: "8px 10px", background: "#fff7ed", border: "1px solid #fdba74", borderRadius: 8, lineHeight: 1.45 }}>
@@ -757,7 +757,7 @@ export default function WarrantyClaimTab({
                   <button type="button"className="pm-btn-secondary pm-btn--danger"onClick={() => { setProduct(null); setInvoiceLink(null); setBatteryAh(""); setBatteryBrand(""); }}>✕</button>
                 </div>
               )}
-              {product && (reason === "battery" || batteryAh || batteryBrand) && (
+              {product && reason === "battery" && (
                 <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr 1fr" : "120px minmax(0,1fr)", gap: 6, marginTop: 8 }}>
                   <div className="si-field">
                     <span className="pm-label">{L("অ্যাম্পিয়ার (Ah)", "Amp-hour (Ah)")}</span>
@@ -966,6 +966,7 @@ export default function WarrantyClaimTab({
                 <input className="pm-input" inputMode="numeric" value={editForm.warrantyMonths}
                   onChange={(e) => setEditForm((f) => ({ ...f, warrantyMonths: e.target.value }))} />
               </div>
+              {editForm.reason === "battery" && (
               <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr 1fr" : "120px minmax(0,1fr)", gap: 6 }}>
                 <div className="si-field">
                   <span className="pm-label">{L("Ah", "Ah")}</span>
@@ -978,6 +979,7 @@ export default function WarrantyClaimTab({
                     onChange={(e) => setEditForm((f) => ({ ...f, batteryBrand: e.target.value }))} />
                 </div>
               </div>
+              )}
               <div className="si-field">
                 <span className="pm-label">{L("নোট", "Note")}</span>
                 <input className="pm-input" value={editForm.note}
@@ -1067,7 +1069,7 @@ export default function WarrantyClaimTab({
       L("৩/৪ কোম্পানি নতুন (+স্টক)", "3/4 Company replaced (+stock)"),
       L("৪/৪ কাস্টমারকে দেওয়া (−স্টক)", "4/4 Given to customer (−stock)"),
     ];
-    return shell(<>{r.claimNo} {badge(r)}</>, L("ব্যাটারি / কোম্পানি গ্যারান্টি", "Battery / Company Guarantee"), (
+    return shell(<>{r.claimNo} {badge(r)}</>, L("কোম্পানি গ্যারান্টি / এক্সচেঞ্জ", "Company Guarantee / Exchange"), (
       <>
         <div className="si-body">
           {isOverdue && (
@@ -1222,7 +1224,7 @@ export default function WarrantyClaimTab({
                   </>
                 )}
                 {!claimAttachments(r).length && (
-                  <div className="si-muted">{L("কোম্পানির জন্য ব্যাটারি/সিরিয়াল/বিলের প্রমাণ যোগ করুন", "Attach battery / serial / bill proof for the company")}</div>
+                  <div className="si-muted">{L("কোম্পানির জন্য পণ্য/সিরিয়াল/বিলের প্রমাণ যোগ করুন", "Attach unit / serial / bill proof for the company")}</div>
                 )}
               </div>
               {hasCustomerSettle(r) && (
@@ -1414,7 +1416,7 @@ export default function WarrantyClaimTab({
     ));
   }
 
-  return shell(L("ব্যাটারি / কোম্পানি গ্যারান্টি", "Battery / Company Guarantee"), `${liveOpen} ${L("খোলা", "open")}${overdue ? ` · ${overdue}` : ""}`, (
+  return shell(L("কোম্পানি গ্যারান্টি / এক্সচেঞ্জ", "Company Guarantee / Exchange"), `${liveOpen} ${L("খোলা", "open")}${overdue ? ` · ${overdue}` : ""}`, (
     <>
       <div className="si-hint"style={{ margin: "0 8px 8px", padding: "8px 10px", background: "#f8fafc", border: "1px solid #cbd5e1", borderRadius: 8, lineHeight: 1.45 }}>
         <b>{L("কোম্পানি গ্যারান্টি", "Company guarantee")}</b>
@@ -1484,7 +1486,7 @@ export default function WarrantyClaimTab({
             <div className="si-empty">
               {rows.length
                 ? L("এই ফিল্টারে কিছু নেই", "Nothing matches")
-                : L("ব্যাটারি/কোম্পানি গ্যারান্টি এখানে — নতুন ক্লেইম চাপুন", "Battery / company guarantee here — tap New Claim")}
+                : L("কোম্পানিতে ফেরত যাওয়া যেকোনো পণ্যের গ্যারান্টি এখানে — নতুন ক্লেইম চাপুন", "Any unit going back to the company under guarantee — tap New Claim")}
             </div>
           )}
         </div>
