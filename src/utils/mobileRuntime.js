@@ -1,6 +1,6 @@
 /**
  * Pure detector for tests and boot-time decisions (Capacitor may not be ready yet).
- * Mobile APK + PWA + phone browsers keep a 16h sliding idle session across closes.
+ * Mobile APK + PWA + phone browsers keep the login across closes until Logout.
  * Desktop website / Electron EXE still signs out when the window is closed.
  */
 export function keepsSlidingSessionFromEnv({
@@ -112,7 +112,7 @@ export function isNativeApp() {
 }
 
 /**
- * APK + PWA + mobile browsers: login survives app/tab close; idle 16h then logout.
+ * APK + PWA + mobile browsers: login survives app/tab close until the user taps Logout.
  * Desktop website / Electron EXE: false (one-run session via sessionPerRun).
  */
 export function keepsSlidingSession() {

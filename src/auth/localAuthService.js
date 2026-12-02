@@ -4,9 +4,8 @@ import {
   persistOfflineDb,
   queryRows,
 } from "../offline/sqliteDb";
-import { createOfflineSession, SESSION_IDLE_MS } from "./authSession";
+import { createOfflineSession } from "./authSession";
 import { hashPassword, verifyPassword } from "./passwordService";
-import { keepsSlidingSession } from "../utils/mobileRuntime.js";
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_MS = 15 * 60 * 1000;
@@ -357,8 +356,8 @@ export async function verifyLocalUserPassword(
         role: user.role,
         permissions: user.permissions,
         session,
-        // Mobile APK/PWA/phone: 16-hour sliding idle timeout (see sessionPerRun.js + authSession.js).
-        expiresAt: keepsSlidingSession() ? new Date(Date.now() + SESSION_IDLE_MS).toISOString() : null,
+        // No expiry: desktop ends at window close (sessionPerRun.js), mobile at Logout.
+        expiresAt: null,
       })
     : null;
 

@@ -207,7 +207,6 @@ import { code128SvgMarkup } from "./product-master/code128.js";
 import s4LogoUrl from "./assets/s4-logo.png";
 import { TR } from "./i18n/translations.js";
 import { takeFreshRunSignOut } from "./auth/sessionPerRun.js";
-import { touchOfflineSession, SESSION_IDLE_MS } from "./auth/authSession.js";
 import { keepsSlidingSession } from "./utils/mobileRuntime.js";
 import { shouldOfferCloudSignup } from "./offline/cloudAccessPolicy.js";
 import { useFirebaseAuthReady } from "./auth/useFirebaseAuthReady.js";
@@ -937,7 +936,7 @@ export default function App() {
         if (boot.shop) saveCachedShop(boot.shop.id, boot.shop);
 
         // Desktop/website: closing the software logs out (see auth/sessionPerRun.js).
-        // Mobile APK + PWA + phone: keep the 16h sliding offline session across closes.
+        // Mobile APK + PWA + phone: the offline session stays until Logout.
         if (takeFreshRunSignOut()) {
           await logoutLocalAuth();
           try { await signOut(auth); } catch {}
@@ -946,12 +945,8 @@ export default function App() {
         if (cancelled) return;
         if (restored) {
           applyAuthResult(restored);
-          // Older mobile logins may have null expiry — start the 16h idle clock now.
-          if (keepsSlidingSession() && !restored.session?.expiresAt) {
-            touchOfflineSession(new Date(Date.now() + SESSION_IDLE_MS).toISOString()).catch(() => {});
-          }
         } else if (keepsSlidingSession()) {
-          // The 16h mobile session expired (or there wasn't one) — clear any half-signed-in server token.
+          // No mobile session to restore — clear any half-signed-in server token.
           try { await signOut(auth); } catch {}
         }
       } catch (error) {
@@ -964,22 +959,6 @@ export default function App() {
 
     return () => { cancelled = true; clearTimeout(bootTimer); };
   }, []);
-
-  // Mobile APK/PWA/phone: while signed in and visible, slide the 16h idle timeout forward
-  // so expiry only starts after the user leaves (closed / backgrounded), not from login time.
-  useEffect(() => {
-    if (!user || typeof window === "undefined") return undefined;
-    if (!keepsSlidingSession()) return undefined;
-    const extend = () => {
-      if (document.visibilityState === "visible") {
-        touchOfflineSession(new Date(Date.now() + SESSION_IDLE_MS).toISOString()).catch(() => {});
-      }
-    };
-    extend();
-    const interval = setInterval(extend, 10 * 60 * 1000);
-    document.addEventListener("visibilitychange", extend);
-    return () => { clearInterval(interval); document.removeEventListener("visibilitychange", extend); };
-  }, [user]);
 
   useEffect(()=>()=>{ if (toastTimer.current) clearTimeout(toastTimer.current); },[]);
 

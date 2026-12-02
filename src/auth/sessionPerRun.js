@@ -1,8 +1,8 @@
 // A login lasts for one run of the software on desktop/website: closing the app / window / tab
 // signs the user out, so the next start shows the login page. sessionStorage survives reloads
 // (updates, F5) but not a close, so a run with no marker is a fresh start.
-// On mobile APK + PWA + phone browsers this wipe is skipped: login rides a 16-hour sliding idle
-// session (auth/authSession.js SESSION_IDLE_MS / touchOfflineSession) that survives close.
+// On mobile APK + PWA + phone browsers this wipe is skipped: login survives close and reload
+// and lasts until the user taps Logout (auth/authSession.js offlineSessionExpired).
 //
 // Capacitor / PWA display-mode may not be fully ready when this file is imported from main.jsx —
 // keepsSlidingSession() uses URL / UA / standalone hints that work at import time.
@@ -26,7 +26,7 @@ const freshRun = (() => {
 let offlineSignOutPending = freshRun;
 
 // True once per fresh desktop/web start: the caller then clears the offline (local) session.
-// Mobile APK/PWA/phone returns false so the 16h sliding session can restore.
+// Mobile APK/PWA/phone returns false so the session restores until Logout.
 export function takeFreshRunSignOut() {
   const pending = offlineSignOutPending;
   offlineSignOutPending = false;
