@@ -420,8 +420,7 @@ export default function ReturnsTab({
       toast?.(L(`${r.returnNo}: রিফান্ড এখন অগ্রিম`, `${r.returnNo}: refund is now an advance`));
       if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
     } catch (e) {
-      const msg = e?.code === "APPLIED" ? L("এই রিটার্নের ক্রেডিট আগেই বিলে লাগানো হয়েছে — বদলানো যাবে না", "Part of this return's credit is already on a bill — it can't be converted")
-        : e?.code ? L("এই রিটার্নের রিফান্ড অগ্রিমে বদলানো যায় না", "This return's refund can't be converted to an advance") : (e?.message || e);
+      const msg = e?.code ? L("এই রিটার্নের রিফান্ড অগ্রিমে বদলানো যায় না", "This return's refund can't be converted to an advance") : (e?.message || e);
       toast?.(` ${msg}`, "err");
     } finally {
       setSaving(false);

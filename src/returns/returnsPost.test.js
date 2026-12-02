@@ -290,15 +290,50 @@ test("convert refund to advance: voucher cancelled, ledger cash comes back, the 
   assert.equal(partyReturnCredit([doc], "c1", "Star"), 190);
 });
 
-test("convert is blocked when credit is already on a bill, or there is nothing to convert", async () => {
+test("convert is blocked only when there is no refund part left", async () => {
   const base = { id: "x", status: "confirmed", returnNo: "SR-9", refundAmount: 50, appliedToInvoice: 0, refundVoucherId: "rv9", refundVoucherCol: "salesReceipts" };
   assert.equal(refundConvertBlock(base), "");
-  assert.equal(refundConvertBlock({ ...base, appliedToInvoice: 10 }), "APPLIED");
+  assert.equal(refundConvertBlock({ ...base, appliedToInvoice: 10 }), "");
   assert.equal(refundConvertBlock({ ...base, refundMode: "advance" }), "ALREADY_ADVANCE");
-  assert.equal(refundConvertBlock({ ...base, refundAmount: 0 }), "NO_REFUND");
+  assert.equal(refundConvertBlock({ ...base, refundAmount: 0, appliedToInvoice: 50 }), "NO_REFUND");
   assert.equal(refundConvertBlock({ ...base, status: "cancelled" }), "CANCELLED");
   freshStore();
   globalThis.__store.set("salesReceipts", new Map([["rv9", { id: "rv9", status: "active" }]]));
-  await assert.rejects(convertRefundToAdvance(ctx, { ...base, appliedToInvoice: 10 }), (e) => e.code === "APPLIED");
+  await assert.rejects(convertRefundToAdvance(ctx, { ...base, refundAmount: 0, appliedToInvoice: 50 }), (e) => e.code === "NO_REFUND");
   assert.equal(stored("salesReceipts", "rv9").status, "active");
+});
+
+test("convert on a partly paid bill: only the 115 refund moves, the 75 applied to the bill stays", async () => {
+  freshStore();
+  // Bill 475, 400 paid (75 due). Return of 2 filters = 190: 75 clears the due, 115 recorded as a cash refund.
+  const { saved } = await saveReturn(ctx, saveArgs(2));
+  assert.deepEqual([saved.appliedToInvoice, saved.refundAmount], [75, 115]);
+  const rows = (c) => [...(globalThis.__store.get(c)?.values() || [])];
+  const ledgerOf = () => {
+    const { postings } = buildGlobalLedger({ salesInvoices: rows("salesInvoices"), salesReturns: rows("salesReturns"), receipts: rows("salesReceipts") },
+      { shopId: "S1", customers: [{ id: "c1", customerName: "Star" }] });
+    return { bal: balances(postings), postings };
+  };
+  const before = ledgerOf();
+  const billBefore = { ...stored("salesInvoices", "si1") };
+  const allocBefore = JSON.parse(JSON.stringify(stored("salesReturns", saved.id).appliedAllocations));
+
+  const updated = await convertRefundToAdvance(ctx, saved);
+  assert.equal(updated.refundMode, "advance");
+
+  const after = ledgerOf();
+  assert.equal(after.bal.get("a:cash in hand") - before.bal.get("a:cash in hand"), 115);
+  assert.equal(after.bal.get("c:c1") - before.bal.get("c:c1"), -115);
+  assert.equal(after.bal.get("a:sales return"), before.bal.get("a:sales return"));
+  assert.equal(after.bal.get("a:vat output"), before.bal.get("a:vat output"));
+
+  const doc = stored("salesReturns", saved.id);
+  assert.deepEqual([doc.appliedToInvoice, doc.refundAmount, doc.refundMode], [75, 115, "advance"]);
+  assert.deepEqual(doc.appliedAllocations, allocBefore);
+  const bill = stored("salesInvoices", "si1");
+  assert.deepEqual([bill.amountPaid, bill.balanceDue, bill.status, bill.settleKind], [billBefore.amountPaid, billBefore.balanceDue, billBefore.status, billBefore.settleKind]);
+  // The bill's settlement by the applied 75 is still not cash, before and after.
+  const billCash = (p) => p.postings.filter((x) => x.no === "SI-1" && x.type === "saleReceipt").reduce((t, x) => t + x.dr, 0);
+  assert.equal(billCash(after), billCash(before));
+  assert.equal(partyReturnCredit([doc], "c1", "Star"), 115);
 });

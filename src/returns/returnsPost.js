@@ -322,20 +322,20 @@ export async function saveReturn(ctx, {
 
 /**
  * Why an old cash refund cannot be turned into an advance, or "" when it can:
- * CANCELLED | ALREADY_ADVANCE | NO_REFUND | APPLIED (part of this return's credit already sits on a bill).
+ * CANCELLED | ALREADY_ADVANCE | NO_REFUND (no refund part left). A part already applied to bills does not block it.
  */
 export function refundConvertBlock(ret) {
   if (!ret || ret.status === "cancelled") return "CANCELLED";
   if (isAdvanceRefund(ret)) return "ALREADY_ADVANCE";
   if (!(r2(ret.refundAmount) > 0.009)) return "NO_REFUND";
-  if (r2(ret.appliedToInvoice) > 0.009) return "APPLIED";
   return "";
 }
 
 /**
  * "Convert refund to advance": for an old return whose refund was recorded as paid but never really handed over.
  * Cancels its refund voucher, then marks the refund refundMode "advance" - the ledger cash comes off and the credit
- * stays on the customer / supplier, usable on the next bill or payable later with payReturnAdvance. The voucher is
+ * stays on the customer / supplier, usable on the next bill or payable later with payReturnAdvance. Only the refund
+ * part (refundAmount) changes; the part already applied to bills (appliedToInvoice / appliedAllocations) is not touched. The voucher is
  * cancelled first so a failure part-way leaves the old paid state, never an advance next to a live voucher.
  * Throws Error with code from refundConvertBlock before anything is written. -> the updated return
  */
