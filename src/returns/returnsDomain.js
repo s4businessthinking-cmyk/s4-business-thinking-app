@@ -390,6 +390,16 @@ export function planSettleLeftoverReturnCredits({
 // exactly like a return, and stock never moves.
 
 /** VAT % the bill was charged at (0 when it had no VAT). */
+/** What a planSettleLeftoverReturnCredits plan would apply, one line per return and bill, for the confirm before it is written. */
+export function returnCreditPlanSummary(plan) {
+  const lines = (plan?.returnPatches || []).flatMap((p) => (p.addedAllocations || []).map((a) => ({
+    returnNo: p.prev?.returnNo || "",
+    invoiceNo: a.supplierInvoiceNo ? `${a.invoiceNo || ""} (${a.supplierInvoiceNo})` : (a.invoiceNo || ""),
+    amount: r2(a.amount),
+  })));
+  return { total: r2(lines.reduce((t, l) => t + l.amount, 0)), lines };
+}
+
 export function billVatPerc(invoice, kind = "sales") {
   const vat = Number(kind === "purchase" ? invoice?.totalTax ?? invoice?.totalVat : invoice?.totalVat) || 0;
   const net = (Number(invoice?.grandTotal) || 0) - vat;

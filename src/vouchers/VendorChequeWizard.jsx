@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useEscapeKey } from "../components/WindowChrome.jsx";
 import DateField from "../components/DateField.jsx";
+import ReturnCreditButton from "./ReturnCreditButton.jsx";
 
 const n2 = (v) => Number.parseFloat(v) || 0;
 const f2 = (v) => n2(v).toFixed(2);
@@ -38,7 +39,7 @@ export function trimAllocationsTo(allocations, target) {
 export default function VendorChequeWizard({
   lang = "en", cur = "AED", vendors = [], banks = [], getOpenInvoices, amountWords = () => "",
   initialVendorId = null, saving = false, onSave, onPrintCheque, onPrintVoucher, onHandover, onClose,
-  onPrepareVendor = null,
+  getReturnCreditPlan = null, onApplyReturnCredit = null,
 }) {
   const bn = lang === "bn";
   const mobile = useIsMobile();
@@ -64,22 +65,8 @@ export default function VendorChequeWizard({
 
   useEscapeKey(() => { if (!saving) onClose?.(); }, { level: 5 });
 
+  // Bumped after open return credit is applied, so the bills' balances are read again.
   const [prepKey, setPrepKey] = useState(0);
-  // Fold leftover purchase-return refund credit into this vendor's open bills before totals show.
-  useEffect(() => {
-    if (!vendor || !onPrepareVendor) return undefined;
-    let alive = true;
-    (async () => {
-      try {
-        await onPrepareVendor(vendor);
-        if (alive) setPrepKey((k) => k + 1);
-      } catch (err) {
-        if (alive) console.warn("[S4 Cheque] return-credit settle failed", err);
-      }
-    })();
-    return () => { alive = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [vendor?.id, vendor?.name]);
 
   const openInvoices = useMemo(() => (vendor ? getOpenInvoices(vendor) || [] : []), [vendor, getOpenInvoices, prepKey]);
   const shown = useMemo(() => {
@@ -177,6 +164,8 @@ export default function VendorChequeWizard({
         {vendor ? (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "9px 12px", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 9 }}>
             <div style={{ fontWeight: 900 }}> {vendor.name}</div>
+            <ReturnCreditButton bn={bn} party={vendor} getPlan={getReturnCreditPlan} onApply={onApplyReturnCredit}
+              refreshKey={prepKey} onApplied={() => setPrepKey((k) => k + 1)} style={{ marginLeft: "auto" }} />
             <button type="button"onClick={() => { setVendor(null); setVendorQ(""); }} style={{ border: "1px solid #cbd5e1", background: "#fff", borderRadius: 8, padding: "5px 10px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>{bn ? "বদলান" : "Change"}</button>
           </div>
         ) : (

@@ -20,7 +20,7 @@ import { ProductTypeaheadInput } from "../components/ProductTypeaheadInput.jsx";
 import PurchaseInvoiceDesktopForm from "./PurchaseInvoiceDesktopForm.jsx";
 import { fmtDate } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
 import PartyAdvanceApply, { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
-import { partyReturnCredit, refundVoucherStatementFields } from "../returns/returnsDomain.js";
+import { partyReturnCredit, planSettleLeftoverReturnCredits, refundVoucherStatementFields } from "../returns/returnsDomain.js";
 import StockBadge from "../inventory/StockBadge.jsx";
 import { UAE_BANKS, amountToWordsAED } from "../cheque/chequeConfig.js";
 import { bankChoicesForShop, shopBankAccountName } from "../ledger/ledgerShopOpts.js";
@@ -65,6 +65,15 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
   // Form banner only while actively resumed — not on blank/PO bill while Hold sits in storage.
   const piSuspendedNotice = (piView === "form" && !editInvoiceId && !!piSuspendedResume && piHeldInStorage);
   const piListHeldNotice = piView === "list" && piSubTab === "invoices" && piHeldInStorage;
+  // Preview only (writes nothing): what applying this supplier's open return credit would do.
+  const vendorReturnCreditPlan = (p) => planSettleLeftoverReturnCredits({
+    returns: billReturns,
+    invoices: piMoneyInvoices,
+    vendorId: p.id || null,
+    vendorName: p.name || "",
+    partyIdKey: "vendorId",
+    partyNameKey: "vendorName",
+  });
   const applyVendorReturnCreditSettle = async (p) => {
     const plan = await settleLeftoverVendorReturnCredits({
       returns: billReturns,
@@ -220,7 +229,8 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                 prefill={pmtEditSnapshot || (prefParty ? { ...prefParty, invoiceId:pmtPrefillInvoiceId } : null)}
                 initialViewId={pmtView==="detail" ? (selVoucher?.id||null) : null}
                 saving={pmtSaving}
-                onPrepareParty={(p)=>applyVendorReturnCreditSettle(p)}
+                getReturnCreditPlan={vendorReturnCreditPlan}
+                onApplyReturnCredit={(p)=>applyVendorReturnCreditSettle(p)}
                 onSave={async (d)=>{
                   const created = await piSavePaymentVoucher({ editId:d.editId||null, vendorId:d.partyId, vendorName:d.partyName, vendorMobile:d.partyMobile, method:d.method, paymentDate:d.date, note:d.note, chequeNo:d.chequeNo, chequeBank:d.chequeBank, chequeDate:d.chequeDate, chequeReceivedBy:d.chequeReceivedBy, vendorReceiptNo:d.vendorReceiptNo, chequeMonth:d.chequeMonth, refNo:d.refNo, refBank:d.refBank, refDate:d.refDate, discountAmount:d.discountAmount, allocations:d.allocations }, { stayOpen:true });
                   return created ? toVoucherView(withSupRefs(created),"payment") : null;
@@ -248,7 +258,8 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
               amountWords={(n)=>`${amountToWordsAED(n)} Only`}
               initialVendorId={chqWizard.vendorId}
               saving={pmtSaving}
-              onPrepareVendor={(p)=>applyVendorReturnCreditSettle(p)}
+              getReturnCreditPlan={vendorReturnCreditPlan}
+              onApplyReturnCredit={(p)=>applyVendorReturnCreditSettle(p)}
               onSave={(payload)=>piSavePaymentVoucher(payload, { stayOpen:true })}
               onPrintCheque={onOpenChequePrinter ? (v)=>{ setChqWizard(null); openVoucherInChequePrinter(v); } : undefined}
               onPrintVoucher={(v)=>printChequePaymentVoucher(v)}
