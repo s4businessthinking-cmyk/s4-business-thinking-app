@@ -190,10 +190,17 @@ export function invoiceAfterAdvanceShortfall(inv, shortfall) {
   return { amountPaid, balanceDue, status, settleKind, advanceApplied };
 }
 
-/** Live return refund credit still on the party (not yet applied to a bill). Vendor or customer. */
+/**
+ * Return credit the party can still use on a bill: only a refund kept as an advance (refundMode "advance"). Any other
+ * refund was paid in cash - the ledger posts it through its voucher or the return itself - so using it again would
+ * count the same money twice. An old return that was really never paid becomes usable through "Convert to advance".
+ */
+export const isUsableReturnCredit = (r) => !!r && r.status !== "cancelled" && isAdvanceRefund(r) && n2(r.refundAmount) > 0.009;
+
+/** Usable return credit still on the party (not yet applied to a bill). Vendor or customer. */
 export function partyReturnCredit(returns, partyId, partyName) {
   return r2((returns || []).reduce((t, r) => {
-    if (!r || r.status === "cancelled" || !(n2(r.refundAmount) > 0.009)) return t;
+    if (!isUsableReturnCredit(r)) return t;
     const match = partyId ? r.partyId === partyId : !!partyName && r.partyName === partyName;
     return match ? t + n2(r.refundAmount) : t;
   }, 0));
@@ -204,13 +211,13 @@ export function vendorReturnCredit(returns, vendorId, vendorName) {
   return partyReturnCredit(returns, vendorId, vendorName);
 }
 
-/** Oldest-first slices of live return refund credit (vendor or customer). */
+/** Oldest-first slices of usable return credit (vendor or customer, see isUsableReturnCredit). */
 export function takePartyReturnCredits(returns, partyId, partyName, amount) {
   let left = r2(amount);
   const out = [];
   if (!(left > 0.009)) return out;
   const list = (returns || [])
-    .filter((r) => r && r.status !== "cancelled" && n2(r.refundAmount) > 0.009)
+    .filter(isUsableReturnCredit)
     .filter((r) => (partyId ? r.partyId === partyId : !!partyName && r.partyName === partyName))
     .sort((a, b) => String(a.returnDate || a.createdAt || "").localeCompare(String(b.returnDate || b.createdAt || "")));
   for (const r of list) {
@@ -288,7 +295,7 @@ function mergeAllocations(prev, add) {
 }
 
 /**
- * Move leftover purchase-return refund credit onto the same vendor's other open bills (oldest first).
+ * Move usable purchase-return credit (advance) onto the same vendor's other open bills (oldest first).
  * Used when opening the cheque/payment wizard so last-balance / month cheque already shows the net.
  */
 export function planSettleLeftoverReturnCredits({
@@ -304,7 +311,7 @@ export function planSettleLeftoverReturnCredits({
   const returnPatches = [];
 
   const list = (returns || [])
-    .filter((r) => r && r.status !== "cancelled" && n2(r.refundAmount) > 0.009)
+    .filter(isUsableReturnCredit)
     .filter((r) => (vendorId ? r.partyId === vendorId : !!vendorName && r.partyName === vendorName))
     .sort((a, b) => String(a.returnDate || a.createdAt || "").localeCompare(String(b.returnDate || b.createdAt || "")));
 

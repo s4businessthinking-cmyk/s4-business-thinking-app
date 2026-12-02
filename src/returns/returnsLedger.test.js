@@ -69,13 +69,13 @@ describe("party return settlement → cheque/last balance", () => {
     assert.equal(plan.refundAmount, 20);
   });
 
-  it("planSettleLeftoverReturnCredits moves old refundAmount onto open bills", () => {
+  it("planSettleLeftoverReturnCredits moves an advance onto open bills", () => {
     const invoices = [
       { id: "paid", vendorId: "v1", vendorName: "V", status: "paid", grandTotal: 100, amountPaid: 100, balanceDue: 0, invoiceDate: "2026-01-01" },
       { id: "due", vendorId: "v1", vendorName: "V", status: "confirmed", grandTotal: 60, amountPaid: 0, balanceDue: 60, invoiceDate: "2026-01-10" },
     ];
     const returns = [
-      { id: "pr1", status: "confirmed", partyId: "v1", partyName: "V", invoiceId: "paid", invoiceNo: "PI1", appliedToInvoice: 0, refundAmount: 40, returnDate: "2026-01-15" },
+      { id: "pr1", status: "confirmed", partyId: "v1", partyName: "V", invoiceId: "paid", invoiceNo: "PI1", appliedToInvoice: 0, refundAmount: 40, returnDate: "2026-01-15", refundMode: "advance" },
     ];
     assert.equal(vendorReturnCredit(returns, "v1", "V"), 40);
     const plan = planSettleLeftoverReturnCredits({ returns, invoices, vendorId: "v1", vendorName: "V" });
@@ -106,7 +106,7 @@ describe("party return settlement → cheque/last balance", () => {
       { id: "due", vendorId: "v1", vendorName: "V", status: "confirmed", grandTotal: 40, amountPaid: 0, balanceDue: 40, invoiceDate: "2026-01-10" },
     ];
     const returns = [
-      { id: "pr1", status: "confirmed", partyId: "v1", partyName: "V", invoiceId: "paid", invoiceNo: "PI1", appliedToInvoice: 0, refundAmount: 40, returnDate: "2026-01-15" },
+      { id: "pr1", status: "confirmed", partyId: "v1", partyName: "V", invoiceId: "paid", invoiceNo: "PI1", appliedToInvoice: 0, refundAmount: 40, returnDate: "2026-01-15", refundMode: "advance" },
     ];
     const leftover = planSettleLeftoverReturnCredits({ returns, invoices, vendorId: "v1", vendorName: "V" });
     assert.equal(leftover.invoicePatches[0].id, "due");
@@ -114,15 +114,35 @@ describe("party return settlement → cheque/last balance", () => {
     assert.equal(leftover.invoicePatches[0].status, "paid");
     assert.equal(leftover.invoicePatches[0].settleKind, "return");
   });
+
+  it("planSettleLeftoverReturnCredits never touches a refund already paid in cash", () => {
+    const invoices = [
+      { id: "paid", vendorId: "v1", vendorName: "V", status: "paid", grandTotal: 100, amountPaid: 100, balanceDue: 0, invoiceDate: "2026-01-01" },
+      { id: "due", vendorId: "v1", vendorName: "V", status: "confirmed", grandTotal: 60, amountPaid: 0, balanceDue: 60, invoiceDate: "2026-01-10" },
+    ];
+    const returns = [
+      // old shape: no refundMode = paid (live voucher or not); a paid-out advance; a cancelled advance
+      { id: "old1", status: "confirmed", partyId: "v1", partyName: "V", invoiceId: "paid", appliedToInvoice: 0, refundAmount: 40, refundVoucherId: "pv1", refundVoucherCol: "purchasePayments", returnDate: "2026-01-15" },
+      { id: "old2", status: "confirmed", partyId: "v1", partyName: "V", invoiceId: "paid", appliedToInvoice: 0, refundAmount: 15, returnDate: "2026-01-16" },
+      { id: "paidOut", status: "confirmed", partyId: "v1", partyName: "V", invoiceId: "paid", appliedToInvoice: 0, refundAmount: 20, refundMode: "paid", refundPaidDate: "2026-01-20", refundVoucherId: "pv2", returnDate: "2026-01-17" },
+      { id: "gone", status: "cancelled", partyId: "v1", partyName: "V", invoiceId: "paid", appliedToInvoice: 0, refundAmount: 30, refundMode: "advance", returnDate: "2026-01-18" },
+    ];
+    assert.equal(vendorReturnCredit(returns, "v1", "V"), 0);
+    const plan = planSettleLeftoverReturnCredits({ returns, invoices, vendorId: "v1", vendorName: "V" });
+    assert.deepEqual(plan, { invoicePatches: [], returnPatches: [] });
+  });
 });
 
 describe("apply leftover return credit onto next SI/PI", () => {
-  it("partyReturnCredit sums live refundAmount for the party only", () => {
+  it("partyReturnCredit sums unpaid advances for the party only", () => {
     const returns = [
-      { id: "a", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 30 },
-      { id: "b", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 20 },
-      { id: "c", status: "cancelled", partyId: "c1", partyName: "A", refundAmount: 99 },
-      { id: "d", status: "confirmed", partyId: "c2", partyName: "B", refundAmount: 40 },
+      { id: "a", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 30, refundMode: "advance" },
+      { id: "b", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 20, refundMode: "advance" },
+      { id: "c", status: "cancelled", partyId: "c1", partyName: "A", refundAmount: 99, refundMode: "advance" },
+      { id: "d", status: "confirmed", partyId: "c2", partyName: "B", refundAmount: 40, refundMode: "advance" },
+      { id: "e", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 70 },
+      { id: "f", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 10, refundMode: "paid" },
+      { id: "g", status: "confirmed", partyId: "c1", partyName: "A", refundAmount: 0, refundMode: "advance" },
     ];
     assert.equal(partyReturnCredit(returns, "c1", "A"), 50);
     assert.equal(partyReturnCredit(returns, null, "A"), 50);
@@ -132,10 +152,12 @@ describe("apply leftover return credit onto next SI/PI", () => {
   it("planApplyReturnCreditToInvoice oldest-first and keeps appliedAllocations for ledger sumApplied", () => {
     const returns = [
       { id: "r2", status: "confirmed", partyId: "c1", partyName: "A", invoiceId: "old", invoiceNo: "SI-OLD",
-        appliedToInvoice: 10, refundAmount: 25, returnDate: "2026-02-01",
+        appliedToInvoice: 10, refundAmount: 25, returnDate: "2026-02-01", refundMode: "advance",
         appliedAllocations: [{ invoiceId: "old", invoiceNo: "SI-OLD", amount: 10 }] },
       { id: "r1", status: "confirmed", partyId: "c1", partyName: "A", invoiceId: "src", invoiceNo: "SI-SRC",
-        appliedToInvoice: 0, refundAmount: 40, returnDate: "2026-01-01" },
+        appliedToInvoice: 0, refundAmount: 40, returnDate: "2026-01-01", refundMode: "advance" },
+      { id: "r0", status: "confirmed", partyId: "c1", partyName: "A", invoiceId: "src", invoiceNo: "SI-SRC",
+        appliedToInvoice: 0, refundAmount: 90, returnDate: "2025-12-01", refundVoucherId: "rv0" },
     ];
     const plan = planApplyReturnCreditToInvoice({
       returns, partyId: "c1", partyName: "A",

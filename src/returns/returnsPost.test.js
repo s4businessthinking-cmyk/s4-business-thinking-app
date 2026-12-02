@@ -249,3 +249,15 @@ test("a supplier advance is used on the next purchase bill without cash", async 
   assert.deepEqual(after.appliedAllocations, [{ invoiceId: "pi2", invoiceNo: "PI-2", supplierInvoiceNo: "", amount: 50 }]);
   assert.equal(globalThis.__store.has("purchasePayments"), false);
 });
+
+test("applying credit to a bill skips refunds already paid and never cancels their voucher", async () => {
+  globalThis.__store = new Map();
+  const paidPr = { id: "pr0", status: "confirmed", returnNo: "PR-0", returnDate: "2026-11-01", invoiceId: "pi1", partyId: "v1", partyName: "Gulf",
+    total: 100, appliedToInvoice: 0, appliedAllocations: [], refundAmount: 100, refundMethod: "cash", refundVoucherId: "pv0", refundVoucherCol: "purchasePayments" };
+  globalThis.__store.set("purchaseReturns", new Map([["pr0", paidPr]]));
+  globalThis.__store.set("purchasePayments", new Map([["pv0", { id: "pv0", status: "active", isRefund: true, totalAmount: 100 }]]));
+  const plan = await applyPartyReturnCreditToInvoice({ returns: [paidPr], partyId: "v1", partyName: "Gulf", invoiceId: "pi2", invoiceNo: "PI-2", amount: 100, returnCol: "purchaseReturns", user });
+  assert.equal(plan.applied, 0);
+  assert.equal(stored("purchasePayments", "pv0").status, "active");
+  assert.deepEqual([stored("purchaseReturns", "pr0").refundAmount, stored("purchaseReturns", "pr0").refundVoucherId], [100, "pv0"]);
+});
