@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
-import { offlineCreate, offlineGetById, offlinePatch, offlineRemove } from "../offline/offlineRepository";
+import { offlineCreate, offlineGetById, offlineList, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { subscribeShopCollection } from "../offline/realtimeSync";
 import { printWithSettings } from "../print/printSettings.js";
 import WhatsAppButton from "../share/WhatsAppButton.jsx";
@@ -10,7 +10,8 @@ import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
 import { useEscapeKey } from "../components/WindowChrome.jsx";
 import { isBranchTransferBill } from "../branch-transfer/branchTransferDomain.js";
-import { averageCosts } from "../reports/averageCost.js";
+import { savedAverageCost } from "../reports/averageCost.js";
+import { rowsOf } from "../inventory/stockFromInvoices";
 import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, billVatPerc, grnLabel, planPartyReturnSettlement, poGrnFieldsFromInvoice, returnedQtyByLine, validateReturnItems, validateValueNote, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
@@ -279,13 +280,14 @@ export default function ReturnsTab({
     if (!ids.length) return;
     const live = livePurchasesOf(invoices, shopId).filter((inv) => inv.source !== "openingBalance");
     const livePr = liveReturnsOf(returnList, shopId);
+    const adjustments = rowsOf(await offlineList("stockAdjustments").catch(() => []));
     for (const pid of ids) {
       try {
         const rec = await offlineGetById("products", pid).catch(() => null);
         const prod = rec?.data || (products || []).find((p) => p.id === pid);
         if (!prod) continue;
-        const avg = averageCosts([{ ...prod, id: pid }], live, undefined, livePr).get(pid);
-        if (!(avg > 0)) continue;
+        const avg = savedAverageCost({ ...prod, id: pid }, live, livePr, adjustments, shopId);
+        if (avg == null) continue;
         const next = String(parseFloat(avg.toFixed(4)));
         if (Math.abs(avg - (Number(prod.averageCost) || 0)) < 0.0001) continue;
         await offlinePatch("products", pid, { averageCost: next, updatedAt: new Date().toISOString() }, prod, { deferPersist: true });

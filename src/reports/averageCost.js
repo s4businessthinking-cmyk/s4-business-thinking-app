@@ -56,3 +56,11 @@ export function averageCosts(products, purchases, upTo, purchaseReturns = [], ad
   acc.forEach((a, id) => out.set(id, a.qty > 0 && a.value > 0 ? a.value / a.qty : a.fallback));
   return out;
 }
+
+// Avg. Cost saved on a product after a purchase or return: the same average the closing stock uses, so the product
+// screen and the balance sheet agree. null when there is nothing to average.
+export function savedAverageCost(product, purchases, purchaseReturns = [], adjustments = [], shopId = "") {
+  if (!product?.id) return null;
+  const avg = averageCosts([product], purchases, undefined, purchaseReturns, adjustments, shopId).get(product.id);
+  return avg > 0 ? avg : null;
+}

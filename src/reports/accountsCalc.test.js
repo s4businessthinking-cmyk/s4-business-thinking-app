@@ -15,7 +15,7 @@ await build({
   stdin: {
     contents: [
       'export { computeAccounts, stockEffects } from "./accountsCalc.js";',
-      'export { averageCosts } from "./averageCost.js";',
+      'export { averageCosts, savedAverageCost } from "./averageCost.js";',
       'export { buildGlobalLedger, balances } from "../ledger/globalLedger.js";',
       'export { buildBalanceSheet, profitReconcile } from "./balanceSheet.js";',
       'export { computeStockMap } from "../inventory/stockFromInvoices.js";',
@@ -28,7 +28,7 @@ await build({
   },
   bundle: true, format: "esm", platform: "node", outfile: outFile, logLevel: "silent", loader: { ".js": "jsx", ".jsx": "jsx" }, jsx: "automatic",
 });
-const { computeAccounts, stockEffects, averageCosts, buildGlobalLedger, balances, buildBalanceSheet, profitReconcile, computeStockMap, fifoRun, unitCostsAt, valuationMethodOf, computeVat, buildInternalPurchaseInvoice, buildConvertItems } = await import(pathToFileURL(outFile).href);
+const { computeAccounts, stockEffects, averageCosts, buildGlobalLedger, balances, buildBalanceSheet, profitReconcile, computeStockMap, fifoRun, unitCostsAt, valuationMethodOf, computeVat, buildInternalPurchaseInvoice, buildConvertItems, savedAverageCost } = await import(pathToFileURL(outFile).href);
 test.after(() => rmSync(outDir, { recursive: true, force: true }));
 
 const S = "s1";
@@ -330,4 +330,25 @@ test("loosening saved before the cost split is valued exactly as before", () => 
   const opts = { products: paintProducts, shopId: S, from: FROM, to: TO, avg: before };
   assert.equal(stockEffects(data.extras, opts).adjustLoss, 0.66, "the Box out at 0.656, the Pcs in with no purchase cost");
   assert.equal(profitReconcile(paintPl(data).netProfit, paintSheet(data).profit).difference, 0);
+});
+
+test("Avg. Cost saved after a purchase and a purchase return that follow a costed loosening equals the closing-stock average", () => {
+  const pcsBuy = { id: "pi-p", shopId: S, status: "confirmed", invoiceNo: "PI-P", invoiceDate: "2026-11-12", vendorName: "Gulf", paymentMethod: "cash", amountPaid: 0.5, grandTotal: 0.5, totalTax: 0, items: [{ productId: "pcs", qty: 10, unit: "Pcs", lineTotal: 0.5 }] };
+  const pcsReturn = { id: "pr-p", shopId: S, status: "confirmed", returnNo: "PR-P", returnDate: "2026-11-15", invoiceId: "pi-p", vendorName: "Gulf", total: 0.1, totalVat: 0, refundAmount: 0, items: [{ productId: "pcs", qty: 2, unit: "Pcs", amount: 0.1, vatAmt: 0 }] };
+  const base = paintData(looseningOf(true));
+  const data = { ...base, purchaseInvoices: [paintBuy, pcsBuy], extras: { ...base.extras, purchaseReturns: [pcsReturn] }, purchaseReturns: [pcsReturn] };
+  const closingAvg = unitCostsAt("average", paintProducts, data, { shopId: S, upTo: TO });
+  const afterPurchase = savedAverageCost(paintPcs, [paintBuy, pcsBuy], [], data.extras.stockAdjustments, S);
+  assert.ok(Math.abs(afterPurchase - (24 * 0.0273 + 0.5) / 34) < 1e-9, "the 24 loosened pieces and the 10 bought ones average together");
+  const afterReturn = savedAverageCost(paintPcs, [paintBuy, pcsBuy], [pcsReturn], data.extras.stockAdjustments, S);
+  assert.ok(Math.abs(afterReturn - closingAvg.get("pcs")) < 1e-9);
+  assert.ok(Math.abs(savedAverageCost(paintBox, [paintBuy, pcsBuy], [pcsReturn], data.extras.stockAdjustments, S) - closingAvg.get("box")) < 1e-9);
+  assert.equal(profitReconcile(paintPl(data).netProfit, paintSheet(data).profit).difference, 0);
+});
+
+test("Avg. Cost saved with no costed loosening is the same as before", () => {
+  const old = paintData(looseningOf(false));
+  assert.equal(savedAverageCost(paintPcs, [paintBuy], [], old.extras.stockAdjustments, S), null, "no purchase and no costed pieces: nothing to save, as before");
+  assert.equal(savedAverageCost(paintBox, [paintBuy], [], old.extras.stockAdjustments, S), averageCosts([paintBox], [paintBuy], undefined, []).get("box"));
+  assert.equal(savedAverageCost(paintBox, [paintBuy], [], [], S), averageCosts([paintBox], [paintBuy], undefined, []).get("box"));
 });

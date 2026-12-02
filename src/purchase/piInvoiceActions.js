@@ -11,7 +11,7 @@ import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { piCalcLine, piCalcTotals } from "./purchaseShared.js";
 import { pricingPatchFromLanding } from "../product-master/pricingFromLanding.js";
 import { unitFactorFor } from "../inventory/unitConversion";
-import { averageCosts } from "../reports/averageCost.js";
+import { savedAverageCost } from "../reports/averageCost.js";
 import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { serialLineProblems, serialProblemText, serialSettingsOf, splitSerials } from "../sales-invoice/serialRules.js";
 import { invoicePaymentBankField } from "../ledger/ledgerShopOpts.js";
@@ -309,13 +309,14 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     if (!ids.length) return true;
     const live = livePurchasesOf(purchaseList, shopId).filter((inv) => inv.source !== "openingBalance");
     const livePr = liveReturnsOf(billReturns, shopId);
+    const adjustments = shopDocs(await offlineList("stockAdjustments").catch(() => null), shopId);
     for (const pid of ids) {
       try {
         const rec = await offlineGetById("products", pid).catch(() => null);
         const prod = rec?.data || products.find((p) => p.id === pid);
         if (!prod) continue;
-        const avg = averageCosts([{ ...prod, id: pid }], live, undefined, livePr).get(pid);
-        if (!(avg > 0)) continue;
+        const avg = savedAverageCost({ ...prod, id: pid }, live, livePr, adjustments, shopId);
+        if (avg == null) continue;
         const next = String(parseFloat(avg.toFixed(4)));
         if (Math.abs(avg - (Number(prod.averageCost) || 0)) < 0.0001) continue;
         const patch = { averageCost: next, updatedAt: new Date().toISOString() };
