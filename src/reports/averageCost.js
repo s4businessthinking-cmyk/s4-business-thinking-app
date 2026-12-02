@@ -1,9 +1,12 @@
 // Shared by the reports and the purchase screens, so the Avg. Cost shown on a product is the one the reports use.
 import { itemBaseQty } from "../inventory/unitConversion.js";
 import { n, dayOf } from "./reportFilters.js";
+import { adjustmentDay } from "../inventory/stockMovements.js";
+import { hasConvertCost } from "../returns/stockConvert.js";
 
 // Weighted average purchase cost per base unit up to a date: opening stock at its rate plus every confirmed purchase (VAT excluded), minus purchase returns.
-export function averageCosts(products, purchases, upTo, purchaseReturns = []) {
+// adjustments: pieces put in by a loosening / bundling saved with its cost split count like a purchase at that cost.
+export function averageCosts(products, purchases, upTo, purchaseReturns = [], adjustments = [], shopId = "") {
   const acc = new Map();
   (products || []).forEach((p) => {
     const q = n(p.openingStock);
@@ -21,6 +24,19 @@ export function averageCosts(products, purchases, upTo, purchaseReturns = []) {
       const a = acc.get(it.productId);
       a.qty += q;
       a.value += net > 0 ? net : 0;
+    });
+  });
+  (adjustments || []).forEach((adj) => {
+    if (!adj || adj.isDeleted || adj.deleted || adj.status !== "confirmed" || !hasConvertCost(adj)) return;
+    if (shopId && adj.shopId && adj.shopId !== shopId) return;
+    if (upTo && adjustmentDay(adj) > upTo) return;
+    adj.items.forEach((it) => {
+      if (it.direction !== "in" || !it.productId || !acc.has(it.productId)) return;
+      const q = itemBaseQty(it, productById.get(it.productId));
+      if (q <= 0) return;
+      const a = acc.get(it.productId);
+      a.qty += q;
+      a.value += q * Number(it.unitCost);
     });
   });
   (purchaseReturns || []).forEach((ret) => {

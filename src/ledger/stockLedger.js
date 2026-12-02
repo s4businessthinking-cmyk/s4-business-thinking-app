@@ -12,6 +12,7 @@ import { addAdjustments, addWarrantyClaims, adjustmentDay, warrantyStockDay } fr
 import { averageCosts } from "../reports/averageCost.js";
 import { fifoPeriod, fifoRun } from "../reports/stockValuation.js";
 import { r2, livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
+import { hasConvertCost } from "../returns/stockConvert.js";
 
 export const STOCK_ADJUSTMENT_ACCOUNT = "Stock Adjustment";
 export const WARRANTY_STOCK_ACCOUNT = "Warranty Replacement Stock";
@@ -30,13 +31,14 @@ export function stockLedgerEntries(data, { shopId = "", products = [], method = 
   const purchRet = liveReturnsOf(pick("purchaseReturns"), shopId);
   const avgByDay = new Map();
   const avgAt = (day) => {
-    if (!avgByDay.has(day)) avgByDay.set(day, averageCosts(products, purchases, day, purchRet));
+    if (!avgByDay.has(day)) avgByDay.set(day, averageCosts(products, purchases, day, purchRet, pick("stockAdjustments"), shopId));
     return avgByDay.get(day);
   };
-  const valueOf = (moved, day) => {
+  // inCost: a costed loosening / bundling puts its pieces in at the saved cost (accountsCalc stockEffects does the same).
+  const valueOf = (moved, day, inCost = null) => {
     const avg = avgAt(day);
     let t = 0;
-    moved.forEach((q, id) => { if (productById.has(id)) t += q * (avg.get(id) || 0); });
+    moved.forEach((q, id) => { if (productById.has(id)) t += q * (inCost?.has(id) ? inCost.get(id) : avg.get(id) || 0); });
     return r2(t);
   };
   const out = [];
@@ -45,7 +47,8 @@ export function stockLedgerEntries(data, { shopId = "", products = [], method = 
     addAdjustments([adj], shopId, moved, productById);
     const day = adjustmentDay(adj);
     if (!moved.size || !day) return;
-    const value = fifoByDoc ? r2(fifoByDoc.get(adj.id) || 0) : r2(-valueOf(moved, day));
+    const inCost = hasConvertCost(adj) ? new Map(adj.items.filter((it) => it.direction === "in").map((it) => [it.productId, Number(it.unitCost)])) : null;
+    const value = fifoByDoc ? r2(fifoByDoc.get(adj.id) || 0) : r2(-valueOf(moved, day, inCost));
     if (value === 0) return;
     out.push({ kind: "stockAdjust", date: day, no: adj.adjustNo || "", col: "stockAdjustments", id: adj.id, narration: [adj.reason, adj.note].filter(Boolean).join(" · "), value });
   });

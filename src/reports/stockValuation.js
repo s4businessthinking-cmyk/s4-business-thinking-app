@@ -164,7 +164,7 @@ export function fifoRun(products, data, { shopId = "", upTo = "" } = {}) {
 export function unitCostsAt(method, products, data, { shopId = "", upTo = "" } = {}) {
   if (method === "fifo") return fifoRun(products, data, { shopId, upTo }).unitCost;
   const purchases = livePurchasesOf(data?.purchaseInvoices || data?.rows?.purchaseInvoices, shopId).filter((inv) => inv.source !== "openingBalance");
-  return averageCosts(products, purchases, upTo, liveReturnsOf(pick(data, "purchaseReturns"), shopId));
+  return averageCosts(products, purchases, upTo, liveReturnsOf(pick(data, "purchaseReturns"), shopId), pick(data, "stockAdjustments"), shopId);
 }
 
 /** FIFO P&L pieces for [from, to]: cost of goods sold (sales less returns, with shortfall true-ups), write-off and warranty values. */

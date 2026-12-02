@@ -54,7 +54,7 @@ export default function GroupViewPanel({ lang = "en", shopId, data, products = [
     if (!data || !bt) return null;
     const shopQty = computeStockMap(products, data.purchaseInvoices, data.salesInvoices, shopId, data.deliveryNotes, data.extras);
     const purchases = livePurchasesOf(data.purchaseInvoices, shopId).filter((inv) => inv.source !== "openingBalance");
-    const cost = method === "fifo" ? unitCostsAt("fifo", products, data, { shopId }) : averageCosts(products, purchases, "", liveReturnsOf(data.extras?.purchaseReturns, shopId));
+    const cost = method === "fifo" ? unitCostsAt("fifo", products, data, { shopId }) : averageCosts(products, purchases, "", liveReturnsOf(data.extras?.purchaseReturns, shopId), data.extras?.stockAdjustments, shopId);
     const rows = branchStock(bt.balances, branchSalesMap(products, data.salesInvoices, data.deliveryNotes, shopId), shopQty, bt.branches).rows;
     return stockByBranch(cols, rows, shopQty, cost);
   }, [data, bt, products, shopId, cols]);

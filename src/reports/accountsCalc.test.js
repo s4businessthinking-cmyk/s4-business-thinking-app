@@ -22,12 +22,13 @@ await build({
       'export { fifoRun, unitCostsAt, valuationMethodOf } from "./stockValuation.js";',
       'export { computeVat } from "./taxDomain.js";',
       'export { buildInternalPurchaseInvoice } from "../branch-transfer/branchTransferDomain.js";',
+      'export { buildConvertItems } from "../returns/stockConvert.js";',
     ].join("\n"),
     resolveDir: here, loader: "js",
   },
   bundle: true, format: "esm", platform: "node", outfile: outFile, logLevel: "silent", loader: { ".js": "jsx", ".jsx": "jsx" }, jsx: "automatic",
 });
-const { computeAccounts, stockEffects, averageCosts, buildGlobalLedger, balances, buildBalanceSheet, profitReconcile, computeStockMap, fifoRun, unitCostsAt, valuationMethodOf, computeVat, buildInternalPurchaseInvoice } = await import(pathToFileURL(outFile).href);
+const { computeAccounts, stockEffects, averageCosts, buildGlobalLedger, balances, buildBalanceSheet, profitReconcile, computeStockMap, fifoRun, unitCostsAt, valuationMethodOf, computeVat, buildInternalPurchaseInvoice, buildConvertItems } = await import(pathToFileURL(outFile).href);
 test.after(() => rmSync(outDir, { recursive: true, force: true }));
 
 const S = "s1";
@@ -278,4 +279,55 @@ test("loosening saved with its cost split moves no profit; older loosening witho
   assert.equal(stockEffects({ stockAdjustments: [{ ...costed, status: "cancelled" }] }, opts).adjustLoss, 0);
   const damage = { id: "sa9", shopId: S, status: "confirmed", adjustDate: "2026-11-10", reason: "damage", items: [{ productId: "box", qty: 1, unit: "Box", direction: "out", unitCost: 1 }] };
   assert.equal(stockEffects({ stockAdjustments: [damage] }, opts).adjustLoss, 120, "only convert adjustments use the saved cost");
+});
+
+// Box bought at an average of 0.656 though its landing cost says 2.436; one Box opened into 24 Pcs, then 12 Pcs sold.
+const paintBox = { id: "box", name: "Spray Paint 02 White", unit: "BOX", openingStock: 0, landingCost: 2.436, averageCost: 0.656 };
+const paintPcs = { id: "pcs", name: "Spray Paint 02 White", unit: "Pcs", openingStock: 0 };
+const paintProducts = [paintBox, paintPcs];
+const paintBuy = { id: "pi-b", shopId: S, status: "confirmed", invoiceNo: "PI-B", invoiceDate: "2026-11-01", vendorName: "Gulf", paymentMethod: "cash", amountPaid: 6.56, grandTotal: 6.56, totalTax: 0, items: [{ productId: "box", qty: 10, unit: "BOX", lineTotal: 6.56 }] };
+const pcsSale = { id: "si-p", shopId: S, status: "paid", invoiceNo: "SI-P", invoiceDate: "2026-11-20", customerName: "Walk-in", paymentMethod: "cash", amountPaid: 1.2, grandTotal: 1.2, totalVat: 0, items: [{ productId: "pcs", qty: 12, unit: "Pcs", unitPrice: 0.1, lineTotal: 1.2 }] };
+const looseningOf = (costed) => {
+  const built = buildConvertItems("loosen", { productId: "box", name: paintBox.name, unit: "BOX" }, 1, [{ productId: "pcs", name: paintPcs.name, unit: "Pcs", per: 24 }], null, costed ? (id) => (id === "box" ? paintBox.averageCost : 0) : null);
+  return { id: "pl1", shopId: S, kind: "loosen", status: "confirmed", adjustNo: "PL-0001", adjustDate: "2026-11-10", items: built.items };
+};
+const paintData = (adjustment) => {
+  const extras = { salesReturns: [], purchaseReturns: [], stockAdjustments: [adjustment], goodsReceipts: [], warrantyClaims: [] };
+  return { salesInvoices: [pcsSale], purchaseInvoices: [paintBuy], deliveryNotes: [], extras, ...extras, receipts: [], payments: [], expenses: [], accountVouchers: [] };
+};
+// The balance sheet the way BalanceSheetReport builds it: ledger balances plus stock at unitCostsAt("average").
+const paintSheet = (data) => {
+  const ledger = buildGlobalLedger(data, { shopId: S, products: paintProducts, expenseLabel: () => "Rent" });
+  const qty = computeStockMap(paintProducts, data.purchaseInvoices, data.salesInvoices, S, data.deliveryNotes, data.extras);
+  const cost = unitCostsAt("average", paintProducts, data, { shopId: S, upTo: TO });
+  let closing = 0;
+  qty.forEach((q, id) => { if (q > 0) closing += q * (cost.get(id) || 0); });
+  return buildBalanceSheet({ accounts: ledger.accounts, bal: balances(ledger.postings, TO), closingStock: closing, openingStock: 0 });
+};
+const paintPl = (data) => computeAccounts(data, { products: paintProducts, shopId: S, from: FROM, to: TO, bn: false });
+
+test("costed loosening at the average cost: no loosening profit, P&L and balance sheet agree, Pcs sold at the split cost", () => {
+  const adj = looseningOf(true);
+  assert.equal(adj.items[0].unitCost, 0.656, "the Box goes out at its average, not the 2.436 landing cost");
+  assert.equal(adj.items[1].unitCost, 0.0273);
+  const data = paintData(adj);
+  const pl = paintPl(data);
+  assert.equal(pl.stockAdjustLoss, 0);
+  const avg = averageCosts(paintProducts, [paintBuy], TO, [], data.extras.stockAdjustments, S);
+  assert.ok(Math.abs(avg.get("box") - 0.656) < 1e-9);
+  assert.ok(Math.abs(avg.get("pcs") - 0.0273) < 1e-9, "the pieces carry the Box cost into their average");
+  assert.ok(Math.abs(pl.grossProfit - (1.2 - 12 * 0.0273)) < 1e-9, "12 Pcs sold cost 12 x 0.0273");
+  assert.equal(profitReconcile(pl.netProfit, paintSheet(data).profit).difference, 0);
+});
+
+test("loosening saved before the cost split is valued exactly as before", () => {
+  const adj = looseningOf(false);
+  assert.ok(adj.items.every((it) => !("unitCost" in it)));
+  const data = paintData(adj);
+  const before = averageCosts(paintProducts, [paintBuy], TO, []);
+  const after = averageCosts(paintProducts, [paintBuy], TO, [], data.extras.stockAdjustments, S);
+  assert.deepEqual([...after], [...before]);
+  const opts = { products: paintProducts, shopId: S, from: FROM, to: TO, avg: before };
+  assert.equal(stockEffects(data.extras, opts).adjustLoss, 0.66, "the Box out at 0.656, the Pcs in with no purchase cost");
+  assert.equal(profitReconcile(paintPl(data).netProfit, paintSheet(data).profit).difference, 0);
 });

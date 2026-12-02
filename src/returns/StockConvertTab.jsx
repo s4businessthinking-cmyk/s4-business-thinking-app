@@ -22,7 +22,8 @@ const localDay = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
-const costOf = (p) => n2(p?.landingCost) || n2(p?.averageCost);
+// Average cost, the one the stock valuation uses, so a loosening moves no value between products.
+const costOf = (p) => n2(p?.averageCost);
 
 const TEXT = {
   loosen: {

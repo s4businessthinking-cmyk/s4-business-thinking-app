@@ -6,11 +6,7 @@ import { journalPlByAccount, journalPlTotal } from "./journalPl.js";
 import { averageCosts } from "./averageCost.js";
 import { fifoPeriod, fifoRun } from "./stockValuation.js";
 import { n, dayOf, inRange, isLive, liveSalesOf, livePurchasesOf, liveReturnsOf, r2 } from "./reportFilters.js";
-import { CONVERT_KINDS } from "../returns/stockConvert.js";
-
-// A loosening / bundling saved with its cost split (every item carries unitCost) moves stock at that cost, not the average.
-const hasConvertCost = (adj) => Boolean(CONVERT_KINDS[adj?.kind]) && (adj.items || []).length > 0
-  && adj.items.every((it) => it?.unitCost != null && it.unitCost !== "" && Number.isFinite(Number(it.unitCost)));
+import { hasConvertCost } from "../returns/stockConvert.js";
 
 export { r2 } from "./reportFilters.js";
 
@@ -31,8 +27,9 @@ export function stockEffects(extras, { products = [], shopId, from, to, avg }) {
   const convertValue = adjIn.filter(hasConvertCost).reduce((t, a) => {
     const moved = new Map();
     addAdjustments([a], shopId, moved, productById);
-    const costById = new Map(a.items.map((it) => [it.productId, Number(it.unitCost)]));
-    return t + value(moved, (id) => costById.get(id) || 0);
+    // Taken out at the average (what the closing stock loses), put in at the saved cost (what averageCosts adds).
+    const inCost = new Map(a.items.filter((it) => it.direction === "in").map((it) => [it.productId, Number(it.unitCost)]));
+    return t + value(moved, (id) => (inCost.has(id) ? inCost.get(id) : avg.get(id) || 0));
   }, 0);
   const counted = (list, status) => list.filter((d) => d && !d.isDeleted && !d.deleted && d.status === status && (!shopId || !d.shopId || d.shopId === shopId)).length;
   return { adjustLoss: r2(-(value(adj) + convertValue)), warrantyGain: r2(value(wc)), adjustCount: counted(adjIn, "confirmed"), warrantyCount: counted(wcIn, "replaced") };
@@ -52,7 +49,7 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
   const productById = new Map(products.map((p) => [p.id, p]));
   const salesRet = liveReturnsOf(data.extras?.salesReturns, shopId);
   const purchRet = liveReturnsOf(data.extras?.purchaseReturns, shopId);
-  const avg = averageCosts(products, purchases, to, purchRet);
+  const avg = averageCosts(products, purchases, to, purchRet, data.extras?.stockAdjustments, shopId);
 
   const salesIn = sales.filter((inv) => inRange(dayOf(inv.invoiceDate), from, to));
   const purchIn = purchases.filter((inv) => inRange(dayOf(inv.invoiceDate), from, to));

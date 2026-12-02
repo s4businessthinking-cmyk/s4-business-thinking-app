@@ -41,6 +41,11 @@ export function buildConvertItems(kind, single, singleQty, lines, stockMap, cost
   };
 }
 
+// A loosening / bundling saved with its cost split: every item carries unitCost. Pieces come into stock (and into the
+// average cost) at that cost; older conversions without it are valued at the average like any adjustment.
+export const hasConvertCost = (adj) => Boolean(CONVERT_KINDS[adj?.kind]) && (adj.items || []).length > 0
+  && adj.items.every((it) => it?.unitCost != null && it.unitCost !== "" && Number.isFinite(Number(it.unitCost)));
+
 // How many of the part's unit one unit of the opened product holds, from a Selling Rates row ("1 Box = 24 Pcs") on
 // either product: a part-unit row on the opened product, or an opened-unit row on the part. null when neither has one.
 export function conversionPer(singleProduct, partProduct) {
