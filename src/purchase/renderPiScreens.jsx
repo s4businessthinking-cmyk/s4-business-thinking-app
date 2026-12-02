@@ -20,7 +20,7 @@ import { ProductTypeaheadInput } from "../components/ProductTypeaheadInput.jsx";
 import PurchaseInvoiceDesktopForm from "./PurchaseInvoiceDesktopForm.jsx";
 import { fmtDate } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
 import PartyAdvanceApply, { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
-import { partyReturnCredit } from "../returns/returnsDomain.js";
+import { partyReturnCredit, refundVoucherStatementFields } from "../returns/returnsDomain.js";
 import StockBadge from "../inventory/StockBadge.jsx";
 import { UAE_BANKS, amountToWordsAED } from "../cheque/chequeConfig.js";
 import { bankChoicesForShop, shopBankAccountName } from "../ledger/ledgerShopOpts.js";
@@ -191,7 +191,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
               partyCodes={Object.fromEntries((vendors||[]).filter(v=>v.vendorCode).map(v=>[v.id, v.vendorCode]))}
               partyTrns={Object.fromEntries((vendors||[]).filter(v=>v.trnNumber).map(v=>[v.id, v.trnNumber]))}
               invoices={piMoneyInvoices.map(inv=>({ id:inv.id, no:inv.invoiceNo, date:String(inv.invoiceDate||"").slice(0,10), partyId:inv.vendorId||null, partyName:inv.vendorName||"", partyMobile:inv.vendorMobile||"", total:inv.grandTotal, paid:inv.amountPaid, status:inv.status, ref:inv.supplierInvoiceNo||"", method:inv.paymentMethod, raw:inv }))}
-              vouchers={(canVendorPayments ? payments.map(p=>({ id:p.id, no:p.paymentNo, date:String(p.paymentDate||"").slice(0,10), partyId:p.vendorId||null, partyName:p.vendorName||"", partyMobile:p.vendorMobile||"", method:p.isRefund ? (p.method ? `${p.method} · Refund` : "Refund") : p.method, amount:p.totalAmount, status:p.status, allocations:p.isRefund ? [] : withSupRefs(p).allocations, raw:p })) : [])
+              vouchers={(canVendorPayments ? payments.map(p=>({ id:p.id, no:p.paymentNo, date:String(p.paymentDate||"").slice(0,10), partyId:p.vendorId||null, partyName:p.vendorName||"", partyMobile:p.vendorMobile||"", method:p.method, amount:p.totalAmount, ...(p.isRefund ? refundVoucherStatementFields(p) : {}), status:p.status, allocations:p.isRefund ? [] : withSupRefs(p).allocations, raw:p })) : [])
                 .concat(returnsAsLedgerVouchers(billReturns, "purchase"))}
               resumePartyKey={piLedgerPartyKey}
               onPartyKeyChange={(key)=>setPiLedgerPartyKey?.(key)}

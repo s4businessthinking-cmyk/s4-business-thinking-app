@@ -10,6 +10,7 @@ import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { generatePaymentVoucherHTML, printPaymentVoucher, siFmt2, siN2 } from "./salesInvoiceShared.js";
 import { voucherShareDoc, countryCodeOf } from "../share/whatsappDocShare.js";
 import { returnsAsLedgerVouchers } from "../returns/ReturnsTab.jsx";
+import { refundVoucherStatementFields } from "../returns/returnsDomain.js";
 import { siToday } from "./siHelpers.js";
 
 import { partyLedgerKey, partyLedgerKeyFromInvoice } from "../vouchers/partyLedgerMeta.js";
@@ -302,7 +303,7 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
           const allocations = (r.allocations||[]).filter(a=>visible.has(a.invoiceId));
           return allocations.length ? { ...r, allocations, totalAmount:allocations.reduce((s,a)=>s+siN2(a.amount),0) } : null;
         }).filter(Boolean);
-      })()).map(r=>({ id:r.id, no:r.receiptNo, date:String(r.receiptDate||"").slice(0,10), partyId:r.customerId||null, partyName:r.customerName||"", partyMobile:r.customerMobile||"", method:r.isRefund ? (r.method ? `${r.method} · Refund` : "Refund") : r.method, amount:r.totalAmount, status:r.status, allocations:r.isRefund ? [] : (r.allocations||[]), raw:r }))
+      })()).map(r=>({ id:r.id, no:r.receiptNo, date:String(r.receiptDate||"").slice(0,10), partyId:r.customerId||null, partyName:r.customerName||"", partyMobile:r.customerMobile||"", method:r.method, amount:r.totalAmount, ...(r.isRefund ? refundVoucherStatementFields(r) : {}), status:r.status, allocations:r.isRefund ? [] : (r.allocations||[]), raw:r }))
         .concat(returnsAsLedgerVouchers(isOwner ? billReturns : billReturns.filter(r=>invoices.some(inv=>inv.id===r.invoiceId)), "sales"))}
       resumePartyKey={siLedgerPartyKey}
       onPartyKeyChange={(key)=>setSiLedgerPartyKey?.(key)}

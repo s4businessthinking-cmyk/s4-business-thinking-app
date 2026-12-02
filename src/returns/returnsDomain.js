@@ -58,6 +58,19 @@ export function returnsAsLedgerVouchers(returns, kind) {
     });
 }
 
+/**
+ * Party statement amount and label of a refund voucher. One linked to a return (returnId) hands back the part of that
+ * return's credit the credit note row above leaves out (it shows only the applied part, or the unpaid advance), so it
+ * carries no amount of its own - the row stays for the record with the refunded amount in its label. A refund voucher
+ * with no return keeps its amount.
+ */
+export function refundVoucherStatementFields(v) {
+  const label = v?.method ? `${v.method} · Refund` : "Refund";
+  const amount = n2(v?.totalAmount);
+  if (!v?.returnId) return { method: label, amount: v?.totalAmount };
+  return { method: `${label} ${amount.toFixed(2)}${v.returnNo ? ` (${v.returnNo})` : ""}`, amount: 0 };
+}
+
 export function billHaystack(inv, partyNameKey, partyMobileKey) {
   return [
     inv.invoiceNo, inv.supplierInvoiceNo, inv[partyNameKey], inv[partyMobileKey],
