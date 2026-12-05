@@ -75,7 +75,7 @@ export function packSections({ meta = {}, checks = [], tb, pl, sheet, cash, vat,
   if (pl) {
     sections.push({ id: "pl", title: "PROFIT & LOSS", cols: ["Particulars", "Amount"], rows: [
       ["Net sales (after returns, before VAT)", num(pl.netSales)], ["Cost of goods sold (average cost)", num(-pl.cogs)], ["Gross profit", num(pl.grossProfit)],
-      ["Discount received from suppliers", num(pl.vendorDiscount)], ["Expenses", num(-pl.expenseTotal)], ["Net profit", num(pl.netProfit)],
+      ["Discount received from suppliers", num(pl.vendorDiscount)], ["Discount allowed to customers", num(-(pl.customerDiscount || 0))], ["Expenses", num(-pl.expenseTotal)], ["Net profit", num(pl.netProfit)],
     ] });
   }
   if (sheet) {

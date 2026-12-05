@@ -1,3 +1,5 @@
+import { sumApplied } from "../returns/returnApplied.js";
+
 const num = (v) => parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
 export const r2 = (v) => Math.round((num(v) + Number.EPSILON) * 100) / 100;
 const day = (v) => String(v || "").slice(0, 10);
@@ -7,7 +9,6 @@ const BANK_METHODS = new Set(["bank", "bank_transfer", "card", "cheque"]);
 export const METHOD_LABEL = { bank: "Bank Transfer", bank_transfer: "Bank Transfer", card: "Card", cheque: "Cheque" };
 
 const sumAlloc = (vouchers, id) => vouchers.filter((v) => !v.isRefund).reduce((t, v) => t + (v.allocations || []).filter((a) => a.invoiceId === id).reduce((x, a) => x + num(a.amount), 0), 0);
-const sumApplied = (rets, id) => rets.filter((r) => r.invoiceId === id).reduce((t, r) => t + num(r.appliedToInvoice), 0);
 
 /**
  * Every money movement through the bank (transfer, card, cheque) from bills, vouchers, expenses and manual bank entries.
@@ -37,9 +38,12 @@ export function collectBankTransactions(data, shopId) {
     push({ col: "purchaseInvoices", id: inv.id, dir: "out", method: inv.paymentMethod, amount: direct, no: inv.invoiceNo, party: inv.vendorName || "",
       date: day(inv.paymentMethod === "cheque" ? inv.chequeDate || inv.invoiceDate : inv.invoiceDate), ref: inv.chequeNo || "", chequeStatus: inv.chequeStatus, clearedAt: inv.clearedAt });
   });
-  receipts.forEach((v) => push({ col: "salesReceipts", id: v.id, dir: v.isRefund ? "out" : "in", method: v.method, amount: v.totalAmount, no: v.receiptNo, party: v.customerName || "",
+  receipts.forEach((v) => push({ col: "salesReceipts", id: v.id, dir: v.isRefund ? "out" : "in", method: v.method,
+    amount: v.isRefund ? v.totalAmount : (v.chequeAmount != null ? v.chequeAmount : num(v.totalAmount) - num(v.discountAmount)),
+    no: v.receiptNo, party: v.customerName || "",
     date: day(v.method === "cheque" ? v.chequeDate || v.receiptDate : v.refDate || v.receiptDate), ref: v.chequeNo || v.refNo || "", chequeStatus: v.chequeStatus, clearedAt: v.clearedAt }));
-  payments.forEach((v) => push({ col: "purchasePayments", id: v.id, dir: v.isRefund ? "in" : "out", method: v.method, amount: v.chequeAmount ?? v.totalAmount, no: v.paymentNo, party: v.vendorName || "",
+  payments.forEach((v) => push({ col: "purchasePayments", id: v.id, dir: v.isRefund ? "in" : "out", method: v.method,
+    amount: v.chequeAmount != null ? v.chequeAmount : num(v.totalAmount) - num(v.discountAmount), no: v.paymentNo, party: v.vendorName || "",
     date: day(v.method === "cheque" ? v.chequeDate || v.paymentDate : v.refDate || v.paymentDate), ref: v.chequeNo || v.refNo || "", chequeStatus: v.chequeStatus, clearedAt: v.clearedAt }));
   (data?.expenses || []).forEach((e) => {
     if (!live(e, shopId)) return;

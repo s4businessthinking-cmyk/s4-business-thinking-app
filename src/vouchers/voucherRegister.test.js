@@ -12,7 +12,7 @@ const data = {
     { id: "j3", shopId: "other", voucherType: "journal", voucherNo: "JV-9", voucherDate: "2026-11-05", status: "active", totalAmount: 9, createdBy: "u1", lines: [] },
   ],
   receipts: [
-    { id: "r1", shopId: S, receiptNo: "RV-1", receiptDate: "2026-11-06", status: "confirmed", customerName: "Al Noor", method: "cheque", chequeNo: "445", chequeBank: "ENBD", totalAmount: 300, allocations: [{ invoiceNo: "SI-10", amount: 300 }], createdByName: "Rafiq" },
+    { id: "r1", shopId: S, receiptNo: "RV-1", receiptDate: "2026-11-06", status: "confirmed", customerName: "Al Noor", method: "cheque", chequeNo: "445", chequeBank: "ENBD", totalAmount: 300, discountAmount: 20, allocations: [{ invoiceNo: "SI-10", amount: 300 }], createdByName: "Rafiq" },
     { id: "r2", shopId: S, receiptNo: "RV-2", receiptDate: "2026-11-07", status: "confirmed", customerName: "Star", method: "cash", totalAmount: 50, isRefund: true, returnNo: "SR-3" },
     { id: "r3", shopId: S, receiptNo: "RV-3", receiptDate: "2026-10-30", status: "confirmed", customerName: "Old", method: "cash", totalAmount: 999 },
   ],
@@ -27,11 +27,12 @@ const NOV = { shopId: S, userId: "u1", isOwner: true, include: ALL, from: "2026-
 
 test("all four types, ledger amounts, cancelled left out of totals", () => {
   const reg = buildVoucherRegister(data, NOV);
-  assert.deepEqual(reg.rows.map((r) => [r.no, r.amount]), [["PV-2", 95], ["PV-1", 200], ["RV-2", 50], ["RV-1", 300], ["CV-1", 1000], ["JV-1", 500]]);
+  assert.deepEqual(reg.rows.map((r) => [r.no, r.amount]), [["PV-2", 95], ["PV-1", 200], ["RV-2", 50], ["RV-1", 280], ["CV-1", 1000], ["JV-1", 500]]);
   assert.deepEqual(reg.kpi.payment, { count: 2, amount: 295 });
-  assert.deepEqual(reg.kpi.receipt, { count: 2, amount: 350 });
-  assert.deepEqual(reg.total, { count: 6, amount: 2145 });
+  assert.deepEqual(reg.kpi.receipt, { count: 2, amount: 330 });
+  assert.deepEqual(reg.total, { count: 6, amount: 2125 });
   assert.equal(reg.cancelled, 2);
+  assert.equal(reg.rows.find((r) => r.no === "RV-1").discount, 20);
 });
 
 test("particulars, party, reference, refund naming", () => {
@@ -63,7 +64,7 @@ test("CSV rows and file name", () => {
   assert.equal(rows[0][2], "Voucher No");
   const pv1 = rows.find((r) => r[2] === "PV-1");
   assert.deepEqual([pv1[1], pv1[5], pv1[8], pv1[9]], ["Payment", "Cheque", "200.00", "Active (cheque pending)"]);
-  assert.deepEqual(rows[rows.length - 1].slice(1, 2).concat(rows[rows.length - 1][8]), ["6 voucher(s)", "2145.00"]);
+  assert.deepEqual(rows[rows.length - 1].slice(1, 2).concat(rows[rows.length - 1][8]), ["6 voucher(s)", "2125.00"]);
   assert.equal(registerFileName("journal", "2026-11-01", "2026-11-30"), "voucher-register-journal-2026-11-01-2026-11-30.csv");
   assert.equal(registerFileName("", "", ""), "voucher-register-all-start-today.csv");
 });

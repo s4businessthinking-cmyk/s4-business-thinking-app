@@ -134,7 +134,7 @@ test("journal capital and drawings go to equity, other journal accounts stay out
   ] }, opts);
   const sheet = buildBalanceSheet({ accounts: j.accounts, bal: balances(j.postings, "") });
   const eq = Object.fromEntries(sheet.equity[0].lines.map((l) => [l.name, l.amount]));
-  assert.equal(eq.capital, 800);
+  assert.equal(eq.Capital, 800); // FIXED canonical name (journal typed "capital")
   assert.equal(eq["Owner Drawings"], -50);
   assert.equal(lineOf(sheet, "assets", "otherAsset").lines[0].name, "Furniture");
   assert.equal(sheet.difference, 0);

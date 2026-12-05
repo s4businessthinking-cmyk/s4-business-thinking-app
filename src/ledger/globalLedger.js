@@ -13,6 +13,8 @@ import { dueToHqAccountName } from "../branch-transfer/interCompanyAccounts.js";
 import { branchOfDoc, MAIN_BRANCH } from "../reports/groupView.js";
 import { n, r2, dayOf, isLive, liveReturnsOf } from "../reports/reportFilters.js";
 import { STOCK_ADJUSTMENT_ACCOUNT, WARRANTY_STOCK_ACCOUNT, stockLedgerEntries } from "./stockLedger.js";
+import { isMoneyAccountName } from "./moneyAccounts.js";
+import { sumApplied } from "../returns/returnApplied.js";
 
 export const GROUPS = [
   { id: "customer", bn: "কাস্টমার", en: "Customers" },
@@ -44,20 +46,18 @@ export const FIXED = {
   "Interest Received": "income", "Interest Paid": "expense",
 };
 const lc = (v) => String(v || "").trim().toLowerCase();
+const FIXED_BY_LC = new Map(Object.entries(FIXED).map(([name, group]) => [lc(name), { name, group }]));
+/** Case-insensitive FIXED engine account: { name, group } or null. */
+export const fixedOf = (name) => FIXED_BY_LC.get(lc(name)) || null;
 const BANK_METHODS = new Set(["bank", "bank_transfer", "card", "cheque"]);
-/** Group a named account gets in the ledger: a fixed system account, a "Bank ..." money account, else other. */
-export const ledgerGroupOf = (name) => FIXED[name] || (/^bank\b/i.test(name) ? "money" : /^cash in hand\b/i.test(String(name)) ? "money" : "other");
+/** Group a named account gets in the ledger: fixed system, Cash/Bank (incl. bare UAE bank / card names), else other. */
+export const ledgerGroupOf = (name) => fixedOf(name)?.group || (isMoneyAccountName(name) ? "money" : "other");
+export { isMoneyAccountName };
 const live = (d, shopId) => isLive(d, shopId) && d.status !== "cancelled" && d.status !== "draft";
 const liveSales = (list, shopId) => (list || []).filter((inv) => live(inv, shopId) && inv.docKind !== "quotation" && inv.invoiceType !== "delivery");
 const livePurchases = (list, shopId) => (list || []).filter((inv) => live(inv, shopId) && !inv.internalTransfer && inv.sourceType !== "branch_transfer");
 const sumAlloc = (vouchers, id) => vouchers.filter((v) => !v.isRefund).reduce((t, v) => t + (v.allocations || []).filter((a) => a.invoiceId === id).reduce((x, a) => x + n(a.amount), 0), 0);
-// Prefer appliedAllocations (cross-bill return credit). Fallback: source-invoice appliedToInvoice.
-const sumApplied = (rets, id) => (rets || []).reduce((t, r) => {
-  if (Array.isArray(r.appliedAllocations) && r.appliedAllocations.length) {
-    return t + r.appliedAllocations.reduce((s, a) => (a?.invoiceId === id ? s + n(a.amount) : s), 0);
-  }
-  return r.invoiceId === id ? t + n(r.appliedToInvoice) : t;
-}, 0);
+export { sumApplied };
 
 /**
  * data: { salesInvoices, purchaseInvoices, salesReturns, purchaseReturns, receipts, payments, expenses, accountVouchers,
@@ -79,7 +79,11 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
     if (!accounts.has(key)) accounts.set(key, { key, name, group, ...extra });
     return key;
   };
-  const named = (name) => acc(`a:${lc(name)}`, name, FIXED[name] || (natureOf && natureOf(name)) || ledgerGroupOf(name));
+  const named = (name) => {
+    const fix = fixedOf(name);
+    // Canonical FIXED spelling (Opening Balance, not OPENING BALANCE) so group + label stay consistent.
+    return acc(`a:${lc(name)}`, fix?.name || String(name || "").trim(), fix?.group || (natureOf && natureOf(name)) || ledgerGroupOf(name));
+  };
 
   const custById = new Map(customers.filter((c) => c?.id).map((c) => [c.id, c]));
   const vendById = new Map(vendors.filter((v) => v?.id).map((v) => [v.id, v]));
@@ -181,15 +185,17 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
     if (direct > 0.009 && inv.chequeStatus !== "bounced") entry({ ...doc, type: "purchasePayment" }, [[v, direct, 0], [cashForInvoice(inv, inv.paymentMethod) || named(CASH_ACCOUNT), 0, direct]]);
   });
   receipts.forEach((r) => {
-    const amt = n(r.totalAmount);
+    const total = n(r.totalAmount);
+    // Same as payments: chequeAmount when set, else total less settlement discount.
+    const received = r.chequeAmount != null ? n(r.chequeAmount) : total - n(r.discountAmount);
     const c = customer(r.customerId, r.customerName);
     const cash = cashForReceipt(r, r.method) || named(CASH_ACCOUNT);
     if (r.isRefund) {
       entry({ date: r.receiptDate || r.createdAt, no: r.receiptNo, col: "salesReceipts", id: r.id, type: "refundPaid", narration: [r.returnNo && `Return ${r.returnNo}`, r.note].filter(Boolean).join(" · ") },
-        [[c, amt, 0], [cash, 0, amt]]);
+        [[c, total, 0], [cash, 0, total]]);
     } else {
       entry({ date: r.receiptDate || r.createdAt, no: r.receiptNo, col: "salesReceipts", id: r.id, type: "receipt", narration: [r.chequeNo && `Chq ${r.chequeNo}`, r.note].filter(Boolean).join(" · ") },
-        [[cash, amt, 0], [c, 0, amt]]);
+        [[cash, received, 0], [named("Discount Allowed"), total - received, 0], [c, 0, total]]);
     }
   });
   payments.forEach((p) => {
@@ -241,7 +247,7 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
         : money(e.method) || named(CASH_ACCOUNT);
     const label = String(expenseLabel(e) || "Expense").trim();
     entry({ date: e.expenseDate, no: e.expenseNo, col: "expenses", id: e.id, type: "expense", narration: [e.employeeName || e.paidTo, e.note].filter(Boolean).join(" · ") },
-      [[acc(`a:${lc(label)}`, label, FIXED[label] || "expense"), amt - vat, 0], [named("VAT Input"), vat, 0], [paidFrom, 0, amt]]);
+      [[acc(`a:${lc(label)}`, fixedOf(label)?.name || label, fixedOf(label)?.group || "expense"), amt - vat, 0], [named("VAT Input"), vat, 0], [paidFrom, 0, amt]]);
   });
   // memorandum vouchers are kept for the record only and never posted
   (data.accountVouchers || []).filter((v) => live(v, shopId) && !isMemoVoucher(v)).forEach((v) => {

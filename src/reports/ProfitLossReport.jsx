@@ -15,7 +15,7 @@ const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, m
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const monthStart = () => { const d = new Date(); return localDay(new Date(d.getFullYear(), d.getMonth(), 1)); };
 
-export default function ProfitLossReport({ lang = "en", th, s, shopId, shop = null, products = [], shopName = "", cur = "AED", isDesktop, canPrint = false }) {
+export default function ProfitLossReport({ lang = "en", th, s, shopId, shop = null, products = [], customers = [], vendors = [], shopName = "", cur = "AED", isDesktop, canPrint = false }) {
   const bn = lang === "bn";
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(() => localDay());
@@ -45,7 +45,7 @@ export default function ProfitLossReport({ lang = "en", th, s, shopId, shop = nu
   // chart-of-accounts nature of custom accounts (ledger/accountNature.js)
   const natureOf = useMemo(() => shopAccountNature(shop), [shop?.chartOfAccounts, shop?.coaGroups]); // eslint-disable-line react-hooks/exhaustive-deps
   const method = valuationMethodOf(shop);
-  const report = useMemo(() => computeAccounts(data, { products, shopId, from, to, bn, natureOf, method }), [data, products, shopId, from, to, bn, natureOf, method]);
+  const report = useMemo(() => computeAccounts(data, { products, shopId, from, to, bn, natureOf, method, customers, vendors }), [data, products, shopId, from, to, bn, natureOf, method, customers, vendors]);
 
   const L = (bnText, enText) => (bn ? bnText : enText);
   const sections = report ? [
@@ -60,6 +60,7 @@ export default function ProfitLossReport({ lang = "en", th, s, shopId, shop = nu
     [L("খরচ ও নিট লাভ", "Expenses & Net Profit"), [
       [L("মোট লাভ", "Gross profit"), report.grossProfit],
       ...(report.vendorDiscount > 0 ? [[L("সাপ্লায়ারের দেওয়া ছাড় (চেকে)", "Discount received from suppliers"), report.vendorDiscount]] : []),
+      ...(report.customerDiscount > 0 ? [[L("কাস্টমারকে দেওয়া ছাড় (রিসিটে)", "Discount allowed to customers"), -report.customerDiscount]] : []),
       ...report.expenseByCat.map(([label, amt]) => [`   ${label}`, -amt]),
       [L(`মোট খরচ (${report.expenseCount}টি)`, `Total expenses (${report.expenseCount})`), -report.expenseTotal, true],
       ...(report.stockAdjustCount ? [[L(`স্টক অ্যাডজাস্টমেন্ট / রাইট-অফ (${report.stockAdjustCount}টি, গড় খরচে)`, `Stock adjustments / write-offs (${report.stockAdjustCount}, average cost)`), -report.stockAdjustLoss]] : []),

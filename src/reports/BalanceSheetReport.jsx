@@ -154,9 +154,9 @@ export default function BalanceSheetReport({
     if (!data || !sheet) return null;
     const closed = closedYearAt(yearEnds, day, data.accountVouchers);
     const from = closed?.fyEnd ? (() => { const d = new Date(`${closed.fyEnd}T12:00:00`); d.setDate(d.getDate() + 1); return localDay(d); })() : "";
-    const pl = computeAccounts({ ...data.rows, receipts: data.receipts, payments: data.payments, expenses: data.expenses, accountVouchers: data.accountVouchers }, { products, shopId, from, to: day, bn, natureOf, method });
+    const pl = computeAccounts({ ...data.rows, receipts: data.receipts, payments: data.payments, expenses: data.expenses, accountVouchers: data.accountVouchers }, { products, shopId, from, to: day, bn, natureOf, method, customers, vendors });
     return pl ? profitReconcile(pl.netProfit, sheet.profit) : null;
-  }, [data, sheet, yearEnds, day, products, shopId, bn, natureOf, method]);
+  }, [data, sheet, yearEnds, day, products, shopId, bn, natureOf, method, customers, vendors]);
   const moneyRows = useMemo(() => (ledger ? moneyBreakdown(ledger.postings, ledger.accounts, day) : []), [ledger, day]);
 
   const excluded = useMemo(() => (data ? excludedDocs([

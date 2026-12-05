@@ -95,3 +95,22 @@ test("the payout voucher's date wins; without a live voucher the payout date is 
   d.receipts[0] = { ...d.receipts[0], status: "cancelled" };
   assert.equal(money(d, "2026-10-20", "2026-10-20").refundsPaid, 42);
 });
+
+test("cross-bill appliedAllocations do not count as cash on the settled bill (same as ledger)", () => {
+  // Return on PI-1 credit applied to PI-2: amountPaid on PI-2 includes 84 with no cash / payment voucher.
+  const d = {
+    salesInvoices: [], receipts: [], payments: [],
+    purchaseInvoices: [
+      { id: "pi1", shopId: S, status: "paid", invoiceNo: "PI-1", invoiceDate: "2026-10-01", vendorId: "v1", grandTotal: 420, totalTax: 20, amountPaid: 420, paymentMethod: "cash" },
+      { id: "pi2", shopId: S, status: "partial", invoiceNo: "PI-2", invoiceDate: "2026-10-15", vendorId: "v1", grandTotal: 200, totalTax: 0, amountPaid: 84, paymentMethod: "credit" },
+    ],
+    purchaseReturns: [{
+      id: "pr1", shopId: S, status: "confirmed", returnNo: "PR-1", returnDate: "2026-10-08", invoiceId: "pi1", partyId: "v1",
+      total: 84, totalVat: 4, appliedToInvoice: 84, appliedAllocations: [{ invoiceId: "pi2", invoiceNo: "PI-2", amount: 84 }], refundAmount: 0,
+    }],
+  };
+  const m = money(d, "2026-10-01", "2026-10-31");
+  // PI-1 cash 420; PI-2's 84 is return credit, not cash — cashOnPurch must stay 420.
+  assert.equal(m.cashOnPurch, 420);
+  assert.equal(m.paymentsOut, 0);
+});

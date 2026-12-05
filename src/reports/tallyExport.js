@@ -5,7 +5,7 @@
 //
 // Which vouchers:
 // - Journal / Contra: journal and contra vouchers (Accounts -> Vouchers), same type in Tally.
-// - Receipt: customer receipts, and refunds received from a supplier.
+// - Receipt: customer receipts (a discount goes to "Discount Allowed"), and refunds received from a supplier.
 // - Payment: supplier payments (a discount goes to "Discount Received"), and refunds paid to a customer.
 // - Day book (off unless asked): every other posting - bills, returns, expenses, bill-time payments, partner money,
 //   bank entries - one voucher per document entry. Money in only -> Receipt, money out only -> Payment, cash <-> bank

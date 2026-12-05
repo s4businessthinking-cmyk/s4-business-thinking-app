@@ -2,11 +2,12 @@ import { computeStockMap, addAdjustments, addWarrantyClaims } from "../inventory
 import { adjustmentDay, warrantyStockDay } from "../inventory/stockMovements.js";
 import { itemBaseQty } from "../inventory/unitConversion";
 import { expenseCategoryLabel } from "../expenses/ExpensesTab.jsx";
-import { journalPlByAccount, journalPlTotal } from "./journalPl.js";
+import { journalPlByAccount, journalPlTotal, partyNamesOf } from "./journalPl.js";
 import { averageCosts } from "./averageCost.js";
 import { fifoPeriod, fifoRun } from "./stockValuation.js";
 import { n, dayOf, inRange, isLive, liveSalesOf, livePurchasesOf, liveReturnsOf, r2 } from "./reportFilters.js";
 import { hasConvertCost } from "../returns/stockConvert.js";
+import { sumApplied } from "../returns/returnApplied.js";
 
 export { r2 } from "./reportFilters.js";
 
@@ -38,7 +39,7 @@ export function stockEffects(extras, { products = [], shopId, from, to, avg }) {
 // natureOf: chart-of-accounts nature of custom accounts (ledger/accountNature.js), so journal P&L follows the shop's groups
 // method: stock valuation, "average" (default) or "fifo" (stockValuation.js) - cost of goods sold, write-offs and stock value
 // fifoShared: a FIFO run of the whole shop (group view): this data's own sales / returns take their cost from it
-export function computeAccounts(data, { products = [], shopId, from, to, bn, natureOf = null, method = "average", fifoShared = null }) {
+export function computeAccounts(data, { products = [], shopId, from, to, bn, natureOf = null, method = "average", fifoShared = null, customers = [], vendors = [], partyNames = null } = {}) {
   if (!data) return null;
   const liveSales = liveSalesOf(data.salesInvoices, shopId);
   const sales = liveSales.filter((inv) => inv.source !== "openingBalance");
@@ -94,12 +95,16 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
   const vatIn = purchIn.reduce((t, inv) => t + n(inv.totalTax), 0) - purchReturnVat;
 
   const allocSum = (vouchers, id) => vouchers.filter((v) => !v.isRefund).reduce((t, v) => t + (v.allocations || []).filter((a) => a.invoiceId === id).reduce((x, a) => x + n(a.amount), 0), 0);
-  const appliedSum = (rets, id) => rets.filter((r) => r.invoiceId === id).reduce((t, r) => t + n(r.appliedToInvoice), 0);
   // fxSettledAed: closed by an exchange loss journal, not cash (reports/salesForex.js)
-  const cashOnSales = salesIn.reduce((t, inv) => t + Math.max(0, n(inv.amountPaid) - allocSum(receipts, inv.id) - appliedSum(salesRet, inv.id) - n(inv.fxSettledAed)), 0);
+  // sumApplied: same as ledger — appliedAllocations (cross-bill) else source appliedToInvoice
+  const cashOnSales = salesIn.reduce((t, inv) => t + Math.max(0, n(inv.amountPaid) - allocSum(receipts, inv.id) - sumApplied(salesRet, inv.id) - n(inv.fxSettledAed)), 0);
   // Refund vouchers are not customer receipts — refundsPaid/Received come from returns.
-  const receiptsIn = receipts.filter((r) => !r.isRefund && inRange(dayOf(r.receiptDate || r.createdAt), from, to)).reduce((t, r) => t + n(r.totalAmount), 0);
-  const cashOnPurch = purchIn.reduce((t, inv) => t + Math.max(0, n(inv.amountPaid) - allocSum(payments, inv.id) - appliedSum(purchRet, inv.id)), 0);
+  // Cash in = net received (total less receipt discount); discount is a separate P&L expense (Discount Allowed).
+  const receiptsPeriod = receipts.filter((r) => !r.isRefund && inRange(dayOf(r.receiptDate || r.createdAt), from, to));
+  const receiptCashOf = (r) => (r.chequeAmount != null ? n(r.chequeAmount) : Math.max(0, n(r.totalAmount) - n(r.discountAmount)));
+  const receiptsIn = receiptsPeriod.reduce((t, r) => t + receiptCashOf(r), 0);
+  const customerDiscount = receiptsPeriod.reduce((t, r) => t + Math.max(0, n(r.totalAmount) - receiptCashOf(r)), 0);
+  const cashOnPurch = purchIn.reduce((t, inv) => t + Math.max(0, n(inv.amountPaid) - allocSum(payments, inv.id) - sumApplied(purchRet, inv.id)), 0);
   // A refund kept as an advance (refundMode "advance") moved no money. One paid out later (refundPaidDate, set with its
   // voucher by returnsPost.js payReturnAdvance) counts on its voucher's date, or the payout date if that voucher is gone;
   // every other refund counts on the return date, as before.
@@ -113,14 +118,16 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
   const refundsPaid = refundsOf(salesRetIn, salesRet, receipts, "receiptDate");
   const refundsReceived = refundsOf(purchRetIn, purchRet, payments, "paymentDate");
   const paymentsIn = payments.filter((p) => !p.isRefund && inRange(dayOf(p.paymentDate || p.createdAt), from, to));
-  const paymentsOut = paymentsIn.reduce((t, p) => t + n(p.chequeAmount ?? p.totalAmount), 0);
-  const vendorDiscount = paymentsIn.reduce((t, p) => t + n(p.discountAmount), 0);
+  const paymentCashOf = (p) => (p.chequeAmount != null ? n(p.chequeAmount) : Math.max(0, n(p.totalAmount) - n(p.discountAmount)));
+  const paymentsOut = paymentsIn.reduce((t, p) => t + paymentCashOf(p), 0);
+  const vendorDiscount = paymentsIn.reduce((t, p) => t + Math.max(0, n(p.totalAmount) - paymentCashOf(p)), 0);
 
   const expensesIn = (data.expenses || []).filter((e) => isLive(e, shopId) && e.status !== "cancelled" && inRange(dayOf(e.expenseDate), from, to));
   // VAT on an expense bill is claimed back in the VAT return, so only the amount without it is a cost.
   const expenseCost = (e) => n(e.amount) - Math.max(0, n(e.vatAmount));
   const journalVouchers = (data.accountVouchers || data.extras?.accountVouchers || []).filter((v) => isLive(v, shopId));
-  const journalPl = journalPlByAccount(journalVouchers, shopId, from, to, natureOf);
+  const parties = partyNamesOf(customers.length ? customers : data.customers, vendors.length ? vendors : data.vendors, partyNames);
+  const journalPl = journalPlByAccount(journalVouchers, shopId, from, to, natureOf, parties);
   const journalExpenseTotal = journalPlTotal(journalPl);
 
   const expenseTotal = r2(expensesIn.reduce((t, e) => t + expenseCost(e), 0) + journalExpenseTotal);
@@ -147,8 +154,8 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
     moneyIn: cashOnSales + receiptsIn + refundsReceived, cashOnSales, receiptsIn, refundsReceived,
     moneyOut: cashOnPurch + paymentsOut + expensePaid + refundsPaid, cashOnPurch, paymentsOut, refundsPaid, expensePaid,
     receivable, payable, stockValue,
-    expenseTotal, expenseByCat, expenseCount: expensesIn.length, journalExpenseTotal, vendorDiscount,
+    expenseTotal, expenseByCat, expenseCount: expensesIn.length, journalExpenseTotal, vendorDiscount, customerDiscount,
     stockAdjustLoss: adjustLoss, stockAdjustCount: adjustCount, warrantyStockGain: warrantyGain, warrantyStockCount: warrantyCount,
-    netProfit: grossProfit + vendorDiscount - expenseTotal - adjustLoss + warrantyGain,
+    netProfit: grossProfit + vendorDiscount - customerDiscount - expenseTotal - adjustLoss + warrantyGain,
   };
 }

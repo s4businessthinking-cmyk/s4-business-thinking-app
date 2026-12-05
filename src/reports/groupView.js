@@ -50,7 +50,7 @@ const LINES = ["grossSales", "salesReturnTotal", "vatOut", "netSales", "cogs", "
 /**
  * columns: [{ id, name, pl }] from computeAccounts(branchData(...)); group: computeAccounts(all data).
  * -> { columns: [{ id, name, grossSales, salesReturnTotal, vatOut, netSales, cogs, grossProfit, margin, count }],
- *      shopLevel: { vendorDiscount, expenseTotal, expenseByCat, stockAdjustLoss, warrantyStockGain, net }, group: { ...same lines, netProfit }, difference }
+ *      shopLevel: { vendorDiscount, customerDiscount, expenseTotal, expenseByCat, stockAdjustLoss, warrantyStockGain, net }, group: { ...same lines, netProfit }, difference }
  * difference: group net sales less the branch columns (0 unless a sale could not be placed).
  */
 export function groupPl(columns, group) {
@@ -63,7 +63,8 @@ export function groupPl(columns, group) {
   const sum = (k) => r2(cols.reduce((t, c) => t + c[k], 0));
   const branchGross = sum("grossProfit");
   const shopLevel = {
-    vendorDiscount: r2(group?.vendorDiscount), expenseTotal: r2(group?.expenseTotal), expenseByCat: group?.expenseByCat || [],
+    vendorDiscount: r2(group?.vendorDiscount), customerDiscount: r2(group?.customerDiscount),
+    expenseTotal: r2(group?.expenseTotal), expenseByCat: group?.expenseByCat || [],
     // stock written off / found and warranty replacements are counted for the whole shop, not per branch
     stockAdjustLoss: r2(group?.stockAdjustLoss), warrantyStockGain: r2(group?.warrantyStockGain),
     net: r2(num(group?.netProfit) - branchGross),
@@ -118,6 +119,7 @@ export function groupCsvRows(view) {
     line("Cost of goods sold", "cogs"), line("Gross profit", "grossProfit"),
     ["Gross margin %", ...view.columns.map((c) => c.margin.toFixed(1)), "", view.group.margin.toFixed(1)],
     ["Discount received from suppliers", ...view.columns.map(() => ""), f(view.shopLevel.vendorDiscount), f(view.shopLevel.vendorDiscount)],
+    ["Discount allowed to customers", ...view.columns.map(() => ""), f(-view.shopLevel.customerDiscount), f(-view.shopLevel.customerDiscount)],
     ["Expenses (not tagged to a branch)", ...view.columns.map(() => ""), f(-view.shopLevel.expenseTotal), f(-view.shopLevel.expenseTotal)],
     ["Net profit", ...view.columns.map((c) => f(c.grossProfit)), f(view.shopLevel.net), f(view.group.netProfit)],
   ];

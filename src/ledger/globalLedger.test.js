@@ -50,6 +50,27 @@ test("invoice paymentBank posts to named bank ledger not generic Bank", () => {
   assert.equal(bal.get(branch.key), 200);
 });
 
+test("bare UAE bank paymentBank (ADCB) is money group, not Other", () => {
+  const inv = {
+    id: "si-adcb",
+    shopId: S,
+    status: "paid",
+    invoiceNo: "SI-A",
+    invoiceDate: "2026-10-04",
+    customerId: "c1",
+    grandTotal: 50,
+    totalVat: 0,
+    amountPaid: 50,
+    paymentMethod: "card",
+    paymentBank: "ADCB",
+  };
+  const { accounts, postings } = buildGlobalLedger({ salesInvoices: [inv] }, opts);
+  const bank = [...accounts.values()].find((a) => a.name === "ADCB");
+  assert.ok(bank);
+  assert.equal(bank.group, "money");
+  assert.equal(balances(postings).get(bank.key), 50);
+});
+
 test("every entry balances: total debit equals total credit", () => {
   const { postings } = buildGlobalLedger(data, opts);
   const dr = postings.reduce((t, p) => t + p.dr, 0), cr = postings.reduce((t, p) => t + p.cr, 0);
@@ -88,6 +109,42 @@ test("statement: opening before From, running balance, totals, other side named"
   assert.deepEqual(st.lines.map((l) => [l.no, l.dr, l.cr, l.balance]), [["SI-1", 105, 0, 155], ["SI-1", 0, 70, 85], ["RV-1", 0, 20, 65]]);
   assert.equal(st.lines[0].against, "Sales, VAT Output");
   assert.deepEqual([st.dr, st.cr, st.closing], [105, 90, 65]);
+});
+
+test("OPENING BALANCE journal line groups as equity (case-insensitive FIXED)", () => {
+  const d = {
+    accountVouchers: [{
+      id: "j-ob", shopId: S, status: "active", voucherType: "journal", voucherNo: "JV-OB", voucherDate: "2026-10-01",
+      lines: [{ account: "OPENING BALANCE", credit: 526000 }, { account: "Cash in Hand", debit: 526000 }],
+    }],
+  };
+  const { accounts, postings } = buildGlobalLedger(d, opts);
+  const ob = [...accounts.values()].find((a) => a.key === "a:opening balance");
+  assert.equal(ob.group, "equity");
+  assert.equal(ob.name, "Opening Balance");
+  assert.equal(balances(postings).get(ob.key), -526000);
+});
+
+test("receipt discount posts Discount Allowed; cash is net received", () => {
+  const d = {
+    salesInvoices: [
+      { id: "si", shopId: S, status: "partial", invoiceNo: "SI-D", invoiceDate: "2026-10-01", customerId: "c1", customerName: "Al Noor", grandTotal: 100, totalVat: 0, amountPaid: 100, paymentMethod: "credit" },
+    ],
+    receipts: [
+      { id: "rd", shopId: S, status: "confirmed", receiptNo: "RV-D", receiptDate: "2026-10-05", customerId: "c1", method: "cash", totalAmount: 100, discountAmount: 15, allocations: [{ invoiceId: "si", amount: 100 }] },
+    ],
+  };
+  const { accounts, postings } = buildGlobalLedger(d, opts);
+  const b = balances(postings);
+  const key = (name) => [...accounts.values()].find((a) => a.name === name).key;
+  assert.equal(b.get("c:c1"), 0); // 100 bill - 100 settled (incl. 15 discount)
+  assert.equal(b.get(key("Cash in Hand")), 85);
+  assert.equal(b.get(key("Discount Allowed")), 15);
+  assert.equal(accounts.get(key("Discount Allowed")).group, "expense");
+  const receiptLines = postings.filter((p) => p.docId === "rd");
+  assert.deepEqual(receiptLines.map((p) => [accounts.get(p.key).name, p.dr, p.cr]).sort(), [
+    ["Al Noor", 0, 100], ["Cash in Hand", 85, 0], ["Discount Allowed", 15, 0],
+  ]);
 });
 
 test("like the party ledger: bills by name only join the customer, any live status counts, every customer listed", () => {

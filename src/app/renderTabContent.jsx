@@ -517,6 +517,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       )}
       {tab==="accounts"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
         <ProfitLossReport lang={lang} th={th} s={s} shopId={shopId} shop={localShop} products={products}
+          customers={customers} vendors={vendors}
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} isDesktop={isDesktop} canPrint={isOwner||can("printAccounts")} />
       )}
       {tab==="accounts"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"হিসাব নিকাশ (Accounts) লক করা":"Accounts are locked")}

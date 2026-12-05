@@ -6,7 +6,7 @@
 // - group: what the ledger gives the name (ledgerGroupOf, kept as baseGroup); a custom account put into one of the shop's
 //   groups takes that group's nature instead (coaGroups.js / accountNature.js), which the ledger, Balance Sheet, Trial
 //   Balance and P&L follow. System accounts never change nature. A bank account needs a name starting with "Bank".
-import { FIXED, GROUPS, ledgerGroupOf } from "./globalLedger.js";
+import { FIXED, GROUPS, ledgerGroupOf, fixedOf } from "./globalLedger.js";
 import { applyGroups, normalizeGroups } from "./coaGroups.js";
 import { CASH_ACCOUNT } from "../vouchers/accountVoucherDomain.js";
 
@@ -16,12 +16,13 @@ const idOf = (name) => `acc_${lc(name).replace(/[^a-z0-9]+/g, "_").replace(/^_+|
 
 // Posting depends on these: switching them off would hide accounts every sale, purchase or VAT entry uses.
 export const ESSENTIAL = new Set([CASH_ACCOUNT, "Bank", "Sales", "Purchase", "VAT Input", "VAT Output", "Sales Return", "Purchase Return", "Opening Balance"]);
+const ESSENTIAL_LC = new Set([...ESSENTIAL].map(lc));
 export const SYSTEM_NAMES = Object.keys(FIXED);
 
 /** Group of an account name as the ledger posts it; expense categories are expense accounts. */
 export function groupOfName(name, expenseNames = []) {
   const n = clean(name);
-  if (expenseNames.some((e) => lc(e) === lc(n)) && !FIXED[n]) return "expense";
+  if (expenseNames.some((e) => lc(e) === lc(n)) && !fixedOf(n)) return "expense";
   return ledgerGroupOf(n);
 }
 export const groupLabel = (id, bn = false) => { const g = GROUPS.find((x) => x.id === id); return g ? (bn ? g.bn : g.en) : id; };
@@ -39,13 +40,13 @@ export function normalizeChart(saved, { expenseNames = [], coaGroups = null } = 
 function normalizeChartRows(saved, expenseNames) {
   const list = (Array.isArray(saved) ? saved : []).filter((a) => a && clean(a.name));
   const byName = new Map(list.map((a) => [lc(a.name), a]));
-  const systemNames = [...SYSTEM_NAMES, ...expenseNames.filter((e) => !FIXED[e])];
+  const systemNames = [...SYSTEM_NAMES, ...expenseNames.filter((e) => !fixedOf(e))];
   systemNames.forEach((name) => {
     if (!byName.has(lc(name))) byName.set(lc(name), { id: idOf(name), code: "", name, active: true });
   });
   return [...byName.values()].map((a) => {
     const system = systemNames.some((s) => lc(s) === lc(a.name));
-    return { id: a.id || idOf(a.name), code: clean(a.code), name: clean(a.name), group: groupOfName(a.name, expenseNames), system, active: system && ESSENTIAL.has(clean(a.name)) ? true : a.active !== false,
+    return { id: a.id || idOf(a.name), code: clean(a.code), name: clean(a.name), group: groupOfName(a.name, expenseNames), system, active: system && ESSENTIAL_LC.has(lc(a.name)) ? true : a.active !== false,
       createdAt: a.createdAt || "", updatedAt: a.updatedAt || "", migrated: !!a.migrated, groupId: clean(a.groupId) };
   }).sort((a, b) => GROUPS.findIndex((g) => g.id === a.group) - GROUPS.findIndex((g) => g.id === b.group) || (a.code || "~").localeCompare(b.code || "~", undefined, { numeric: true }) || a.name.localeCompare(b.name));
 }

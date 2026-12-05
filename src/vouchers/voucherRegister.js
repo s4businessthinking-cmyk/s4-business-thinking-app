@@ -22,13 +22,14 @@ function rowOf(kind, v) {
   }
   const isReceipt = kind === "receipt";
   const party = (isReceipt ? v.customerName : v.vendorName) || "";
-  const amount = isReceipt ? r2(v.totalAmount) : r2(v.chequeAmount != null ? n(v.chequeAmount) : n(v.totalAmount) - n(v.discountAmount));
+  // Net cash: chequeAmount when set, else total less settlement discount (receipt Discount Allowed / payment Discount Received).
+  const amount = r2(v.chequeAmount != null ? n(v.chequeAmount) : n(v.totalAmount) - n(v.discountAmount));
   const bills = allocNos(v);
   return {
     kind, refund: !!v.isRefund, id: v.id, no: (isReceipt ? v.receiptNo : v.paymentNo) || "", date: day((isReceipt ? v.receiptDate : v.paymentDate) || v.createdAt),
     particulars: [party, bills.length ? `Bills ${bills.join(", ")}` : "", v.returnNo ? `Return ${v.returnNo}` : ""].filter(Boolean).join(" · "), party,
     narration: v.note || "", ref: [v.chequeNo && `Chq ${v.chequeNo}`, v.chequeBank].filter(Boolean).join(" ") || v.refNo || "", method: v.method || "",
-    amount, discount: isReceipt ? 0 : r2(v.discountAmount), chequeStatus: v.method === "cheque" ? (v.chequeStatus || "pending") : "",
+    amount, discount: r2(v.chequeAmount != null ? Math.max(0, n(v.totalAmount) - n(v.chequeAmount)) : n(v.discountAmount)), chequeStatus: v.method === "cheque" ? (v.chequeStatus || "pending") : "",
     user: v.createdByName || v.collectedByName || "", cancelled: v.status === "cancelled", src: v,
   };
 }

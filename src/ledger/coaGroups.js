@@ -6,6 +6,7 @@
 // system accounts (the FIXED names - cash, bank, sales, purchase, VAT, capital, stock adjustment... - and the expense
 // categories) and every "Bank ..." account. Customers and suppliers keep their own party ledgers and are not grouped.
 import { FIXED, GROUPS } from "./globalLedger.js";
+import { isMoneyAccountName } from "./moneyAccounts.js";
 
 const clean = (v) => String(v ?? "").trim().replace(/\s+/g, " ");
 const lc = (v) => clean(v).toLowerCase();
@@ -13,8 +14,8 @@ const newId = () => `grp_${Date.now().toString(36)}${Math.random().toString(36).
 
 export const GROUP_NATURES = GROUPS.map((g) => g.id).filter((id) => id !== "customer" && id !== "vendor");
 const FIXED_LC = new Set(Object.keys(FIXED).map(lc));
-/** Can a group change this account's nature? (not an engine account and not a "Bank ..." money account) */
-export const natureEditable = (name) => !!clean(name) && !FIXED_LC.has(lc(name)) && !/^bank\b/i.test(clean(name));
+/** Can a group change this account's nature? (not an engine account and not a cash/bank/card money account) */
+export const natureEditable = (name) => !!clean(name) && !FIXED_LC.has(lc(name)) && !isMoneyAccountName(name);
 /** An account whose nature no group can change: system / engine accounts and bank accounts. */
 const natureFixed = (account) => !!account?.system || !natureEditable(account?.name);
 const baseOf = (account) => account?.baseGroup || account?.group;
