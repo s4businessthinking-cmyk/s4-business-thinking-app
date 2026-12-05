@@ -23,7 +23,7 @@ import { keepsSlidingSession } from "../utils/mobileRuntime.js";
 import { loadCustomersForLedgerShop, loadVendorsForLedgerShop } from "../branch-transfer/companyPartyLoader.js";
 import { resolvePartyParentShopId } from "../branch-transfer/companyPartyScope.js";
 
-export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransferSettings, can, customers, inviteCodes, isOrderManager, isOwner, lang, localShop, mergeVisibleOrders, refreshLicenseAccess, refreshSyncDashboard, runCloudDownload, setCos, setCustomers, setInviteCodes, setLastCloudPullAt, setSettingsPage, setSyncRefreshKey, setSyncState, setTab, setTeam, setVendors, settingsPage, shopId, shopProp, syncState, t, team, toast, user, vendors }) {
+export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransferSettings, can, customers, inviteCodes, isOrderManager, isOwner, lang, licenseAccess, localShop, mergeVisibleOrders, refreshLicenseAccess, refreshSyncDashboard, runCloudDownload, setCos, setCustomers, setInviteCodes, setLastCloudPullAt, setSettingsPage, setSyncRefreshKey, setSyncState, setTab, setTeam, setVendors, settingsPage, shopId, shopProp, syncState, t, team, toast, user, vendors }) {
   useEffect(() => {
     if (!shopId) {
       setSyncState("offline");
@@ -255,7 +255,7 @@ export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransfer
         );
       }
     });
-  }, [shopId]);
+  }, [shopId, licenseAccess]);
 
   useEffect(() => {
     if (settingsPage !== "sync") return;
@@ -283,7 +283,7 @@ export function useShopDataSync({ applyShopRecord, authSyncReady, branchTransfer
     return () => {
       cancelled = true;
     };
-  }, [settingsPage, isOwner, shopId]);
+  }, [settingsPage, isOwner, shopId, licenseAccess]);
 
   const [showChequePrinter,setShowChequePrinter]=useState(false);
   useEffect(() => {

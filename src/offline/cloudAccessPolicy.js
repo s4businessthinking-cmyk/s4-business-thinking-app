@@ -1,7 +1,10 @@
 const CLOUD_CACHE_KEY = "s4-cloud-access-allowed";
+// Only set by setCloudAccessCache / applyCloudAccessPolicy — not by localStorage alone.
+let cloudAccessAllowed = false;
 const CLOUD_FEATURE_TOKENS = new Set(["cloud-sync", "firebase-sync", "online-sync"]);
 
 export function setCloudAccessCache(allowed) {
+  cloudAccessAllowed = !!allowed;
   try {
     localStorage.setItem(CLOUD_CACHE_KEY, allowed ? "1" : "0");
   } catch {
@@ -57,11 +60,7 @@ export function applyCloudAccessPolicy(accessStatus) {
 
 export function isCloudAccessAllowedSync() {
   if (import.meta.env?.VITE_S4_CLOUD_ALWAYS === "1") return true;
-  try {
-    return localStorage.getItem(CLOUD_CACHE_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return cloudAccessAllowed === true;
 }
 
 const TRIAL_EXPIRED = "TRIAL_EXPIRED";

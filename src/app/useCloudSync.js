@@ -10,7 +10,7 @@ import { useEffect } from "react";
 import { getLocalAccessStatus, refreshLicenseOnline } from "../auth/licenseService.js";
 import { CLOUD_NOT_LICENSED, isCloudAccessAllowedSync } from "../offline/cloudAccessPolicy.js";
 
-export function useCloudSync({ authSyncReady, cloudPullRunRef, isOrderManager, isOwner, lang, localShop, onLogout, onProfileUpdate, profile, profileSyncRef, setCloudPullBusy, setCloudUploadBusy, setCos, setCustomers, setInviteCodes, setLastCloudPullAt, setLicenseAccess, setLicenseAccessLoading, setLocalShop, setOrders, setProducts, setSyncDashboard, setSyncRefreshKey, setSyncState, setTeam, setVendors, shopId, syncDashboard, t, toast, user }) {
+export function useCloudSync({ authSyncReady, cloudPullRunRef, isOrderManager, isOwner, lang, licenseAccess, localShop, onLogout, onProfileUpdate, profile, profileSyncRef, setCloudPullBusy, setCloudUploadBusy, setCos, setCustomers, setInviteCodes, setLastCloudPullAt, setLicenseAccess, setLicenseAccessLoading, setLocalShop, setOrders, setProducts, setSyncDashboard, setSyncRefreshKey, setSyncState, setTeam, setVendors, shopId, syncDashboard, t, toast, user }) {
   const mergeShopRecord = (previous, next) => {
     if (!next) return previous;
     const merged = { ...(previous || {}), ...next };
@@ -137,7 +137,7 @@ export function useCloudSync({ authSyncReady, cloudPullRunRef, isOrderManager, i
       cancelled = true;
       unsub();
     };
-  }, [user?.uid, isOwner, profile.localUserId, lang, authSyncReady]);
+  }, [user?.uid, isOwner, profile.localUserId, lang, authSyncReady, licenseAccess]);
 
   const refreshSyncDashboard = async () => {
     try {

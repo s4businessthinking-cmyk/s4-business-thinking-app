@@ -1063,6 +1063,7 @@ export async function getLocalAccessStatus(options = {}) {
   if (!force && accessStatusCache) {
     const ttl = accessStatusCacheTtl(accessStatusCache.value);
     if (Date.now() - accessStatusCache.at < ttl) {
+      applyCloudAccessPolicy(accessStatusCache.value);
       return accessStatusCache.value;
     }
   }
