@@ -511,10 +511,11 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       if (status!=="draft" && !isQuote && !unlinkedStockOk(p.items, lang)) return;
       if (!(await siStockOk(p))) return;
       if (!(await siExpiryOk(p))) return;
-      // Use the number already on the form. Awaiting Firebase reserveShopSerial used to block
-      // every new Confirm for up to several seconds; bumpShopSiSerial still advances the shop
-      // counter after a successful local save.
-      if (!editInvId) p.invoiceNo = siInvoiceNo;
+      // Reserve the number at save time so two users confirming together cannot get the same SI no.
+      // (Form still shows a preview; this call may replace it with the reserved number.)
+      if (!editInvId) {
+        p.invoiceNo = await reserveSiInvoiceNo();
+      }
       // Pre-flight: refuse Confirm if return credit cannot cover the advance (no half-saved bill).
       const priorAdv = editInvId ? siN2(invoices.find((inv) => inv.id === editInvId)?.advanceApplied) : 0;
       const advDelta = Math.max(0, siN2(p.advanceApplied) - priorAdv);
