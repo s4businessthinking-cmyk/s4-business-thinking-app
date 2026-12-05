@@ -5,6 +5,7 @@ import ProductPicker from "../components/ProductPicker.jsx";
 import { offlineCreate, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { subscribeShopCollection } from "../offline/realtimeSync";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
+import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "../inventory/stockRowsCache.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
@@ -62,6 +63,8 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   const [showCancelled, setShowCancelled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [stockMap, setStockMap] = useState(null);
+  const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
+  useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
   const [date, setDate] = useState(localDay());
   const [note, setNote] = useState("");
   const [single, setSingle] = useState(null);
@@ -78,13 +81,33 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   }, [shopId]);
   const rows = useMemo(() => allRows.filter((r) => r.kind === kind), [allRows, kind]);
 
+  // Only the opened/kit product and its part lines. Full-catalog stock maps freeze large shops.
+  const stockProductIdsKey = useMemo(() => {
+    const ids = new Set();
+    if (single?.productId) ids.add(single.productId);
+    (lines || []).forEach((l) => { if (l?.productId) ids.add(l.productId); });
+    return [...ids].sort().join(",");
+  }, [single?.productId, lines]);
   useEffect(() => {
     let cancelled = false;
+    const onlyProductIds = new Set(stockProductIdsKey ? stockProductIdsKey.split(",") : []);
+    if (!onlyProductIds.size) {
+      setStockMap(null);
+      return undefined;
+    }
+    setStockMap(null);
     loadInvoiceRows()
-      .then((r) => { if (!cancelled) setStockMap(computeStockMap(products, r.purchaseInvoices, r.salesInvoices, shopId, r.deliveryNotes, r.extras)); })
+      .then((r) => {
+        if (!cancelled) {
+          setStockMap(computeStockMap(products, r.purchaseInvoices, r.salesInvoices, shopId, r.deliveryNotes, {
+            ...r.extras,
+            onlyProductIds,
+          }));
+        }
+      })
       .catch((err) => console.warn("[S4 Convert] stock load failed", err));
     return () => { cancelled = true; };
-  }, [view, products, shopId, allRows]);
+  }, [products, shopId, stockRev, stockProductIdsKey]);
   const stockOf = (id) => (stockMap?.has(id) ? stockMap.get(id) : null);
   const productOf = (id) => products.find((p) => p.id === id);
 
@@ -131,6 +154,9 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
         same: L("একই পণ্য দুই দিকে রাখা যাবে না", "The same product can't be on both sides"),
       }[built.error];
       return toast?.(msg, "err");
+    }
+    if (built.items.some((it) => it.direction === "out" && it.stockBefore == null)) {
+      return toast?.(L("স্টক এখনো লোড হচ্ছে, একটু পরে সেভ করুন", "Stock is still loading, save again in a moment"), "err");
     }
     const short = built.items.filter((it) => it.direction === "out" && it.stockBefore != null && it.qty > it.stockBefore + 1e-9);
     if (short.length && !window.confirm(L(

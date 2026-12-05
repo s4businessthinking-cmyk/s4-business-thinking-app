@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { nsq } from "../utils/productSearch";
+import { nsq, productScanCodes } from "../utils/productSearch";
 import { specValues } from "../product-master/productSpecs";
 import { dropdownMouseDown } from "../utils/dropdownSelectionGuard.js";
 
@@ -81,8 +81,18 @@ export function ProductNameLookup({ products, value, onChange, onPickName, input
     // Require typing — empty click must not dump the full catalog with row 0 pre-armed.
     if (!q) return [];
     const key = nsq(q);
+    const codeScore = (p) => {
+      const codes = productScanCodes(p);
+      return codes.length ? Math.max(0, ...codes.map((c) => rank(c, q, key))) : 0;
+    };
+    // Same code / more-barcode under several brands: name box must still surface every name group.
     return groups
-      .map((g) => ({ g, s: rank(g.name, q, key) || (g.items.some((p) => specRank(p, q, key)) ? 0.5 : 0) }))
+      .map((g) => {
+        const byName = rank(g.name, q, key);
+        const bySpec = g.items.some((p) => specRank(p, q, key)) ? 0.5 : 0;
+        const byCode = Math.max(0, ...g.items.map(codeScore));
+        return { g, s: Math.max(byName, bySpec, byCode) };
+      })
       .filter((r) => r.s > 0)
       .sort((a, b) => b.s - a.s || a.g.name.localeCompare(b.g.name))
       .slice(0, MAX_ROWS)
@@ -162,8 +172,9 @@ export function ProductCodeLookup({ products, value, onChange, choices, onPick, 
     if (!q) return [];
     return products.filter(isActive)
       .map((p) => {
-        const codes = [p.code, p.barcode, p.ean, ...(Array.isArray(p.moreBarcodes) ? p.moreBarcodes : [])];
-        return { p, s: Math.max(...codes.map((c) => rank(c, q, key))) || (specRank(p, q, key) ? 0.5 : 0) };
+        const codes = productScanCodes(p);
+        const byCode = codes.length ? Math.max(0, ...codes.map((c) => rank(c, q, key))) : 0;
+        return { p, s: byCode || (specRank(p, q, key) ? 0.5 : 0) };
       })
       .filter((r) => r.s > 0)
       .sort((a, b) => b.s - a.s || String(a.p.code || "").localeCompare(String(b.p.code || "")))

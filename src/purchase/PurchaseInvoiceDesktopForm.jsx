@@ -189,20 +189,39 @@ export default function PurchaseInvoiceDesktopForm({
   const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
   const [showHistory, setShowHistory] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [productSearchName, setProductSearchName] = useState(null);
+  // null = closed; {} = open blank; else seed F10 fields (name and/or code so multi-brand codes all list).
+  const [productSearchSeed, setProductSearchSeed] = useState(null);
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const currentProduct = current.productId ? productById.get(current.productId) : null;
 
   useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
+  // Only the products on this bill (lines + current entry). Full-catalog stock maps freeze large shops.
+  const stockProductIdsKey = useMemo(() => {
+    const ids = new Set();
+    (lines || []).forEach((l) => { if (l?.productId) ids.add(l.productId); });
+    if (current?.productId) ids.add(current.productId);
+    return [...ids].sort().join(",");
+  }, [lines, current?.productId]);
   useEffect(() => {
     let cancelled = false;
+    const onlyProductIds = new Set(stockProductIdsKey ? stockProductIdsKey.split(",") : []);
+    if (!onlyProductIds.size) {
+      setStockMap(null);
+      return undefined;
+    }
+    setStockMap(null);
     loadInvoiceRows()
       .then(({ purchaseInvoices, salesInvoices, deliveryNotes, extras }) => {
-        if (!cancelled) setStockMap(computeStockMap(products, purchaseInvoices, salesInvoices, shopId, deliveryNotes, extras));
+        if (!cancelled) {
+          setStockMap(computeStockMap(products, purchaseInvoices, salesInvoices, shopId, deliveryNotes, {
+            ...extras,
+            onlyProductIds,
+          }));
+        }
       })
       .catch((err) => console.warn("[S4 PI] stock load failed", err));
     return () => { cancelled = true; };
-  }, [products, shopId, stockRev]);
+  }, [products, shopId, stockRev, stockProductIdsKey]);
 
   const navIndex = editInvoiceId ? invoices.findIndex((inv) => inv.id === editInvoiceId) : -1;
   const olderInvoice = editInvoiceId ? invoices[navIndex + 1] : invoices[0];
@@ -323,7 +342,15 @@ export default function PurchaseInvoiceDesktopForm({
       if (!onOpenProductMaster) { toast(bn ? "Product Master খোলার permission নেই" : "No permission to open Product Master", "err"); return; }
       onOpenProductMaster(current.productId ? "" : String(current.name || "").trim());
     },
-    productSearch: () => setProductSearchName(current.productId ? "" : String(current.name || "").trim()),
+    productSearch: () => {
+      if (current.productId) { setProductSearchSeed({}); return; }
+      const seed = {};
+      const name = String(current.name || "").trim();
+      const code = String(current.code || "").trim();
+      if (name) seed.productName = name;
+      if (code) seed.productCode = code;
+      setProductSearchSeed(seed);
+    },
   };
 
   useEffect(() => {
@@ -364,7 +391,7 @@ export default function PurchaseInvoiceDesktopForm({
     return a;
   }, { qty: 0, gross: 0, disc: 0, tax: 0, total: 0 });
 
-  const stockOf = currentProduct && stockMap ? stockMap.get(currentProduct.id) : null;
+  const stockOf = currentProduct && stockMap?.has(currentProduct.id) ? stockMap.get(currentProduct.id) : null;
   const rack = splitRack(currentProduct?.rackLocation);
   const unitOptions = currentProduct
     ? [...new Set([
@@ -874,17 +901,17 @@ export default function PurchaseInvoiceDesktopForm({
         </div>
       )}
 
-      {productSearchName !== null && (
+      {productSearchSeed !== null && (
         <div data-si-modal-open="">
           <style>{PM_CSS}</style>
           <GlobalSearchModal
             products={products}
             showCost
-            initialFields={productSearchName ? { productName: productSearchName } : null}
+            initialFields={Object.keys(productSearchSeed).length ? productSearchSeed : null}
             rowTitle={bn ? "Double-click বা Enter চাপলে বিলে যোগ হবে" : "Double-click or press Enter to select"}
             onSelect={(p) => pickProduct(p)}
             onClose={() => {
-              setProductSearchName(null);
+              setProductSearchSeed(null);
               setTimeout(() => { if (document.activeElement === document.body) nameRef.current?.focus(); }, 120);
             }} />
         </div>

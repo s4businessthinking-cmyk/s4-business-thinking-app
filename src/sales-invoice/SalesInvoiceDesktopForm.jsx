@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ProductNameLookup, ProductCodeLookup, codeLine } from "./ProductLookupInputs.jsx";
 import BillLocationPicker from "../inventory/BillLocationPicker.jsx";
 import { billLocationId, hasGodowns } from "../inventory/billLocation.js";
-import { nsq } from "../utils/productSearch";
+import { nsq, listMoreBarcodes } from "../utils/productSearch";
 import { parseScaleBarcode } from "./scaleBarcode";
 import { salesSpecs } from "../product-master/productSpecs";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
@@ -82,7 +82,8 @@ export { splitRack };
 
 export function productBarcodeUnit(product, key) {
   if (!product || !key) return null;
-  const plain = [product.code, product.barcode, product.ean, ...(Array.isArray(product.moreBarcodes) ? product.moreBarcodes : [])];
+  // Main code / barcode / EAN / more barcodes (string or array) all count as an exact scan.
+  const plain = [product.code, product.barcode, product.ean, ...listMoreBarcodes(product.moreBarcodes)];
   if (plain.some((v) => v && nsq(v) === key)) return { product, unit: null };
   const row = (Array.isArray(product.unitPrices) ? product.unitPrices : []).find((r) => r?.barcode && nsq(r.barcode) === key);
   return row ? { product, unit: row.unit || null } : null;
@@ -243,7 +244,8 @@ export default function SalesInvoiceDesktopForm({
   const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
   const [showHistory, setShowHistory] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
-  const [productSearchName, setProductSearchName] = useState(null);
+  // null = closed; {} = open blank; else seed F10 fields (name and/or code so multi-brand codes all list).
+  const [productSearchSeed, setProductSearchSeed] = useState(null);
   const productById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const currentProduct = current.productId ? productById.get(current.productId) : null;
 
@@ -256,15 +258,33 @@ export default function SalesInvoiceDesktopForm({
   }, [shopId]);
 
   useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
+  // Only the products on this bill (lines + current entry). Full-catalog stock maps freeze large shops.
+  const stockProductIdsKey = useMemo(() => {
+    const ids = new Set();
+    (lines || []).forEach((l) => { if (l?.productId) ids.add(l.productId); });
+    if (current?.productId) ids.add(current.productId);
+    return [...ids].sort().join(",");
+  }, [lines, current?.productId]);
   useEffect(() => {
     let cancelled = false;
+    const onlyProductIds = new Set(stockProductIdsKey ? stockProductIdsKey.split(",") : []);
+    if (!onlyProductIds.size) {
+      setStockMap(null);
+      return undefined;
+    }
+    setStockMap(null);
     loadInvoiceRows()
       .then(({ purchaseInvoices, salesInvoices, deliveryNotes, extras }) => {
-        if (!cancelled) setStockMap(computeStockMap(products, purchaseInvoices, salesInvoices, shopId, deliveryNotes, extras));
+        if (!cancelled) {
+          setStockMap(computeStockMap(products, purchaseInvoices, salesInvoices, shopId, deliveryNotes, {
+            ...extras,
+            onlyProductIds,
+          }));
+        }
       })
       .catch((err) => console.warn("[S4 SI] stock load failed", err));
     return () => { cancelled = true; };
-  }, [products, shopId, stockRev]);
+  }, [products, shopId, stockRev, stockProductIdsKey]);
 
   const navIndex = editInvId ? invoices.findIndex((inv) => inv.id === editInvId) : -1;
   const olderInvoice = editInvId ? invoices[navIndex + 1] : invoices[0];
@@ -302,6 +322,8 @@ export default function SalesInvoiceDesktopForm({
   const warnLowStock = () => {
     if (isQuote || !stockMap || !currentProduct || siN2(current.qty) <= 0) return;
     const pid = currentProduct.id;
+    // Scoped maps can briefly omit the new product while reloading — missing ≠ 0.
+    if (!stockMap.has(pid)) return;
     const baseOf = (it) => itemBaseQty(it, productById.get(it.productId));
     const savedCounted = savedInvoice && (isDN ? ["confirmed", "invoiced"] : ["confirmed", "paid", "partial"]).includes(savedInvoice.status) && !savedInvoice.deliveryNoteId;
     const savedQty = savedCounted ? (savedInvoice.items || []).filter((it) => it.productId === pid).reduce((s, it) => s + baseOf(it), 0) : 0;
@@ -409,7 +431,15 @@ export default function SalesInvoiceDesktopForm({
       onOpenProductMaster(current.productId ? "" : String(current.name || "").trim());
     },
     customer: onOpenCustomerPicker,
-    productSearch: () => setProductSearchName(current.productId ? "" : String(current.name || "").trim()),
+    productSearch: () => {
+      if (current.productId) { setProductSearchSeed({}); return; }
+      const seed = {};
+      const name = String(current.name || "").trim();
+      const code = String(current.code || "").trim();
+      if (name) seed.productName = name;
+      if (code) seed.productCode = code;
+      setProductSearchSeed(seed);
+    },
   };
 
   useEffect(() => {
@@ -450,7 +480,7 @@ export default function SalesInvoiceDesktopForm({
     return a;
   }, { qty: 0, gross: 0, disc: 0, vat: 0, total: 0 });
 
-  const stockOf = currentProduct && stockMap ? stockMap.get(currentProduct.id) : null;
+  const stockOf = currentProduct && stockMap?.has(currentProduct.id) ? stockMap.get(currentProduct.id) : null;
   const stockExtraQty = (!isQuote && !editInvId && currentProduct)
     ? [...lines.filter((it) => it.productId === currentProduct.id && it.id !== editingLineId), current]
       .reduce((sum, it) => sum + itemBaseQty(it, currentProduct), 0)
@@ -1060,17 +1090,17 @@ export default function SalesInvoiceDesktopForm({
         </Modal>
       )}
 
-      {productSearchName !== null && (
+      {productSearchSeed !== null && (
         <div data-si-modal-open="">
           <style>{PM_CSS}</style>
           <GlobalSearchModal
             products={products}
             showCost={canSeeCost}
-            initialFields={productSearchName ? { productName: productSearchName } : null}
+            initialFields={Object.keys(productSearchSeed).length ? productSearchSeed : null}
             rowTitle={bn ? "Double-click বা Enter চাপলে বিলে যোগ হবে" : "Double-click or press Enter to select"}
             onSelect={(p) => pickProduct(p)}
             onClose={() => {
-              setProductSearchName(null);
+              setProductSearchSeed(null);
               setTimeout(() => { if (document.activeElement === document.body) nameRef.current?.focus(); }, 120);
             }} />
         </div>

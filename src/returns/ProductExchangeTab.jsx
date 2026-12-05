@@ -5,6 +5,7 @@ import ProductPicker from "../components/ProductPicker.jsx";
 import { offlineCreate, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { subscribeShopCollection } from "../offline/realtimeSync";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
+import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "../inventory/stockRowsCache.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
@@ -40,6 +41,8 @@ export default function ProductExchangeTab({
   const [showCancelled, setShowCancelled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [stockMap, setStockMap] = useState(null);
+  const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
+  useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
 
   const [date, setDate] = useState(localDay());
   const [reason, setReason] = useState("wrong");
@@ -65,17 +68,33 @@ export default function ProductExchangeTab({
 
   const rows = useMemo(() => allRows.filter((r) => r.kind === KIND), [allRows]);
 
+  // Only the two products on this swap. Full-catalog stock maps freeze large shops.
+  const stockProductIdsKey = useMemo(() => {
+    const ids = new Set();
+    if (out?.productId) ids.add(out.productId);
+    if (into?.productId) ids.add(into.productId);
+    return [...ids].sort().join(",");
+  }, [out?.productId, into?.productId]);
   useEffect(() => {
     let cancelled = false;
+    const onlyProductIds = new Set(stockProductIdsKey ? stockProductIdsKey.split(",") : []);
+    if (!onlyProductIds.size) {
+      setStockMap(null);
+      return undefined;
+    }
+    setStockMap(null);
     loadInvoiceRows()
       .then((r) => {
         if (!cancelled) {
-          setStockMap(computeStockMap(products, r.purchaseInvoices, r.salesInvoices, shopId, r.deliveryNotes, r.extras));
+          setStockMap(computeStockMap(products, r.purchaseInvoices, r.salesInvoices, shopId, r.deliveryNotes, {
+            ...r.extras,
+            onlyProductIds,
+          }));
         }
       })
       .catch((err) => console.warn("[S4 Exchange] stock load failed", err));
     return () => { cancelled = true; };
-  }, [view, products, shopId, allRows]);
+  }, [products, shopId, stockRev, stockProductIdsKey]);
 
   const stockOf = (id) => (stockMap?.has(id) ? stockMap.get(id) : null);
 
@@ -110,6 +129,9 @@ export default function ProductExchangeTab({
         noInQty: L("ঢোকা পরিমাণ লিখুন", "Enter the incoming quantity"),
       }[built.error];
       return toast?.(msg, "err");
+    }
+    if (built.items.some((it) => it.direction === "out" && it.stockBefore == null)) {
+      return toast?.(L("স্টক এখনো লোড হচ্ছে, একটু পরে সেভ করুন", "Stock is still loading, save again in a moment"), "err");
     }
     const short = built.items.filter((it) => it.direction === "out" && it.stockBefore != null && it.qty > it.stockBefore + 1e-9);
     if (short.length && !window.confirm(L(

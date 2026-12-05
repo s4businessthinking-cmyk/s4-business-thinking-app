@@ -5,6 +5,7 @@ import ProductPicker from "../components/ProductPicker.jsx";
 import { offlineCreate, offlineGetById, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { subscribeShopCollection } from "../offline/realtimeSync";
 import { computeStockMap, invalidateInvoiceRowsCache, loadInvoiceRows } from "../inventory/stockFromInvoices";
+import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "../inventory/stockRowsCache.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
@@ -57,6 +58,8 @@ export default function WarrantyClaimTab({
   const [statusF, setStatusF] = useState("open");
   const [saving, setSaving] = useState(false);
   const [stockMap, setStockMap] = useState(null);
+  const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
+  useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
 
   const [date, setDate] = useState(ymd(new Date()));
   const [reason, setReason] = useState("product");
@@ -122,15 +125,35 @@ export default function WarrantyClaimTab({
     onOpenClaimHandled?.();
   }, [openClaimId, rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Only the claimed product and the replacement SKU. Full-catalog stock maps freeze large shops.
+  const stockProductIdsKey = useMemo(() => {
+    const ids = new Set();
+    if (product?.productId) ids.add(product.productId);
+    if (replaceProduct?.productId) ids.add(replaceProduct.productId);
+    if (sel?.productId) ids.add(sel.productId);
+    if (sel?.replacedProductId) ids.add(sel.replacedProductId);
+    return [...ids].sort().join(",");
+  }, [product?.productId, replaceProduct?.productId, sel?.productId, sel?.replacedProductId]);
   useEffect(() => {
     let cancelled = false;
+    const onlyProductIds = new Set(stockProductIdsKey ? stockProductIdsKey.split(",") : []);
+    if (!onlyProductIds.size) {
+      setStockMap(null);
+      return undefined;
+    }
+    setStockMap(null);
     loadInvoiceRows()
       .then((r) => {
-        if (!cancelled) setStockMap(computeStockMap(products, r.purchaseInvoices, r.salesInvoices, shopId, r.deliveryNotes, r.extras));
+        if (!cancelled) {
+          setStockMap(computeStockMap(products, r.purchaseInvoices, r.salesInvoices, shopId, r.deliveryNotes, {
+            ...r.extras,
+            onlyProductIds,
+          }));
+        }
       })
       .catch((err) => console.warn("[S4 Warranty] stock load failed", err));
     return () => { cancelled = true; };
-  }, [view, products, shopId, rows]);
+  }, [products, shopId, stockRev, stockProductIdsKey]);
 
   const stockOf = (id) => (stockMap?.has(id) ? stockMap.get(id) : null);
 

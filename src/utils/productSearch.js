@@ -1,4 +1,4 @@
-import { specValues } from "../product-master/productSpecs";
+import { specValues } from "../product-master/productSpecs.js";
 
 export function nsq(str) {
   return String(str || "").replace(/[\.\-\/\\\s_,]+/g, "").toLowerCase();
@@ -11,17 +11,32 @@ export function nsmatch(haystack, needle) {
   return String(haystack || "").toLowerCase().includes(String(needle).toLowerCase());
 }
 
+// moreBarcodes may be an array or a ";,/|" string from older imports — never spread a raw string.
+export function listMoreBarcodes(value) {
+  if (Array.isArray(value)) return value.map((v) => String(v || "").trim()).filter(Boolean);
+  return String(value || "").split(/[;,|]/).map((v) => v.trim()).filter(Boolean);
+}
+
+// Every scan/code a product answers to: main code, barcode, EAN, more barcodes, unit barcodes.
+export function productScanCodes(product) {
+  if (!product) return [];
+  return [
+    product.code,
+    product.barcode,
+    product.ean,
+    ...listMoreBarcodes(product.moreBarcodes),
+    ...(Array.isArray(product.unitPrices) ? product.unitPrices.map((row) => row?.barcode) : []),
+  ].map((v) => String(v || "").trim()).filter(Boolean);
+}
+
 export function buildProductHaystack(product) {
   if (!product) return "";
   return [
     product.name,
-    product.code,
     product.brand,
     product.company,
     product.category,
-    product.barcode,
-    product.ean,
-    ...(product.moreBarcodes || []),
+    ...productScanCodes(product),
     specValues(product),
   ]
     .filter(Boolean)
@@ -29,14 +44,19 @@ export function buildProductHaystack(product) {
 }
 
 function productIdentityKeys(product) {
-  return [
-    product.code,
-    product.barcode,
-    product.ean,
-    ...(product.moreBarcodes || []),
-  ]
-    .filter(Boolean)
-    .map(nsq);
+  return productScanCodes(product).map(nsq);
+}
+
+function bestScanRank(product, q) {
+  let best = 0;
+  for (const raw of productScanCodes(product)) {
+    const code = nsq(raw);
+    if (!code) continue;
+    if (code === q) best = Math.max(best, 150);
+    else if (code.startsWith(q)) best = Math.max(best, 110);
+    else if (code.includes(q)) best = Math.max(best, 80);
+  }
+  return best;
 }
 
 function productRank(product, query, field = "any") {
@@ -44,7 +64,6 @@ function productRank(product, query, field = "any") {
   if (!q) return 0;
 
   const name = nsq(product.name);
-  const code = nsq(product.code || "");
   let score = 0;
 
   if (field === "name" || field === "any") {
@@ -54,9 +73,7 @@ function productRank(product, query, field = "any") {
   }
 
   if (field === "code" || field === "any") {
-    if (code === q) score += 150;
-    else if (code.startsWith(q)) score += 110;
-    else if (code.includes(q)) score += 80;
+    score = Math.max(score, bestScanRank(product, q));
   }
 
   if (nsmatch(buildProductHaystack(product), query)) score += 20;
@@ -81,8 +98,10 @@ export function filterProducts(products = [], query = "", { field = "any", limit
 export function findExactProductMatch(products = [], { name = "", code = "" } = {}) {
   const codeKey = nsq(code);
   if (codeKey) {
-    const byCode = products.find((p) => productIdentityKeys(p).includes(codeKey));
-    if (byCode) return byCode;
+    // Shared code / more-barcode across brands: only auto-pick when exactly one hit.
+    const byCode = products.filter((p) => productIdentityKeys(p).includes(codeKey));
+    if (byCode.length === 1) return byCode[0];
+    if (byCode.length > 1) return null;
   }
 
   const nameKey = nsq(name);

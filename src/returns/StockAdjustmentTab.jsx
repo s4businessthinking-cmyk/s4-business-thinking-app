@@ -5,6 +5,7 @@ import { filterProducts, findExactProductMatch } from "../utils/productSearch.js
 import { offlineCreate, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { subscribeShopCollection } from "../offline/realtimeSync";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
+import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "../inventory/stockRowsCache.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
@@ -51,6 +52,8 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
   const [showCancelled, setShowCancelled] = useState(false);
   const [saving, setSaving] = useState(false);
   const [stockMap, setStockMap] = useState(null);
+  const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
+  useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
 
   const [date, setDate] = useState(localDay());
   const [reason, setReason] = useState("count");
@@ -101,14 +104,51 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
   });
   useEscapeKey(() => { if (leaveOk()) { setSel(null); setView("list"); } }, { enabled: view !== "list", level: view === "form" ? 2 : 1 });
 
+  // Form: only line products. Count sheet: filtered group/search IDs; unfiltered (or whole-catalog
+  // onlyInStock) still needs every product — full map. Never empty-Set → full-catalog fallthrough.
+  const stockProductIdsKey = useMemo(() => {
+    if (view === "form") {
+      const ids = new Set();
+      if (current?.productId) ids.add(current.productId);
+      (lines || []).forEach((l) => { if (l?.productId) ids.add(l.productId); });
+      return [...ids].sort().join(",");
+    }
+    if (view === "count") {
+      const narrowed = Boolean(countBy && countVal) || Boolean(String(countQ || "").trim());
+      if (!narrowed) return "*";
+      const ids = new Set();
+      countSheetRows(products, { by: countBy, value: countVal, q: countQ, onlyInStock: false })
+        .forEach((p) => { if (p?.id) ids.add(p.id); });
+      Object.entries(counted || {}).forEach(([id, v]) => {
+        if (id && String(v ?? "").trim() !== "") ids.add(id);
+      });
+      return [...ids].sort().join(",");
+    }
+    return "";
+  }, [view, current?.productId, lines, products, countBy, countVal, countQ, counted]);
   useEffect(() => {
     if (view !== "form" && view !== "count") return undefined;
     let cancelled = false;
+    // null = idle/loading (falsy for gates). Never use an empty Map — that looked "loaded".
+    if (stockProductIdsKey !== "*" && !stockProductIdsKey) {
+      setStockMap(null);
+      return undefined;
+    }
+    const onlyProductIds = stockProductIdsKey === "*"
+      ? null
+      : new Set(stockProductIdsKey.split(","));
+    setStockMap(null);
     loadInvoiceRows()
-      .then((r) => { if (!cancelled) setStockMap(computeStockMap(products, r.purchaseInvoices, r.salesInvoices, shopId, r.deliveryNotes, r.extras)); })
+      .then((r) => {
+        if (cancelled) return;
+        setStockMap(computeStockMap(products, r.purchaseInvoices, r.salesInvoices, shopId, r.deliveryNotes, {
+          ...r.extras,
+          ...(onlyProductIds ? { onlyProductIds } : {}),
+        }));
+      })
       .catch((err) => console.warn("[S4 Adjust] stock load failed", err));
     return () => { cancelled = true; };
-  }, [view, products, shopId, rows]);
+  }, [view, products, shopId, stockRev, stockProductIdsKey]);
 
   const sorted = useMemo(() => [...rows].sort((a, b) => String(b.adjustDate || b.createdAt || "").localeCompare(String(a.adjustDate || a.createdAt || ""))), [rows]);
   // Memoized: re-renders on every keystroke anywhere in the form, not just search/filters.
@@ -164,7 +204,9 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
     if (saving) return;
     if (!date) return toast?.(L("তারিখ দিন", "Pick a date"), "err");
     const counting = lines.filter((l) => l.mode === "count" && String(l.counted).trim() !== "");
-    if (counting.length && !stockMap) return toast?.(L("স্টক এখনো লোড হচ্ছে, একটু পরে সেভ করুন", "Stock is still loading, save again in a moment"), "err");
+    if (counting.length && (!stockMap || counting.some((l) => !stockMap.has(l.productId)))) {
+      return toast?.(L("স্টক এখনো লোড হচ্ছে, একটু পরে সেভ করুন", "Stock is still loading, save again in a moment"), "err");
+    }
     const negative = lines.find((l) => (l.mode === "count" ? n2(l.counted) < 0 : n2(l.qty) < 0));
     if (negative) return toast?.(L(` "${negative.name}": সংখ্যা মাইনাস হতে পারে না`, ` "${negative.name}": quantity can't be negative`), "err");
     const built = lines.map((l) => ({ l, r: resolved(l) })).filter(({ r }) => r && r.qty > 0);
@@ -209,7 +251,10 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
   const saveCount = async () => {
     if (saving) return;
     if (!countDate) return toast?.(L("তারিখ দিন", "Pick a date"), "err");
-    if (!stockMap) return toast?.(L("স্টক এখনো লোড হচ্ছে, একটু পরে সেভ করুন", "Stock is still loading, save again in a moment"), "err");
+    const countedIds = Object.entries(counted || {}).filter(([, v]) => String(v ?? "").trim() !== "").map(([id]) => id);
+    if (!stockMap || countedIds.some((id) => !stockMap.has(id))) {
+      return toast?.(L("স্টক এখনো লোড হচ্ছে, একটু পরে সেভ করুন", "Stock is still loading, save again in a moment"), "err");
+    }
     const sum = countSummary(products, counted, stockOf);
     const negative = Object.entries(counted).find(([, v]) => String(v ?? "").trim() !== "" && n2(v) < 0);
     if (negative) return toast?.(L("গোনা সংখ্যা মাইনাস হতে পারে না", "Counted quantity can't be negative"), "err");

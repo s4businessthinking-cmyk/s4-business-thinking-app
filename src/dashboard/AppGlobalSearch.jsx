@@ -13,12 +13,15 @@ const match = (hay, needle) => {
 };
 
 function productHay(p) {
+  const more = Array.isArray(p.moreBarcodes)
+    ? p.moreBarcodes
+    : String(p.moreBarcodes || "").split(/[;,|]/).map((v) => v.trim()).filter(Boolean);
   const codes = [
-    p.barcode, p.ean,
-    ...(Array.isArray(p.moreBarcodes) ? p.moreBarcodes : []),
+    p.code, p.barcode, p.ean,
+    ...more,
     ...(Array.isArray(p.unitPrices) ? p.unitPrices.map((r) => r?.barcode) : []),
   ].filter(Boolean);
-  return [p.name, p.code, p.brand, p.company, p.category, p.barcode, p.rackLocation, codes.join(" "), specValues(p)].filter(Boolean).join(" ");
+  return [p.name, p.brand, p.company, p.category, p.rackLocation, codes.join(" "), specValues(p)].filter(Boolean).join(" ");
 }
 
 const KIND_META = {

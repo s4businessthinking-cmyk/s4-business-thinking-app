@@ -26,7 +26,12 @@ export function countSheetRows(products, { by = "", value = "", q = "", onlyInSt
   return liveProducts(products)
     .filter((p) => !by || !value || productGroupOf(p, by) === value)
     .filter((p) => !needle || `${p.name} ${p.code || ""} ${p.barcode || ""} ${p.company || p.brand || ""}`.toLowerCase().includes(needle))
-    .filter((p) => !onlyInStock || n(stockOf(p.id)) !== 0)
+    // Unknown/loading stock must not count as zero — that emptied the sheet under scoped maps.
+    .filter((p) => {
+      if (!onlyInStock) return true;
+      const st = stockOf(p.id);
+      return st != null && n(st) !== 0;
+    })
     .sort((a, b) => String(a.rackLocation || "").localeCompare(String(b.rackLocation || "")) || String(a.name).localeCompare(String(b.name)));
 }
 

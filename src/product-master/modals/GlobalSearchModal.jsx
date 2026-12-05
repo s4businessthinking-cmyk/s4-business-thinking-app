@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { specValues } from "../productSpecs";
+import { listMoreBarcodes } from "../../utils/productSearch.js";
 
 const EMPTY_FIELDS = {
   productName: "",
@@ -55,7 +56,7 @@ function productRefs(product) {
     product.code,
     product.barcode,
     product.ean,
-    ...(Array.isArray(product.moreBarcodes) ? product.moreBarcodes : []),
+    ...listMoreBarcodes(product.moreBarcodes),
     ...(Array.isArray(product.unitPrices) ? product.unitPrices.map((row) => row.barcode) : []),
   ].filter(Boolean);
 }
@@ -133,9 +134,18 @@ export default function GlobalSearchModal({
     const catalog = Array.isArray(products) ? products : [];
     const found = catalog.filter((product) => {
       const p = searchIndex(product);
+      // Name box also hits code/barcode so typing ME013343 still lists every brand row for that code.
+      const nameHit = !needles.productName
+        || matches(p.name, needles.productName)
+        || matches(p.code, needles.productName)
+        || p.refs.some((value) => matches(value, needles.productName))
+        || (needles.productName.length >= 2 && p.spec.includes(needles.productName));
+      const codeHit = !needles.productCode
+        || matches(p.code, needles.productCode)
+        || p.refs.some((value) => matches(value, needles.productCode));
       return (
-        (matches(p.name, needles.productName) || (needles.productName.length >= 2 && p.spec.includes(needles.productName))) &&
-        matches(p.code, needles.productCode) &&
+        nameHit &&
+        codeHit &&
         (!needles.barcode || p.refs.some((value) => matches(value, needles.barcode))) &&
         matches(p.ean, needles.ean) &&
         (!needles.alternateCodes || p.refs.some((value) => matches(value, needles.alternateCodes))) &&
