@@ -14,7 +14,7 @@ import {
   stampProductCatalogEpoch,
 } from "./productCatalogSync.js";
 import { isCloudAccessAllowedSync } from "./cloudAccessPolicy.js";
-import { isStoredAppendOnlyDenial } from "./syncQueuePolicy.js";
+import { isStoredAppendOnlyDenial, queueItemBelongsToActiveShop } from "./syncQueuePolicy.js";
 
 const QUEUED_SYNC_DEBOUNCE_MS = 150;
 
@@ -149,18 +149,24 @@ function groupQueueByCollection(queue) {
   return groups;
 }
 
+async function resolveActiveShopId() {
+  const uid = auth?.currentUser?.uid;
+  if (!uid || !db) return "";
+  try {
+    const snap = await getDoc(doc(db, "users", uid));
+    if (snap.exists()) return String(snap.data()?.shopId || "");
+  } catch {
+    return "";
+  }
+  return "";
+}
+
 /** Drops stale queue rows for another shop/user that can never succeed (blocks the whole sync pass). */
 async function pruneOrphanGlobalSyncQueue() {
   const uid = auth?.currentUser?.uid;
   if (!uid || !db) return { pruned: 0 };
 
-  let activeShopId = "";
-  try {
-    const snap = await getDoc(doc(db, "users", uid));
-    if (snap.exists()) activeShopId = String(snap.data()?.shopId || "");
-  } catch {
-    return { pruned: 0 };
-  }
+  const activeShopId = await resolveActiveShopId();
   if (!activeShopId) return { pruned: 0 };
 
   const queue = await getPendingSyncQueue();
@@ -383,6 +389,7 @@ export async function syncPendingQueueToFirebase() {
     failed: 0,
     errors: [],
     prunedOrphans: 0,
+    heldOtherShop: 0,
   };
 
   try {
@@ -394,6 +401,7 @@ export async function syncPendingQueueToFirebase() {
     const dedupeResult = await dedupePendingSyncQueue();
     result.dedupedQueue = dedupeResult.removed || 0;
 
+    const activeShopId = await resolveActiveShopId();
     const queue = await getPendingSyncQueue();
     result.total = queue.length;
 
@@ -404,7 +412,15 @@ export async function syncPendingQueueToFirebase() {
       if (PRIORITY_COLLECTIONS.includes(collectionName)) return 0;
       return String(item.status || "").toUpperCase() === "FAILED" ? 2 : 1;
     };
-    const runnable = queue
+    const forActiveShop = [];
+    for (const item of queue) {
+      if (!queueItemBelongsToActiveShop(item, activeShopId)) {
+        result.heldOtherShop += 1;
+        continue;
+      }
+      forActiveShop.push(item);
+    }
+    const runnable = forActiveShop
       .filter((item) => !pausedCollections.has(item.payload?.collectionName || item.collection_name))
       .filter((item) => shouldRetryQueueItem(item))
       .map((item, index) => ({ item, index, r: rank(item) }))

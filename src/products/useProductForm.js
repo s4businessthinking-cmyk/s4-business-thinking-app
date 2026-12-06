@@ -1,6 +1,6 @@
 import { STALE_DRAFT_MS, cancelStaleClear, scheduleStaleClear } from "../utils/staleDraftClear.js";
 import { addLocalInviteCode } from "../auth/localAuthBootstrap";
-import { db, generateInviteCode } from "../firebase-config";
+import { db, generateInviteCode, INVITE_CODE_TTL_MS } from "../firebase-config";
 import { deleteDoc, doc, serverTimestamp, setDoc } from "../backend/firestore";
 import { productRatesEnabled } from "../sales-invoice/salesInvoiceShared.js";
 import { useEffect, useRef, useState } from "react";
@@ -18,7 +18,10 @@ export function useProductForm({ isOwner, lang, setSelOrder, setSettingsPage, sh
       }
       const code = generateInviteCode();
       await setDoc(doc(db,"inviteCodes",code),{
-        shopId, used:false, createdAt:serverTimestamp(),
+        shopId,
+        used: false,
+        createdAt: serverTimestamp(),
+        expiresAt: new Date(Date.now() + INVITE_CODE_TTL_MS).toISOString(),
       });
       addLocalInviteCode(shopId, code);
       toast(lang==="bn"?"নতুন Invite Code তৈরি হয়েছে!":"New invite code created!");

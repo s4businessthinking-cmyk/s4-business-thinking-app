@@ -1,27 +1,54 @@
 #!/usr/bin/env bash
-# Puts the whole S4 ERP database back from a backup.sh dump (.sql.gz).
-# Usage: restore.sh /path/to/s4erp-YYYYmmdd-HHMM.sql.gz
-# The current database is dumped first, so a restore can itself be undone.
+# Puts the whole S4 ERP database back from a backup.sh dump (.sql.gz or .sql.gz.enc).
+# Usage: restore.sh /path/to/s4erp-YYYYmmdd-HHMMSS.sql.gz[.enc]
+# Fail-closed: if the pre-restore safety dump cannot be created/verified, abort.
 set -euo pipefail
-FILE="${1:-}"
-ENV=/www/s4erp/s4-erp-server/.env
-APP_DIR=/www/s4erp/s4-erp-server
 
+FILE="${1:-}"
+BASE="${S4_ERP_BASE:-/www/s4erp}"
+APP_DIR="${S4_ERP_APP_DIR:-$BASE/s4-erp-server}"
+ENV="${S4_ERP_ENV:-$APP_DIR/.env}"
+BACKUP_SH="${S4_BACKUP_SH:-$BASE/backup.sh}"
+ENCRYPT_KEY_FILE="${S4_BACKUP_ENCRYPT_KEY_FILE:-}"
+
+[ -n "$FILE" ] || { echo "usage: restore.sh /path/to/backup.sql.gz[.enc]" >&2; exit 1; }
 [ -f "$FILE" ] || { echo "backup file not found: $FILE" >&2; exit 1; }
-gzip -t "$FILE" || { echo "backup file is damaged (gzip check failed)" >&2; exit 1; }
-zcat "$FILE" | grep -q 'CREATE TABLE `documents`' || { echo "not an S4 ERP database backup" >&2; exit 1; }
+[ -f "$ENV" ] || { echo "missing env: $ENV" >&2; exit 1; }
+[ -x "$BACKUP_SH" ] || [ -f "$BACKUP_SH" ] || { echo "backup.sh not found: $BACKUP_SH" >&2; exit 1; }
+
+WORK="$FILE"
+TMP_DEC=""
+if [[ "$FILE" == *.enc ]]; then
+  [ -n "$ENCRYPT_KEY_FILE" ] && [ -f "$ENCRYPT_KEY_FILE" ] || {
+    echo "encrypted backup requires S4_BACKUP_ENCRYPT_KEY_FILE" >&2
+    exit 1
+  }
+  TMP_DEC="$(mktemp /tmp/s4-restore-dec-XXXXXX.sql.gz)"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+    -in "$FILE" -out "$TMP_DEC" -pass "file:$ENCRYPT_KEY_FILE"
+  WORK="$TMP_DEC"
+fi
+
+gzip -t "$WORK" || { echo "backup file is damaged (gzip check failed)" >&2; exit 1; }
+zcat "$WORK" | grep -q 'CREATE TABLE `documents`' || { echo "not an S4 ERP database backup" >&2; exit 1; }
 
 get() { grep -E "^$1=" "$ENV" | head -1 | cut -d= -f2-; }
 CNF=$(mktemp)
 SRC=$(mktemp)
-trap 'rm -f "$CNF" "$SRC"' EXIT
+cleanup() { rm -f "$CNF" "$SRC" ${TMP_DEC:+"$TMP_DEC"}; }
+trap cleanup EXIT
 chmod 600 "$CNF" "$SRC"
-cp "$FILE" "$SRC"
-printf '[client]\nuser=%s\npassword=%s\nhost=127.0.0.1\n' "$(get MYSQL_USER)" "$(get MYSQL_PASSWORD)" > "$CNF"
+cp "$WORK" "$SRC"
+HOST="$(get MYSQL_HOST)"; HOST="${HOST:-127.0.0.1}"
+PORT="$(get MYSQL_PORT)"; PORT="${PORT:-3306}"
+printf '[client]\nuser=%s\npassword=%s\nhost=%s\nport=%s\n' "$(get MYSQL_USER)" "$(get MYSQL_PASSWORD)" "$HOST" "$PORT" > "$CNF"
 DB="$(get MYSQL_DATABASE)"
 
-echo "1/4 safety backup of the current database..."
-/www/s4erp/backup.sh || echo "   (current database could not be dumped; continuing)"
+echo "1/4 safety backup of the current database (fail-closed)..."
+if ! "$BACKUP_SH"; then
+  echo "safety backup FAILED — restore aborted; live database unchanged" >&2
+  exit 1
+fi
 
 echo "2/4 stopping the ERP server..."
 cd "$APP_DIR"

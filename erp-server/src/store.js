@@ -1,14 +1,18 @@
 import { EventEmitter } from "node:events";
-import { allowed, canBackupShop, makeRuleContext, ownsShopRecord, RULES, UNSCOPED_LIST_COLLECTIONS } from "./rules.js";
+import { randomUUID } from "node:crypto";
+import { allowed, canBackupShop, isOwnerOfShop, makeRuleContext, ownsShopRecord, RULES, UNSCOPED_LIST_COLLECTIONS } from "./rules.js";
 import { matchesQuery, sortDocs, shopFilterValue, validateQuery } from "./query.js";
 import { fail } from "./errors.js";
 import { createMutex, deepEqual, isPlainObject } from "./util.js";
 import { redactUserDocData } from "./sanitize.js";
 import { createStockBalances, STOCK_BALANCES } from "./stockBalances.js";
+import { assertShopSerialsUnique } from "./serialUniqueness.js";
 import { SHOP_SECRETS_COLLECTION, mergeSecretsDoc, shopSecretsDocId, splitShopSecrets, stripShopSecrets } from "../../src/shared/shopSecrets.js";
 
 const BACKUP_FORMAT = "s4-shop-backup";
 const SINGLE_DOC_PER_SHOP = new Set(["shops", "productMaintenance"]);
+// Owner-only collections omitted from staff backup exports (secrets / PIN material).
+const EXPORT_OWNER_ONLY_COLLECTIONS = new Set([SHOP_SECRETS_COLLECTION, "ownerPinSecrets"]);
 
 // Write-value sentinels sent by the client shim, e.g. { __s4op: "serverTimestamp" }.
 const OP_KEY = "__s4op";
@@ -126,7 +130,7 @@ function toWire(row, { viewerUid, collection, docId, viewerIsOwner = false } = {
   return { id: logicalId(row), data, version: row.version, updateTime: row.updatedAt };
 }
 
-export function createStore({ db }) {
+export function createStore({ db, license = null }) {
   const bus = new EventEmitter();
   bus.setMaxListeners(0);
   const lock = createMutex();
@@ -332,6 +336,35 @@ export function createStore({ db }) {
         changes.push({ ...e, before, op });
       }
 
+      if (license?.assertCanAddShopMember) {
+        for (const c of changes) {
+          if (c.collection === "users" && c.op === "create" && c.after?.shopId) {
+            await license.assertCanAddShopMember(c.after.shopId);
+          }
+        }
+      }
+      if (license?.assertCanAddBranch) {
+        for (const c of changes) {
+          if (c.collection === "shops" && c.op === "create" && String(c.id || "").includes("-bf-")) {
+            const parent = String(c.id).split("-bf-")[0];
+            if (parent) await license.assertCanAddBranch(parent);
+          }
+        }
+      }
+
+      for (const c of changes) {
+        if ((c.op === "create" || c.op === "update") && c.after?.shopId) {
+          await assertShopSerialsUnique({
+            shopId: c.after.shopId,
+            collection: c.collection,
+            id: c.id,
+            after: c.after,
+            listDocs: (col, shop) => db.listDocs(col, shop),
+            logicalId,
+          });
+        }
+      }
+
       const secretEvents = [];
       const results = await db.tx(async (t) => {
         const out = [];
@@ -381,38 +414,66 @@ export function createStore({ db }) {
   const snapshotQuery = (uid, q) => runQuery(uid, q);
   const snapshotDoc = (uid, collection, id) => getDocument(uid, collection, id);
 
-  async function assertShopOwner(uid, shopId) {
+  async function assertCanExportShop(uid, shopId) {
     const ctx = await ctxFor(uid);
-    if (!shopId || !(await canBackupShop(ctx, shopId))) fail("permission-denied", "Only the shop owner or a staff member with backup permission can back up or restore this shop.");
+    if (!shopId || !(await canBackupShop(ctx, shopId))) {
+      fail("permission-denied", "Only the shop owner or a staff member with backup permission can export this shop.");
+    }
+    return ctx;
   }
 
-  // Full copy of one shop: every collection, every document, as stored.
+  // Restore is owner-only: staff with manageBackup must not overwrite live data or escalate via crafted archives.
+  async function assertCanRestoreShop(uid, shopId) {
+    const ctx = await ctxFor(uid);
+    if (!shopId || !(await isOwnerOfShop(ctx, shopId))) {
+      fail("permission-denied", "Only the shop owner can restore a backup into this shop.");
+    }
+    return ctx;
+  }
+
+  // Full copy of one shop. Staff exports omit owner-only secret collections and redact teammate profiles.
   async function exportShop(uid, shopId) {
     shopId = String(shopId || "");
-    await assertShopOwner(uid, shopId);
+    const ctx = await assertCanExportShop(uid, shopId);
+    const ownerExport = await isOwnerOfShop(ctx, shopId);
     const collections = {};
     let documentCount = 0;
     for (const name of Object.keys(RULES)) {
       // Derived from the stock documents; a restore rebuilds it.
       if (name === STOCK_BALANCES) continue;
+      if (!ownerExport && EXPORT_OWNER_ONLY_COLLECTIONS.has(name)) continue;
       const rows = SINGLE_DOC_PER_SHOP.has(name) ? [await db.getDoc(name, shopId)].filter(Boolean) : await db.listDocs(name, shopId);
       if (!rows.length) continue;
-      collections[name] = rows.map((r) => ({ id: logicalId(r), data: r.data }));
+      collections[name] = rows.map((r) => {
+        let data = r.data;
+        if (!ownerExport && name === "users") {
+          data = redactUserDocData(data, ctx.uid, logicalId(r), false);
+        }
+        return { id: logicalId(r), data };
+      });
       documentCount += rows.length;
     }
-    return { format: BACKUP_FORMAT, version: 1, shopId, createdAt: new Date().toISOString(), documentCount, collections };
+    return {
+      format: BACKUP_FORMAT,
+      version: 1,
+      shopId,
+      createdAt: new Date().toISOString(),
+      documentCount,
+      collections,
+      exportScope: ownerExport ? "owner" : "staff",
+    };
   }
 
-  // Writes the backup's documents back (overwriting current versions).
-  // Documents created after the backup are kept; anything that does not
-  // belong to this shop, or now belongs to another shop, is skipped.
+  // Writes the backup's documents back (overwriting current versions) after the same allowed()
+  // checks as a normal commit. Append-only auditLogs are never overwritten. Documents created
+  // after the backup are kept; foreign-shop rows are skipped.
   function restoreShop(uid, backup) {
     if (backup?.format !== BACKUP_FORMAT || backup.version !== 1 || !isPlainObject(backup.collections)) {
       fail("invalid-argument", "This is not an S4 shop backup file.");
     }
     const shopId = String(backup.shopId || "");
     return lock(async () => {
-      await assertShopOwner(uid, shopId);
+      const ctx = await assertCanRestoreShop(uid, shopId);
       const now = new Date().toISOString();
       const plan = [];
       let unchanged = 0;
@@ -443,27 +504,101 @@ export function createStore({ db }) {
             unchanged += 1;
             continue;
           }
-          plan.push({ collection, id, physicalId, row, data: d.data });
+          // Append-only: never rewrite existing audit rows from a backup.
+          if (collection === "auditLogs" && row) {
+            skipped += 1;
+            continue;
+          }
+          const before = row ? row.data : null;
+          const op = before ? "update" : "create";
+          const ok = await allowed(ctx, op, collection, { id, res: before, req: d.data });
+          if (!ok) {
+            fail(
+              "permission-denied",
+              `Restore blocked: missing permission to ${op} ${collection}/${id}. The archive was not applied.`
+            );
+          }
+          plan.push({ collection, id, physicalId, row, data: d.data, op });
         }
+      }
+
+      const auditId = randomUUID();
+      const auditData = {
+        shopId,
+        action: "restore",
+        collection: "shops",
+        docId: shopId,
+        docNo: "BACKUP RESTORE",
+        amount: null,
+        note: `Restored ${plan.length} record(s); skipped ${skipped}; unchanged ${unchanged}`,
+        byUid: ctx.uid,
+        byName: String(ctx.user?.personName || ctx.user?.name || ctx.user?.email || ""),
+        byRole: String(ctx.user?.role || "owner"),
+        createdAt: now,
+      };
+      if (!(await allowed(ctx, "create", "auditLogs", { id: auditId, res: null, req: auditData }))) {
+        fail("permission-denied", "Restore blocked: could not record the restore audit event.");
       }
 
       const versions = await db.tx(async (t) => {
         const out = [];
         for (const p of plan) {
           const version = (p.row ? p.row.version : 0) + 1;
-          await t.putDoc({ collection: p.collection, id: p.physicalId, shopId, data: p.data, version, createdAt: p.row ? p.row.createdAt : now, updatedAt: now });
+          await t.putDoc({
+            collection: p.collection,
+            id: p.physicalId,
+            shopId,
+            data: p.data,
+            version,
+            createdAt: p.row ? p.row.createdAt : now,
+            updatedAt: now,
+          });
           out.push(version);
         }
+        await t.putDoc({
+          collection: "auditLogs",
+          id: auditId,
+          shopId,
+          data: auditData,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+        });
         return out;
       });
 
       plan.forEach((p, i) => {
-        bus.emit("change", { collection: p.collection, id: p.id, before: p.row ? p.row.data : null, after: p.data, version: versions[i], updateTime: now });
+        bus.emit("change", {
+          collection: p.collection,
+          id: p.id,
+          before: p.row ? p.row.data : null,
+          after: p.data,
+          version: versions[i],
+          updateTime: now,
+        });
+      });
+      bus.emit("change", {
+        collection: "auditLogs",
+        id: auditId,
+        before: null,
+        after: auditData,
+        version: 1,
+        updateTime: now,
       });
       (await balanceEventsFor([], now, shopId)).forEach((evt) => bus.emit("change", evt));
-      return { restored: plan.length, unchanged, skipped, restoredAt: now };
+      return { restored: plan.length, unchanged, skipped, restoredAt: now, auditId };
     });
   }
 
-  return { bus, ctxFor, canRead, redactForViewer, moveLegacyShopSecrets, getDocument, runQuery, commit, validateQuery, snapshotQuery, snapshotDoc, exportShop, restoreShop };
+  async function pingDb() {
+    // Cheap dependency check used by GET /ready (must not require auth).
+    if (typeof db.findAccountByUid === "function") {
+      await db.findAccountByUid("__ready_ping__");
+      return true;
+    }
+    await db.getDoc("shops", "__ready_ping__");
+    return true;
+  }
+
+  return { bus, ctxFor, canRead, redactForViewer, moveLegacyShopSecrets, getDocument, runQuery, commit, validateQuery, snapshotQuery, snapshotDoc, exportShop, restoreShop, pingDb };
 }

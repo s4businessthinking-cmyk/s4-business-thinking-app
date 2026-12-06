@@ -45,6 +45,38 @@ const SCHEMA = `
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS license_activations (
+    id TEXT PRIMARY KEY,
+    license_id TEXT NOT NULL,
+    shop_id TEXT,
+    uid TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    device_fingerprint TEXT NOT NULL,
+    plan TEXT,
+    max_devices INTEGER NOT NULL DEFAULT 1,
+    max_users INTEGER,
+    max_branches INTEGER,
+    status TEXT NOT NULL,
+    expires_at TEXT,
+    activated_at TEXT NOT NULL,
+    deactivated_at TEXT,
+    last_seen_at TEXT NOT NULL,
+    payload_fingerprint TEXT,
+    meta_json TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_lic_act_license ON license_activations (license_id, status);
+  CREATE INDEX IF NOT EXISTS idx_lic_act_shop ON license_activations (shop_id, status);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_lic_act_device ON license_activations (license_id, device_id);
+  CREATE TABLE IF NOT EXISTS license_events (
+    id TEXT PRIMARY KEY,
+    license_id TEXT NOT NULL,
+    activation_id TEXT,
+    event_type TEXT NOT NULL,
+    uid TEXT,
+    detail_json TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_lic_events_license ON license_events (license_id, created_at);
 `;
 
 function toDocRow(row) {
@@ -108,7 +140,60 @@ export function createSqliteDb(file) {
         trial_ends_at, trial_days, status, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
+    getLicenseActivationByDevice: db.prepare(
+      "SELECT * FROM license_activations WHERE license_id = ? AND device_id = ?"
+    ),
+    listActiveLicenseActivations: db.prepare(
+      "SELECT * FROM license_activations WHERE license_id = ? AND status = 'active'"
+    ),
+    listActiveLicenseActivationsByShop: db.prepare(
+      "SELECT * FROM license_activations WHERE shop_id = ? AND status = 'active'"
+    ),
+    listRecentLicenseActivations: db.prepare(
+      "SELECT * FROM license_activations ORDER BY COALESCE(last_seen_at, activated_at) DESC LIMIT ?"
+    ),
+    insertLicenseActivation: db.prepare(`
+      INSERT INTO license_activations (
+        id, license_id, shop_id, uid, device_id, device_fingerprint, plan,
+        max_devices, max_users, max_branches, status, expires_at, activated_at,
+        deactivated_at, last_seen_at, payload_fingerprint, meta_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    updateLicenseActivation: db.prepare(`
+      UPDATE license_activations SET
+        shop_id = ?, uid = ?, device_fingerprint = ?, plan = ?, max_devices = ?,
+        max_users = ?, max_branches = ?, status = ?, expires_at = ?,
+        deactivated_at = ?, last_seen_at = ?, payload_fingerprint = ?, meta_json = ?
+      WHERE id = ?
+    `),
+    insertLicenseEvent: db.prepare(`
+      INSERT INTO license_events (id, license_id, activation_id, event_type, uid, detail_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `),
   };
+
+  function toLicenseActivation(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      licenseId: row.license_id,
+      shopId: row.shop_id,
+      uid: row.uid,
+      deviceId: row.device_id,
+      deviceFingerprint: row.device_fingerprint,
+      plan: row.plan,
+      maxDevices: Number(row.max_devices),
+      maxUsers: row.max_users == null ? null : Number(row.max_users),
+      maxBranches: row.max_branches == null ? null : Number(row.max_branches),
+      status: row.status,
+      expiresAt: row.expires_at,
+      activatedAt: row.activated_at,
+      deactivatedAt: row.deactivated_at,
+      lastSeenAt: row.last_seen_at,
+      payloadFingerprint: row.payload_fingerprint,
+      meta: row.meta_json ? JSON.parse(row.meta_json) : null,
+    };
+  }
 
   const writer = {
     async putDoc(r) {
@@ -196,6 +281,72 @@ export function createSqliteDb(file) {
         record.status,
         record.createdAt,
         record.updatedAt
+      );
+    },
+    async getLicenseActivationByDevice(licenseId, deviceId) {
+      return toLicenseActivation(st.getLicenseActivationByDevice.get(licenseId, deviceId));
+    },
+    async listActiveLicenseActivations(licenseId) {
+      return st.listActiveLicenseActivations.all(licenseId).map(toLicenseActivation);
+    },
+    async listActiveLicenseActivationsByShop(shopId) {
+      return st.listActiveLicenseActivationsByShop.all(shopId).map(toLicenseActivation);
+    },
+    async listRecentLicenseActivations(limit = 50) {
+      const n = Math.min(200, Math.max(1, Number(limit) || 50));
+      return st.listRecentLicenseActivations.all(n).map(toLicenseActivation);
+    },
+    async upsertLicenseActivation(record) {
+      const existing = toLicenseActivation(st.getLicenseActivationByDevice.get(record.licenseId, record.deviceId));
+      if (existing) {
+        st.updateLicenseActivation.run(
+          record.shopId ?? null,
+          record.uid,
+          record.deviceFingerprint,
+          record.plan ?? null,
+          record.maxDevices,
+          record.maxUsers ?? null,
+          record.maxBranches ?? null,
+          record.status,
+          record.expiresAt ?? null,
+          record.deactivatedAt ?? null,
+          record.lastSeenAt,
+          record.payloadFingerprint ?? null,
+          record.meta ? JSON.stringify(record.meta) : null,
+          existing.id
+        );
+        return { ...existing, ...record, id: existing.id };
+      }
+      st.insertLicenseActivation.run(
+        record.id,
+        record.licenseId,
+        record.shopId ?? null,
+        record.uid,
+        record.deviceId,
+        record.deviceFingerprint,
+        record.plan ?? null,
+        record.maxDevices,
+        record.maxUsers ?? null,
+        record.maxBranches ?? null,
+        record.status,
+        record.expiresAt ?? null,
+        record.activatedAt,
+        record.deactivatedAt ?? null,
+        record.lastSeenAt,
+        record.payloadFingerprint ?? null,
+        record.meta ? JSON.stringify(record.meta) : null
+      );
+      return record;
+    },
+    async insertLicenseEvent(event) {
+      st.insertLicenseEvent.run(
+        event.id,
+        event.licenseId,
+        event.activationId ?? null,
+        event.eventType,
+        event.uid ?? null,
+        event.detail ? JSON.stringify(event.detail) : null,
+        event.createdAt
       );
     },
     async close() {

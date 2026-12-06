@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - "production-readiness/**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  erp-server:
+    name: erp-server tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: erp-server
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: erp-server/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run erp-server tests
+        run: npm test
+
+  client-core:
+    name: client core + offline tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Persist error helpers
+        run: node --test src/offline/persistErrors.test.js
+
+      - name: Sync queue policy
+        run: node --test src/offline/syncQueuePolicy.test.js
+
+      - name: Core product + transaction matrix
+        run: npm run test:e2e:core

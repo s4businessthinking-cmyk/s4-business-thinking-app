@@ -11,6 +11,7 @@ import {
   SHOP_CACHE_SIGNAL_COLLECTIONS,
   sqliteShopRowExistsSql,
 } from "./shopLocalCachePolicy.js";
+import { wrapPersistError } from "./persistErrors.js";
 
 const DB_NAME = "s4_business_thinking_offline_sqlite_v1";
 const DB_STORE = "sqlite";
@@ -87,7 +88,8 @@ async function writeDbBytes(bytes) {
     const req = store.put(bytes, DB_KEY);
 
     req.onsuccess = () => resolve(true);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => reject(wrapPersistError(req.error || new Error("IndexedDB write failed")));
+    tx.onabort = () => reject(wrapPersistError(tx.error || req.error || new Error("IndexedDB transaction aborted")));
   });
 }
 
@@ -146,6 +148,10 @@ async function persist() {
         await writeDbBytes(db.export());
       } while (persistAgain);
       return true;
+    } catch (error) {
+      const wrapped = error?.code?.startsWith?.("PERSIST_") ? error : wrapPersistError(error);
+      console.error("[S4 Offline] persist failed", wrapped.code || wrapped.message);
+      throw wrapped;
     } finally {
       persistRunning = null;
     }
@@ -158,15 +164,24 @@ function schedulePersist(delayMs = 1500) {
   if (persistTimer) return;
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    persist().catch((error) => console.warn("[S4 Offline] deferred persist failed", error));
+    persist().catch((error) => {
+      console.warn("[S4 Offline] deferred persist failed", error?.code || error?.message || error);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("s4-persist-failed", { detail: { code: error?.code, message: error?.message } }));
+      }
+    });
   }, delayMs);
 }
 
 if (typeof window !== "undefined") {
   const flush = () => {
-    if (persistTimer) persist().catch(() => {});
+    if (persistTimer || db) persist().catch((error) => {
+      console.warn("[S4 Offline] flush persist failed", error?.code || error?.message || error);
+      window.dispatchEvent(new CustomEvent("s4-persist-failed", { detail: { code: error?.code, message: error?.message } }));
+    });
   };
   window.addEventListener("pagehide", flush);
+  window.addEventListener("beforeunload", flush);
   document.addEventListener?.("visibilitychange", () => {
     if (document.visibilityState === "hidden") flush();
   });

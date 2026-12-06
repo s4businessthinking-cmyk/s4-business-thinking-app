@@ -6,6 +6,7 @@ const STATUS = {
   "not-found": 404,
   "already-exists": 409,
   aborted: 409,
+  "failed-precondition": 412,
   "resource-exhausted": 429,
   internal: 500,
   unavailable: 503,

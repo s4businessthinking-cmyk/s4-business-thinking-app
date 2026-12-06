@@ -1,0 +1,27 @@
+# Disposable MySQL for local/staging restore drills only.
+# Not for production. Data volume is named so it can be wiped between drills.
+services:
+  mysql-drill:
+    image: mysql:8.4
+    container_name: s4erp-mysql-drill
+    restart: "no"
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: drill-root-only
+      MYSQL_DATABASE: s4erp_drill
+      MYSQL_USER: s4erp
+      MYSQL_PASSWORD: drill-pass-only
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_bin
+    volumes:
+      - s4erp_drill_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-pdrill-root-only"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  s4erp_drill_mysql:

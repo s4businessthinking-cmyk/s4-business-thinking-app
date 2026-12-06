@@ -115,12 +115,15 @@ export async function writeCloudShop(shopId, data = {}) {
   );
 }
 
-export async function writeCloudInviteCode(code, shopId) {
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export async function writeCloudInviteCode(code, shopId, { expiresAt } = {}) {
   assertFirebaseReady(false);
   await setDoc(doc(db, "inviteCodes", code), {
     shopId,
     used: false,
     createdAt: serverTimestamp(),
+    expiresAt: expiresAt || new Date(Date.now() + INVITE_TTL_MS).toISOString(),
   });
 }
 

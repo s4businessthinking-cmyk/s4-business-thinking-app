@@ -1,7 +1,7 @@
 import { signInWithEmailAndPassword, signOut } from "../backend/auth";
 import { doc, getDoc, updateDoc } from "../backend/firestore";
 import { bootOfflineSqlite, dropSyncQueueForShop } from "../offline/sqliteDb";
-import { auth, db, generateInviteCode } from "../firebase-config";
+import { auth, db, generateInviteCode, INVITE_CODE_TTL_MS } from "../firebase-config";
 import { computeAuthDiagnostics, logAuthDiagnostic, summarizeDiagnostic } from "./authDiagnostics";
 import {
   assertFirebaseReady,
@@ -832,6 +832,7 @@ export function createLocalInviteCodesForShop(shopId, count = 3) {
       shopId,
       used: false,
       createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + INVITE_CODE_TTL_MS).toISOString(),
     };
     codes.push(code);
   }
@@ -848,6 +849,7 @@ export function addLocalInviteCode(shopId, code) {
     shopId,
     used: false,
     createdAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + INVITE_CODE_TTL_MS).toISOString(),
   };
   saveLocalInviteCodesMap(map);
 }
@@ -863,9 +865,14 @@ async function resolveInviteCode(inviteCode) {
   const codeRef = doc(db, "inviteCodes", code);
   const codeSnap = await getDoc(codeRef);
   if (!codeSnap.exists()) throw { code: "invite/not-found" };
-  if (codeSnap.data().used === true) throw { code: "invite/already-used" };
+  const inviteData = codeSnap.data() || {};
+  if (inviteData.used === true) throw { code: "invite/already-used" };
+  if (inviteData.expiresAt) {
+    const exp = Date.parse(String(inviteData.expiresAt));
+    if (Number.isFinite(exp) && exp <= Date.now()) throw { code: "invite/expired" };
+  }
 
-  const shopId = codeSnap.data().shopId;
+  const shopId = inviteData.shopId;
   const shopSnap = await getDoc(doc(db, "shops", shopId));
   if (!shopSnap.exists()) throw { code: "invite/not-found" };
 

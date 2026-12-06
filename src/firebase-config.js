@@ -27,8 +27,19 @@ export const COUNTRIES = [
 // ============================================================
 // HELPERS
 // ============================================================
-export const generateInviteCode = () =>
-  Math.random().toString(36).slice(2, 8).toUpperCase();
+// Cryptographically random invite codes (ambiguous 0/O/1/I omitted). Do not use Math.random.
+const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const generateInviteCode = (length = 10) => {
+  const n = Math.max(8, Math.min(32, Number(length) || 10));
+  const bytes = new Uint8Array(n);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < n; i += 1) out += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+  return out;
+};
+
+/** Default invite lifetime for newly issued staff codes (7 days). */
+export const INVITE_CODE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const friendlyAuthError = (e) => {
   const map = {
@@ -43,6 +54,9 @@ export const friendlyAuthError = (e) => {
     "auth/session-expired": "লগইন সেশন শেষ হয়েছে, আবার লগইন করুন",
     "auth/user-disabled": "এই অ্যাকাউন্ট বন্ধ করা আছে",
     "auth/password-reset-unavailable": "ইমেইলে পাসওয়ার্ড রিসেট এখন নেই — দোকান মালিক বা S4 সাপোর্টের সাথে যোগাযোগ করুন",
+    "invite/expired": "Invite code মেয়াদ শেষ — মালিকের কাছ থেকে নতুন কোড নিন",
+    "invite/already-used": "Invite code ইতিমধ্যে ব্যবহৃত হয়েছে",
+    "invite/not-found": "Invite code পাওয়া যায়নি",
   };
   return map[e.code] || e.message || String(e);
 };

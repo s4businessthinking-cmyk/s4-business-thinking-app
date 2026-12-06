@@ -80,7 +80,7 @@ function FirebaseImportChoices({ bn, th, muted, pending, setPending }) {
   );
 }
 
-export default function BackupPanel({ lang, th, s, toast, shopId, userId }) {
+export default function BackupPanel({ lang, th, s, toast, shopId, userId, isOwner = false }) {
   const bn = lang === "bn";
   const platform = backupPlatform();
   const [lastAt, setLastAt] = useState(() => getLastBackupAt(shopId));
@@ -218,46 +218,57 @@ export default function BackupPanel({ lang, th, s, toast, shopId, userId }) {
         {!isOnline && <div style={{ fontSize: 11, color: "#f59e0b", marginTop: 12 }}>{bn ? "ব্যাকআপ/রিস্টোরের জন্য ইন্টারনেট লাগবে" : "Backup and restore need an internet connection"}</div>}
       </div>
 
-      <div style={s.card}>
-        <div style={s.settingsLbl}>{bn ? "রিস্টোর (ব্যাকআপ থেকে ফেরত আনা)" : "Restore from backup"}</div>
-        <div style={{ ...muted, marginBottom: 12 }}>
-          {bn
-            ? "ব্যাকআপ ফাইলের সময়ে যা ছিল সেই ডেটা ফেরত আসবে। ব্যাকআপের পরে নতুন যোগ করা রেকর্ড মুছবে না।"
-            : "Brings data back to how it was when the backup was made. Records added after the backup are kept."}
-        </div>
-        <input ref={fileInput} type="file"accept=".s4backup,application/octet-stream,application/gzip,application/json"style={{ display: "none" }} onChange={onPickFile} />
-
-        {!pending && (
-          <button type="button"onClick={() => fileInput.current?.click()} disabled={busy || !isOnline} style={{ ...s.stBtn, width: "100%", opacity: busy || !isOnline ? 0.6 : 1 }}>
-            {bn ? "ব্যাকআপ ফাইল বেছে নিন" : "Choose backup file"}
-          </button>
-        )}
-
-        {pending && (
-          <div style={{ border: "1px solid #f59e0b", borderRadius: 12, padding: 12 }}>
-            <div style={{ ...muted, color: th.txtPrimary }}>
-              {bn ? "ফাইল" : "File"}: <strong style={{ wordBreak: "break-all" }}>{pending.fileName}</strong>
-              <br />
-              {bn ? "ব্যাকআপের সময়" : "Backup time"}: <strong>{fmtDate(pending.createdAt, lang)}</strong>
-              {!pending.fromFirebase && <><br />{bn ? "মোট রেকর্ড" : "Total records"}: <strong>{pending.total}</strong></>}
-            </div>
-            {pending.fromFirebase && <FirebaseImportChoices bn={bn} th={th} muted={muted} pending={pending} setPending={setPending} />}
-            <div style={{ fontSize: 12, color: "#f59e0b", margin: "10px 0" }}>
-              {pending.fromFirebase
-                ? (bn ? "উপরের রেকর্ডগুলো আপনার দোকানে যোগ হবে। এখনকার কোনো ডেটা বদলাবে বা মুছবে না। নিশ্চিত?" : "The records above are added to your shop. Nothing current is changed or deleted. Continue?")
-                : (bn ? "বর্তমান ডেটা ব্যাকআপের ডেটা দিয়ে বদলে যাবে। নিশ্চিত?" : "Current records will be replaced with the backup's version. Continue?")}
-            </div>
-            <div style={{ display: "flex", gap: 10 }}>
-              <button type="button"onClick={confirmRestore} disabled={busy} style={{ ...s.sendBtn, flex: 1, background: "linear-gradient(135deg,#dc2626,#b91c1c)", opacity: busy ? 0.6 : 1 }}>
-                {busy ? "..." : pending.fromFirebase ? (bn ? "হ্যাঁ, ডেটা যোগ করুন" : "Yes, add the data") : bn ? "হ্যাঁ, রিস্টোর করুন" : "Yes, restore"}
-              </button>
-              <button type="button"onClick={() => setPending(null)} disabled={busy} style={{ ...s.stBtn, flex: 1 }}>
-                {bn ? "বাতিল" : "Cancel"}
-              </button>
-            </div>
+      {isOwner ? (
+        <div style={s.card}>
+          <div style={s.settingsLbl}>{bn ? "রিস্টোর (ব্যাকআপ থেকে ফেরত আনা)" : "Restore from backup"}</div>
+          <div style={{ ...muted, marginBottom: 12 }}>
+            {bn
+              ? "ব্যাকআপ ফাইলের সময়ে যা ছিল সেই ডেটা ফেরত আসবে। ব্যাকআপের পরে নতুন যোগ করা রেকর্ড মুছবে না। শুধু দোকানের মালিক রিস্টোর করতে পারেন।"
+              : "Brings data back to how it was when the backup was made. Records added after the backup are kept. Only the shop owner can restore."}
           </div>
-        )}
-      </div>
+          <input ref={fileInput} type="file" accept=".s4backup,application/octet-stream,application/gzip,application/json" style={{ display: "none" }} onChange={onPickFile} />
+
+          {!pending && (
+            <button type="button" onClick={() => fileInput.current?.click()} disabled={busy || !isOnline} style={{ ...s.stBtn, width: "100%", opacity: busy || !isOnline ? 0.6 : 1 }}>
+              {bn ? "ব্যাকআপ ফাইল বেছে নিন" : "Choose backup file"}
+            </button>
+          )}
+
+          {pending && (
+            <div style={{ border: "1px solid #f59e0b", borderRadius: 12, padding: 12 }}>
+              <div style={{ ...muted, color: th.txtPrimary }}>
+                {bn ? "ফাইল" : "File"}: <strong style={{ wordBreak: "break-all" }}>{pending.fileName}</strong>
+                <br />
+                {bn ? "ব্যাকআপের সময়" : "Backup time"}: <strong>{fmtDate(pending.createdAt, lang)}</strong>
+                {!pending.fromFirebase && <><br />{bn ? "মোট রেকর্ড" : "Total records"}: <strong>{pending.total}</strong></>}
+              </div>
+              {pending.fromFirebase && <FirebaseImportChoices bn={bn} th={th} muted={muted} pending={pending} setPending={setPending} />}
+              <div style={{ fontSize: 12, color: "#f59e0b", margin: "10px 0" }}>
+                {pending.fromFirebase
+                  ? (bn ? "উপরের রেকর্ডগুলো আপনার দোকানে যোগ হবে। এখনকার কোনো ডেটা বদলাবে বা মুছবে না। নিশ্চিত?" : "The records above are added to your shop. Nothing current is changed or deleted. Continue?")
+                  : (bn ? "বর্তমান ডেটা ব্যাকআপের ডেটা দিয়ে বদলে যাবে। নিশ্চিত?" : "Current records will be replaced with the backup's version. Continue?")}
+              </div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="button" onClick={confirmRestore} disabled={busy} style={{ ...s.sendBtn, flex: 1, background: "linear-gradient(135deg,#dc2626,#b91c1c)", opacity: busy ? 0.6 : 1 }}>
+                  {busy ? "..." : pending.fromFirebase ? (bn ? "হ্যাঁ, ডেটা যোগ করুন" : "Yes, add the data") : bn ? "হ্যাঁ, রিস্টোর করুন" : "Yes, restore"}
+                </button>
+                <button type="button" onClick={() => setPending(null)} disabled={busy} style={{ ...s.stBtn, flex: 1 }}>
+                  {bn ? "বাতিল" : "Cancel"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div style={s.card}>
+          <div style={s.settingsLbl}>{bn ? "রিস্টোর" : "Restore"}</div>
+          <div style={muted}>
+            {bn
+              ? "রিস্টোর শুধু দোকানের মালিক করতে পারেন। আপনি ব্যাকআপ ফাইল নিতে পারেন, কিন্তু লাইভ ডেটা ওভাররাইট করা যাবে না।"
+              : "Only the shop owner can restore. You can export a backup file, but live data cannot be overwritten from here."}
+          </div>
+        </div>
+      )}
     </>
   );
 }

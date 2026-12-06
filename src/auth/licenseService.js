@@ -671,11 +671,28 @@ export async function activateLicenseOffline(licenseKey, partyContext = {}) {
     });
     invalidateLocalAccessCache();
 
+    const online = await recordLicenseActivationOnline({
+      licenseId: verification.payload?.licenseId,
+      deviceId: verification.deviceId,
+      deviceFingerprint: verification.deviceFingerprint,
+      plan: verification.payload?.plan,
+      maxDevices: verification.payload?.maxDevices,
+      maxUsers: verification.payload?.maxUsers,
+      maxBranches: verification.payload?.maxBranches,
+      expiresAt: verification.payload?.expiresAt || "",
+      payloadFingerprint: fingerprint,
+      features: verification.payload?.features,
+      customerName: verification.payload?.customerName,
+      shopName: verification.payload?.shopName,
+      shopId: partyContext?.shopId || "",
+    });
+
     return {
       ...verification,
       fingerprint,
       stored: true,
       local: stored,
+      online,
     };
   } catch (error) {
     return {
@@ -1297,12 +1314,87 @@ export async function refreshLicenseOnline(options = {}) {
   return applyOnlineLicenseRevocationIfNeeded(options);
 }
 
-export async function recordLicenseActivationOnline() {
-  return {
-    ok: false,
-    skipped: true,
-    reason: "ONLINE_LICENSE_AUDIT_NOT_CONNECTED_YET",
-  };
+export async function recordLicenseActivationOnline(details = {}) {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { ok: false, skipped: true, reason: "OFFLINE" };
+  }
+
+  const licenseId = String(details.licenseId || readMetaValue("license_id") || "").trim();
+  const deviceId = String(details.deviceId || readMetaValue("device_id") || "").trim();
+  const deviceFingerprint = String(
+    details.deviceFingerprint || readMetaValue("device_fingerprint") || ""
+  ).trim();
+  if (!licenseId || !deviceId || !deviceFingerprint) {
+    return { ok: false, skipped: true, reason: "MISSING_ACTIVATION_FIELDS" };
+  }
+
+  const user = defaultAuth.currentUser;
+  if (!user) {
+    return { ok: false, skipped: true, reason: "AUTH_REQUIRED" };
+  }
+
+  let token;
+  let tokenTimer = null;
+  try {
+    token = await Promise.race([
+      user.getIdToken(),
+      new Promise((_, reject) => {
+        tokenTimer = setTimeout(() => reject(new Error("TIMEOUT")), LICENSE_ONLINE_CHECK_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    return { ok: false, skipped: true, reason: "AUTH_TOKEN_FAILED" };
+  } finally {
+    if (tokenTimer) clearTimeout(tokenTimer);
+  }
+
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), LICENSE_ONLINE_CHECK_TIMEOUT_MS) : null;
+  try {
+    const res = await fetch(`${API_BASE}/v1/license/activate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        licenseId,
+        deviceId,
+        deviceFingerprint,
+        plan: details.plan || "",
+        maxDevices: details.maxDevices,
+        maxUsers: details.maxUsers,
+        maxBranches: details.maxBranches,
+        expiresAt: details.expiresAt || "",
+        payloadFingerprint: details.payloadFingerprint || "",
+        features: details.features,
+        customerName: details.customerName || "",
+        shopName: details.shopName || "",
+        shopId: details.shopId || "",
+      }),
+      signal: ctrl?.signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        skipped: false,
+        reason: json?.error?.message || json?.error?.code || `HTTP_${res.status}`,
+        status: res.status,
+      };
+    }
+    writeMetaValue("license_last_online_check", nowIso());
+    await persistOfflineDb();
+    return { ok: true, skipped: false, ...json };
+  } catch (error) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: error?.name === "AbortError" ? "TIMEOUT" : error?.message || String(error),
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 

@@ -601,8 +601,117 @@ test("backup: owner exports and restores own shop only", async () => {
 
   assert.equal((await api("/v1/backup/restore", { backup: { format: "nope" } }, owner.idToken)).status, 400);
   assert.equal((await commit(owner.idToken, [set("users", sales.uid, { permissions: { manageBackup: true } }, true)])).status, 200);
-  assert.equal((await api("/v1/backup/export", { shopId: "shop1" }, sales.idToken)).status, 200);
+  const staffExport = await api("/v1/backup/export", { shopId: "shop1" }, sales.idToken);
+  assert.equal(staffExport.status, 200);
+  assert.equal(staffExport.exportScope, "staff");
+  assert.ok(!staffExport.collections?.settings, "staff export must omit settings/secrets");
+  assert.ok(!staffExport.collections?.ownerPinSecrets, "staff export must omit owner PIN secrets");
+  // manageBackup must never escalate to restore
+  assert.equal((await api("/v1/backup/restore", { backup: file }, sales.idToken)).status, 403);
+  assert.ok(result.auditId, "owner restore must emit an audit event id");
+  const restoreAudit = await api("/v1/db/get", { collection: "auditLogs", id: result.auditId }, owner.idToken);
+  assert.equal(restoreAudit.doc?.data?.action, "restore");
   assert.equal((await commit(owner.idToken, [set("users", sales.uid, { permissions: { manageBackup: false } }, true)])).status, 200);
+});
+
+test("backup: restore rejects period-locked document overwrite and leaves data unchanged", async () => {
+  assert.equal(
+    (await commit(owner.idToken, [
+      set("salesInvoices", "plock1", {
+        shopId: "shop1",
+        invoiceNo: "SI-PLOCK",
+        invoiceDate: "2020-01-15",
+        grandTotal: 10,
+        status: "confirmed",
+        createdBy: owner.uid,
+      }),
+      { op: "update", collection: "shops", id: "shop1", data: { periodLock: { lockDate: "2024-12-31" } } },
+    ])).status,
+    200
+  );
+  const before = await api("/v1/db/get", { collection: "salesInvoices", id: "plock1" }, owner.idToken);
+  const blocked = await api(
+    "/v1/backup/restore",
+    {
+      backup: {
+        format: "s4-shop-backup",
+        version: 1,
+        shopId: "shop1",
+        collections: {
+          salesInvoices: [
+            {
+              id: "plock1",
+              data: {
+                shopId: "shop1",
+                invoiceNo: "SI-PLOCK",
+                invoiceDate: "2020-01-15",
+                grandTotal: 999,
+                status: "confirmed",
+                createdBy: owner.uid,
+              },
+            },
+          ],
+        },
+      },
+    },
+    owner.idToken
+  );
+  assert.equal(blocked.status, 403);
+  const after = await api("/v1/db/get", { collection: "salesInvoices", id: "plock1" }, owner.idToken);
+  assert.equal(after.doc.data.grandTotal, before.doc.data.grandTotal);
+  // Clear lock so later suite tests are not blocked.
+  assert.equal(
+    (await commit(owner.idToken, [{ op: "update", collection: "shops", id: "shop1", data: { periodLock: null } }])).status,
+    200
+  );
+});
+
+test("backup: restore skips rewriting existing auditLogs (append-only)", async () => {
+  const auditId = "audit-preserve-1";
+  assert.equal(
+    (await commit(owner.idToken, [
+      set("auditLogs", auditId, {
+        shopId: "shop1",
+        action: "create",
+        collection: "customers",
+        docId: "c1",
+        byUid: owner.uid,
+        createdAt: "2024-01-01T00:00:00.000Z",
+      }),
+    ])).status,
+    200
+  );
+  const restore = await api(
+    "/v1/backup/restore",
+    {
+      backup: {
+        format: "s4-shop-backup",
+        version: 1,
+        shopId: "shop1",
+        collections: {
+          auditLogs: [
+            {
+              id: auditId,
+              data: {
+                shopId: "shop1",
+                action: "tampered",
+                collection: "customers",
+                docId: "c1",
+                byUid: "attacker",
+                createdAt: "2024-01-01T00:00:00.000Z",
+              },
+            },
+          ],
+        },
+      },
+    },
+    owner.idToken
+  );
+  assert.equal(restore.status, 200);
+  assert.ok(restore.skipped >= 1);
+  const kept = await api("/v1/db/get", { collection: "auditLogs", id: auditId }, owner.idToken);
+  assert.equal(kept.doc.data.action, "create");
+  assert.equal(kept.doc.data.byUid, owner.uid);
 });
 
 test("realtime: rejects bad token", async () => {

@@ -41,7 +41,62 @@ const SCHEMA = [
     created_at VARCHAR(32) NOT NULL,
     updated_at VARCHAR(32) NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS license_activations (
+    id VARCHAR(64) NOT NULL PRIMARY KEY,
+    license_id VARCHAR(128) NOT NULL,
+    shop_id VARCHAR(191) NULL,
+    uid VARCHAR(128) NOT NULL,
+    device_id VARCHAR(128) NOT NULL,
+    device_fingerprint VARCHAR(128) NOT NULL,
+    plan VARCHAR(32) NULL,
+    max_devices INT NOT NULL DEFAULT 1,
+    max_users INT NULL,
+    max_branches INT NULL,
+    status VARCHAR(32) NOT NULL,
+    expires_at VARCHAR(32) NULL,
+    activated_at VARCHAR(32) NOT NULL,
+    deactivated_at VARCHAR(32) NULL,
+    last_seen_at VARCHAR(32) NOT NULL,
+    payload_fingerprint VARCHAR(128) NULL,
+    meta_json LONGTEXT NULL,
+    UNIQUE KEY idx_lic_act_device (license_id, device_id),
+    KEY idx_lic_act_license (license_id, status),
+    KEY idx_lic_act_shop (shop_id, status)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS license_events (
+    id VARCHAR(64) NOT NULL PRIMARY KEY,
+    license_id VARCHAR(128) NOT NULL,
+    activation_id VARCHAR(64) NULL,
+    event_type VARCHAR(64) NOT NULL,
+    uid VARCHAR(128) NULL,
+    detail_json LONGTEXT NULL,
+    created_at VARCHAR(32) NOT NULL,
+    KEY idx_lic_events_license (license_id, created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
 ];
+
+function toLicenseActivation(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    licenseId: row.license_id,
+    shopId: row.shop_id,
+    uid: row.uid,
+    deviceId: row.device_id,
+    deviceFingerprint: row.device_fingerprint,
+    plan: row.plan,
+    maxDevices: Number(row.max_devices),
+    maxUsers: row.max_users == null ? null : Number(row.max_users),
+    maxBranches: row.max_branches == null ? null : Number(row.max_branches),
+    status: row.status,
+    expiresAt: row.expires_at,
+    activatedAt: row.activated_at,
+    deactivatedAt: row.deactivated_at,
+    lastSeenAt: row.last_seen_at,
+    payloadFingerprint: row.payload_fingerprint,
+    meta: row.meta_json ? JSON.parse(row.meta_json) : null,
+  };
+}
 
 function toDocRow(row) {
   if (!row) return null;
@@ -201,6 +256,104 @@ export async function createMysqlDb(options) {
           record.status,
           record.createdAt,
           record.updatedAt,
+        ]
+      );
+    },
+    async getLicenseActivationByDevice(licenseId, deviceId) {
+      return toLicenseActivation(
+        await one("SELECT * FROM license_activations WHERE license_id = ? AND device_id = ?", [licenseId, deviceId])
+      );
+    },
+    async listActiveLicenseActivations(licenseId) {
+      const [rows] = await pool.query(
+        "SELECT * FROM license_activations WHERE license_id = ? AND status = 'active'",
+        [licenseId]
+      );
+      return rows.map(toLicenseActivation);
+    },
+    async listActiveLicenseActivationsByShop(shopId) {
+      const [rows] = await pool.query(
+        "SELECT * FROM license_activations WHERE shop_id = ? AND status = 'active'",
+        [shopId]
+      );
+      return rows.map(toLicenseActivation);
+    },
+    async listRecentLicenseActivations(limit = 50) {
+      const n = Math.min(200, Math.max(1, Number(limit) || 50));
+      const [rows] = await pool.query(
+        "SELECT * FROM license_activations ORDER BY COALESCE(last_seen_at, activated_at) DESC LIMIT ?",
+        [n]
+      );
+      return rows.map(toLicenseActivation);
+    },
+    async upsertLicenseActivation(record) {
+      const existing = await this.getLicenseActivationByDevice(record.licenseId, record.deviceId);
+      if (existing) {
+        await pool.query(
+          `UPDATE license_activations SET
+            shop_id = ?, uid = ?, device_fingerprint = ?, plan = ?, max_devices = ?,
+            max_users = ?, max_branches = ?, status = ?, expires_at = ?,
+            deactivated_at = ?, last_seen_at = ?, payload_fingerprint = ?, meta_json = ?
+          WHERE id = ?`,
+          [
+            record.shopId ?? null,
+            record.uid,
+            record.deviceFingerprint,
+            record.plan ?? null,
+            record.maxDevices,
+            record.maxUsers ?? null,
+            record.maxBranches ?? null,
+            record.status,
+            record.expiresAt ?? null,
+            record.deactivatedAt ?? null,
+            record.lastSeenAt,
+            record.payloadFingerprint ?? null,
+            record.meta ? JSON.stringify(record.meta) : null,
+            existing.id,
+          ]
+        );
+        return { ...existing, ...record, id: existing.id };
+      }
+      await pool.query(
+        `INSERT INTO license_activations (
+          id, license_id, shop_id, uid, device_id, device_fingerprint, plan,
+          max_devices, max_users, max_branches, status, expires_at, activated_at,
+          deactivated_at, last_seen_at, payload_fingerprint, meta_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          record.id,
+          record.licenseId,
+          record.shopId ?? null,
+          record.uid,
+          record.deviceId,
+          record.deviceFingerprint,
+          record.plan ?? null,
+          record.maxDevices,
+          record.maxUsers ?? null,
+          record.maxBranches ?? null,
+          record.status,
+          record.expiresAt ?? null,
+          record.activatedAt,
+          record.deactivatedAt ?? null,
+          record.lastSeenAt,
+          record.payloadFingerprint ?? null,
+          record.meta ? JSON.stringify(record.meta) : null,
+        ]
+      );
+      return record;
+    },
+    async insertLicenseEvent(event) {
+      await pool.query(
+        `INSERT INTO license_events (id, license_id, activation_id, event_type, uid, detail_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          event.id,
+          event.licenseId,
+          event.activationId ?? null,
+          event.eventType,
+          event.uid ?? null,
+          event.detail ? JSON.stringify(event.detail) : null,
+          event.createdAt,
         ]
       );
     },

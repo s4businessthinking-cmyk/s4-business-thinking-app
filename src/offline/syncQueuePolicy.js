@@ -127,3 +127,20 @@ export function classifyStuckQueueRow(queueRow, localRow, { shopId, uid, lockDat
 export function rebuiltQueuePayload(collectionName, documentId, data, shopId) {
   return JSON.stringify({ collectionName, documentId, data: { ...data, shopId, id: documentId } });
 }
+
+/**
+ * Whether a sync_queue row may be uploaded under the currently signed-in shop.
+ * Rows tagged for another shop must be held (not sent) so offline work for shop A
+ * never posts under shop B's session after a shop switch.
+ * Untagged rows (no shopId) are allowed through — repair/stamp paths handle them.
+ */
+export function queueItemBelongsToActiveShop(item, activeShopId) {
+  const active = String(activeShopId || "").trim();
+  if (!active) return false;
+  const collectionName = String(item?.payload?.collectionName || item?.collection_name || "");
+  const documentId = String(item?.payload?.documentId || item?.document_id || "");
+  if (collectionName === "shops" && documentId && documentId !== active) return false;
+  const rowShopId = String(item?.payload?.data?.shopId || "").trim();
+  if (rowShopId && rowShopId !== active) return false;
+  return true;
+}

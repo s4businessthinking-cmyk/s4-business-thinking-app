@@ -19,7 +19,9 @@ export const config = {
   idTokenTtlSec: Number(env.ID_TOKEN_TTL_SEC || 60 * 60),
   refreshTokenTtlSec: Number(env.REFRESH_TOKEN_TTL_SEC || 90 * 24 * 60 * 60),
   maxBodyBytes: Number(env.MAX_BODY_BYTES || 15 * 1024 * 1024),
-  trustProxy: env.TRUST_PROXY !== "0",
+  // Opt-in only. When true, the first X-Forwarded-For hop is used for rate limits.
+  // Enable solely behind a reverse proxy that strips/overwrites client XFF.
+  trustProxy: env.TRUST_PROXY === "1" || env.TRUST_PROXY === "true",
   smtp: {
     host: env.SMTP_HOST || "",
     port: Number(env.SMTP_PORT || 587),
@@ -60,6 +62,11 @@ export const config = {
   })(),
   revokedLicenseIds: env.S4_REVOKED_LICENSE_IDS || "",
   trialDays: Number(env.S4_TRIAL_DAYS || 15),
+  // When true, /v1/db/* denies shops whose server ledger shows expired/revoked (compat: no ledger row still allowed).
+  licenseEnforce: env.S4_LICENSE_ENFORCE === "1" || env.S4_LICENSE_ENFORCE === "true",
+  licenseGraceMs: Number(env.S4_LICENSE_GRACE_MS || 7 * 24 * 60 * 60 * 1000),
+  // Optional operator token for GET /v1/admin/* (empty = admin API disabled).
+  adminToken: String(env.S4_ADMIN_TOKEN || "").trim(),
 };
 
 const WEAK_JWT = /dev-only|change-me|test-secret/i;

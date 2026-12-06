@@ -13,11 +13,20 @@ export async function startServer(cfg) {
   const db = await openDb(cfg);
   const sendMail = createMailer(cfg);
   const auth = createAuthService({ db, cfg, sendMail });
-  const store = createStore({ db });
+  // License service is created first without store, then store gets the license guard; activate binds shop via a late store ref.
+  const licenseHolder = { current: null };
+  const store = createStore({
+    db,
+    license: {
+      assertCanAddShopMember: (shopId) => licenseHolder.current.assertCanAddShopMember(shopId),
+      assertCanAddBranch: (shopId) => licenseHolder.current.assertCanAddBranch(shopId),
+    },
+  });
   const movedSecrets = await store.moveLegacyShopSecrets();
   if (movedSecrets) console.log(`[S4 ERP] moved integration secrets off ${movedSecrets} shop record(s)`);
   const pinReset = createPinResetService({ db, store, sendMail });
-  const license = createLicenseService({ cfg });
+  const license = createLicenseService({ cfg, db, store });
+  licenseHolder.current = license;
   const trialDevices = createTrialDeviceService({ db, cfg });
   const server = createHttpServer({ cfg, auth, store, pinReset, license, trialDevices });
   const realtime = attachRealtime({ server, store, auth });

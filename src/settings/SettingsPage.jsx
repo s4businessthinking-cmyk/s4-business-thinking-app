@@ -552,7 +552,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
           )}
 
           {stPage==="backup"&&(isOwner||may("manageBackup"))&&shopId&&(
-            <BackupPanel lang={lang} th={th} s={s} toast={toast} shopId={shopId} userId={user?.uid} />
+            <BackupPanel lang={lang} th={th} s={s} toast={toast} shopId={shopId} userId={user?.uid} isOwner={!!isOwner} />
           )}
 
           {stPage==="sync"&&(

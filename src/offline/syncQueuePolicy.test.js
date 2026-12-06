@@ -5,6 +5,7 @@ import {
   isStoredAppendOnlyDenial,
   mergeDroppedQueuePayload,
   patchSyncData,
+  queueItemBelongsToActiveShop,
   rebuiltQueuePayload,
 } from "./syncQueuePolicy.js";
 
@@ -136,5 +137,34 @@ describe("rebuiltQueuePayload", () => {
   it("uploads the full local record tagged for the shop", () => {
     const out = JSON.parse(rebuiltQueuePayload("salesReceipts", "d1", { receiptNo: "R-1", shopId: "" }, SHOP));
     assert.deepEqual(out, { collectionName: "salesReceipts", documentId: "d1", data: { receiptNo: "R-1", shopId: SHOP, id: "d1" } });
+  });
+});
+
+describe("queueItemBelongsToActiveShop", () => {
+  const item = (shopId, collectionName = "salesInvoices", documentId = "d1") => ({
+    collection_name: collectionName,
+    document_id: documentId,
+    payload: { collectionName, documentId, data: shopId ? { shopId } : {} },
+  });
+
+  it("holds rows tagged for another shop", () => {
+    assert.equal(queueItemBelongsToActiveShop(item("shop-b"), "shop-a"), false);
+  });
+
+  it("allows rows for the active shop", () => {
+    assert.equal(queueItemBelongsToActiveShop(item("shop-a"), "shop-a"), true);
+  });
+
+  it("allows untagged rows (repair path may stamp shopId later)", () => {
+    assert.equal(queueItemBelongsToActiveShop(item(""), "shop-a"), true);
+  });
+
+  it("holds foreign shop documents in the shops collection", () => {
+    assert.equal(queueItemBelongsToActiveShop(item("", "shops", "shop-b"), "shop-a"), false);
+    assert.equal(queueItemBelongsToActiveShop(item("", "shops", "shop-a"), "shop-a"), true);
+  });
+
+  it("denies everything when there is no active shop", () => {
+    assert.equal(queueItemBelongsToActiveShop(item("shop-a"), ""), false);
   });
 });

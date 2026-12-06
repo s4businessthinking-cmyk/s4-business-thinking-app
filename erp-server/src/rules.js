@@ -368,11 +368,17 @@ export const RULES = {
   inviteCodes: {
     read: async (c, { list, res }) => !list || (await isOwnerOfShop(c, res?.shopId)),
     create: async (c, { req }) => isAuthenticated(c) && (await isOwnerOfShop(c, req.shopId)),
-    update: async (c, { res, req }) => isAuthenticated(c)
-      && res.used === false
-      && req.shopId === res.shopId
-      && req.used === true
-      && req.usedBy === c.uid,
+    update: async (c, { res, req }) => {
+      if (!isAuthenticated(c)) return false;
+      if (res.used !== false) return false;
+      if (req.shopId !== res.shopId || req.used !== true || req.usedBy !== c.uid) return false;
+      // Expired codes cannot be redeemed (legacy codes without expiresAt remain valid until used).
+      if (res.expiresAt) {
+        const exp = Date.parse(String(res.expiresAt));
+        if (Number.isFinite(exp) && exp <= Date.now()) return false;
+      }
+      return true;
+    },
     delete: async (c, { res }) => isAuthenticated(c) && (await isOwnerOfShop(c, res.shopId)),
   },
 
