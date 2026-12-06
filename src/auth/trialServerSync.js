@@ -2,6 +2,8 @@ import { API_BASE } from "../backend/config.js";
 
 const CACHE_SUCCESS_MS = 10 * 60 * 1000;
 const CACHE_FAILURE_MS = 90 * 1000;
+// Access status waits on this call (app start, main screen); a stalled network must end like offline, not hang.
+export const TRIAL_RESOLVE_TIMEOUT_MS = 10 * 1000;
 
 /** @type {Map<string, { at: number, response: object }>} */
 const resolveCache = new Map();
@@ -22,11 +24,14 @@ async function fetchTrialResolve({ deviceId, deviceFingerprint, trialDays = 15 }
     return { ok: false, skipped: true, reason: "OFFLINE" };
   }
 
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), TRIAL_RESOLVE_TIMEOUT_MS) : null;
   try {
     const res = await fetch(`${API_BASE}/v1/trial/resolve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ deviceId, deviceFingerprint, trialDays }),
+      signal: ctrl?.signal,
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json?.ok) {
@@ -41,8 +46,10 @@ async function fetchTrialResolve({ deviceId, deviceFingerprint, trialDays = 15 }
     return {
       ok: false,
       skipped: true,
-      reason: error?.message || String(error),
+      reason: error?.name === "AbortError" ? "TIMEOUT" : error?.message || String(error),
     };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 

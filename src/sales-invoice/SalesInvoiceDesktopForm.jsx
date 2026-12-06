@@ -175,7 +175,7 @@ function CustomerTypeahead({ customers, value, onChange, onSelect, placeholder, 
               onMouseDown={(e) => dropdownMouseDown(e, inputRef, () => setActive(i))}
               onClick={() => { if (!shouldPreserveTextSelection(inputRef)) pick(c); }}
               onMouseEnter={() => { if (!shouldPreserveTextSelection(inputRef)) setActive(i); }}
-              style={{ padding: "5px 10px", cursor: "pointer", background: i === active ? "#fffdf6" : "#fff", borderBottom: "1px solid #fffdf6" }}>
+              style={{ padding: "5px 10px", cursor: "pointer", background: i === active ? "#eff6ff" : "#fff", borderBottom: "1px solid #fffdf6" }}>
               <div style={{ fontSize: 12.5, fontWeight: 700, color: C.label }}>{c.customerName}</div>
               <div style={{ fontSize: 11, color: "#4b5f86" }}>{[c.mobileNumber, c.area || c.city, c.customerType].filter(Boolean).join(" · ")}</div>
             </div>

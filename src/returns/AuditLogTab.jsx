@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { subscribeShopCollection } from "../offline/realtimeSync";
-import { AUDIT_ACTIONS, AUDIT_COLLECTION_LABELS, auditCollectionKey } from "../utils/auditLog.js";
+import { AUDIT_ACTIONS, AUDIT_COLLECTION_LABELS, auditActionKey, auditCollectionKey } from "../utils/auditLog.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import DateField from "../components/DateField.jsx";
@@ -43,7 +43,7 @@ export default function AuditLogTab({ lang = "en", th, shopId, cur = "৳", isDe
         const day = localDay(new Date(r.createdAt));
         if (from && day < from) return false;
         if (to && day > to) return false;
-        if (action !== "all" && r.action !== action) return false;
+        if (action !== "all" && auditActionKey(r.action) !== action) return false;
         if (coll !== "all" && auditCollectionKey(r.collection) !== coll) return false;
         if (person !== "all" && r.byUid !== person) return false;
         if (!q) return true;
@@ -53,13 +53,16 @@ export default function AuditLogTab({ lang = "en", th, shopId, cur = "৳", isDe
   }, [rows, search, action, coll, person, from, to]);
 
   const counts = useMemo(() => {
-    const c = { cancel: 0, delete: 0, edit: 0 };
-    filtered.forEach((r) => { if (c[r.action] != null) c[r.action] += 1; });
+    const c = { create: 0, cancel: 0, delete: 0, edit: 0 };
+    filtered.forEach((r) => {
+      const key = auditActionKey(r.action);
+      if (c[key] != null) c[key] += 1;
+    });
     return c;
   }, [filtered]);
 
   const collLabel = (key) => (AUDIT_COLLECTION_LABELS[auditCollectionKey(key)]?.[bn ? "bn" : "en"]) || key;
-  const actMeta = (key) => AUDIT_ACTIONS[key] || { bn: key, en: key, color: th.txtMuted };
+  const actMeta = (key) => AUDIT_ACTIONS[auditActionKey(key)] || { bn: key, en: key, color: th.txtMuted };
   const money = (v) => (v == null ? "" : `${cur}${Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`);
 
   const card = { padding: 14, borderRadius: 14, background: th.bgCard, border: `1px solid ${th.border}` };
@@ -100,8 +103,8 @@ export default function AuditLogTab({ lang = "en", th, shopId, cur = "৳", isDe
       </div>
       <div style={{ fontSize: 12, color: th.txtMuted, marginBottom: 12 }}>{L("কে কখন কী বাতিল, মুছে বা এডিট করেছে — এটা কেউ বদলাতে বা মুছতে পারে না।", "Who cancelled, deleted or edited what, and when. Nobody can change or delete these entries.")}</div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 10 }}>
-        {[["cancel", counts.cancel], ["delete", counts.delete], ["edit", counts.edit]].map(([k, v]) => (
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8, marginBottom: 10 }}>
+        {[["create", counts.create], ["cancel", counts.cancel], ["delete", counts.delete], ["edit", counts.edit]].map(([k, v]) => (
           <div key={k} style={{ ...card, padding: "10px 12px" }}>
             <div style={{ fontSize: 11, color: th.txtMuted, fontWeight: 700 }}>{bn ? actMeta(k).bn : actMeta(k).en}</div>
             <div style={{ fontSize: 20, fontWeight: 900, color: actMeta(k).color }}>{v}</div>

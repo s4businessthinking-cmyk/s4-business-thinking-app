@@ -920,16 +920,24 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
 
-    const bootTimer = setTimeout(() => { if (!cancelled) setAuthReady(true); }, 12000);
+    // Restore still running after 12s (slow network: licence / profile / shop checks): on mobile (APK / PWA / phone,
+    // where the login stays until Logout) open from the local session instead of showing the login page; the full
+    // restore below still finishes and applies its result. Desktop keeps the login page (its run ends at close).
+    const bootTimer = setTimeout(() => {
+      if (cancelled) return;
+      if (!keepsSlidingSession()) { setAuthReady(true); return; }
+      restoreLocalAuthSession({ localOnly: true })
+        .then((localRestored) => { if (!cancelled && localRestored) applyAuthResult(localRestored); })
+        .catch((error) => console.warn("[S4 Auth] local-only restore failed", error))
+        .finally(() => { if (!cancelled) setAuthReady(true); });
+    }, 12000);
     (async () => {
       try {
+        // Licence state lives in MainApp; this call only warms the shared access-status cache it reads on mount.
         try {
-          const access = await getLocalAccessStatus();
-          setLicenseAccess(access);
+          await getLocalAccessStatus();
         } catch (accessError) {
           console.warn("[S4 Auth] access status before login failed", accessError);
-        } finally {
-          setLicenseAccessLoading(false);
         }
 
         const boot = await ensureLocalAuthBootstrap();

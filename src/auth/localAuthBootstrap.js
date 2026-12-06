@@ -39,7 +39,8 @@ function isDisabledMember(data = {}) {
   return status === "disabled" || status === "closed" || data.isDeleted === true;
 }
 
-async function resolveShopForLogin(shopId) {
+// localOnly: read this device only - no server call (see restoreLocalAuthSession).
+async function resolveShopForLogin(shopId, { localOnly = false } = {}) {
   if (!shopId) return null;
 
   const cached = readLegacyCachedShop(shopId);
@@ -52,7 +53,7 @@ async function resolveShopForLogin(shopId) {
     console.warn("[S4 Auth] local shop load failed", error);
   }
 
-  if (isOnline() && db) {
+  if (!localOnly && isOnline() && db) {
     try {
       const shopSnap = await getDoc(doc(db, "shops", shopId));
       if (shopSnap.exists()) {
@@ -68,9 +69,9 @@ async function resolveShopForLogin(shopId) {
 
 // A local user created by an older install can still point at a shop that the
 // server account no longer belongs to; the server profile decides the shop.
-async function syncOwnerShopFromServer(localUser) {
+async function syncOwnerShopFromServer(localUser, { localOnly = false } = {}) {
   const uid = auth?.currentUser?.uid;
-  if (!isOnline() || !db || !uid) return localUser;
+  if (localOnly || !isOnline() || !db || !uid) return localUser;
   try {
     const snap = await getDoc(doc(db, "users", uid));
     const serverShopId = String(snap.exists() ? snap.data()?.shopId || "" : "").trim();
@@ -88,12 +89,12 @@ async function syncOwnerShopFromServer(localUser) {
   }
 }
 
-async function finalizeStaffLocalLogin(localUser) {
+async function finalizeStaffLocalLogin(localUser, { localOnly = false } = {}) {
   if (!localUser) {
     return { ok: true, localUser, profileExtras: {} };
   }
   if (localUser.role === "owner") {
-    return { ok: true, localUser: await syncOwnerShopFromServer(localUser), profileExtras: {} };
+    return { ok: true, localUser: await syncOwnerShopFromServer(localUser, { localOnly }), profileExtras: {} };
   }
 
   const cloudUid =
@@ -110,7 +111,7 @@ async function finalizeStaffLocalLogin(localUser) {
     console.warn("[S4 Auth] offline member profile read failed", error);
   }
 
-  if (isOnline() && db && cloudUid) {
+  if (!localOnly && isOnline() && db && cloudUid) {
     try {
       const snap = await getDoc(doc(db, "users", cloudUid));
       if (snap.exists()) {
@@ -123,7 +124,7 @@ async function finalizeStaffLocalLogin(localUser) {
 
   const localShopId = String(localUser.shopId || "").trim();
   const memberShopId = String(memberData?.shopId || "").trim();
-  if (!localShopId && !memberShopId && isOnline()) {
+  if (!localShopId && !memberShopId && !localOnly && isOnline()) {
     try {
       const index = await lookupStaffLoginIndex(localUser.username);
       if (index?.shopId) {
@@ -308,7 +309,13 @@ async function runLocalAuthBootstrap() {
   return { bootstrapped: false, shop: null };
 }
 
-export async function restoreLocalAuthSession() {
+/**
+ * Signs back in from the active offline session. localOnly: use only what is on this device (no server profile / shop /
+ * licence refresh, no wait for the server token) - the boot fallback when the network is slow, so a valid mobile login
+ * opens instead of showing the login page. The same local checks still apply (missing user, email not verified, staff
+ * disabled in the local copy).
+ */
+export async function restoreLocalAuthSession({ localOnly = false } = {}) {
   await ensureLocalAuthBootstrap();
 
   const session = await getActiveOfflineSession();
@@ -320,20 +327,23 @@ export async function restoreLocalAuthSession() {
     return null;
   }
 
-  const access = await finalizeStaffLocalLogin(localUser);
+  const access = await finalizeStaffLocalLogin(localUser, { localOnly });
   if (!access.ok) {
     await clearOfflineSessions();
     return null;
   }
 
-  try {
-    const { getLocalAccessStatus } = await import("./licenseService.js");
-    await getLocalAccessStatus();
-  } catch {
-    /* access policy refresh is best-effort */
+  if (!localOnly) {
+    try {
+      const { getLocalAccessStatus } = await import("./licenseService.js");
+      await getLocalAccessStatus();
+    } catch {
+      /* access policy refresh is best-effort */
+    }
   }
 
   if (
+    !localOnly &&
     isCloudAccessAllowedSync() &&
     isOnline() &&
     auth &&
@@ -352,7 +362,7 @@ export async function restoreLocalAuthSession() {
     localUser: finalUser,
     user: buildAppUserFromLocal(finalUser),
     profile: buildProfileFromLocal(finalUser, access.profileExtras || {}),
-    shop: shopId ? await resolveShopForLogin(shopId) : null,
+    shop: shopId ? await resolveShopForLogin(shopId, { localOnly }) : null,
   };
 }
 

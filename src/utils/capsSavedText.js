@@ -30,6 +30,8 @@ const SKIP_KEY = new Set([
   "email", "password", "username", "pin", "pinhash", "passwordhash",
   "kind", "type", "applytype", "reversetype", "referencetype", "movementtype",
   "direction", "entrytype", "collection", "collectionname", "operation",
+  // audit log action keys (create/edit/cancel/delete) — compared lowercase in AuditLogTab
+  "action",
   // a budget line's item key ("sales", "exp:rent", "acc:office rent") is an identifier, not text
   "key",
   "website", "filingurl",

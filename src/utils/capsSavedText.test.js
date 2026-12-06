@@ -104,9 +104,11 @@ describe("capsSavedText", () => {
     assert.equal(out.printDesign, design);
   });
 
-  it("keeps an audit log's collection key as written", () => {
+  it("keeps an audit log's collection key and action as written", () => {
     const out = capsSavedText({ action: "edit", collection: "purchasePayments", note: "abc traders" });
     assert.equal(out.collection, "purchasePayments");
+    assert.equal(out.action, "edit");
     assert.equal(out.note, "ABC TRADERS");
   });
 });
+

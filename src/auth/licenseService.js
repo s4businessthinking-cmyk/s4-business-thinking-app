@@ -38,6 +38,8 @@ const CONFIRM_RESET_TRIAL = "RESET_TRIAL_FOR_TEST";
 const CONFIRM_CLEAR_LICENSE = "CLEAR_LICENSE_FOR_TEST";
 const TRIAL_SERVER_REFRESH_MS = 10 * 60 * 1000;
 const LICENSE_ONLINE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+// Access status (app start, main screen) waits on the token + check; a stalled network must end like offline.
+const LICENSE_ONLINE_CHECK_TIMEOUT_MS = 10 * 1000;
 const ACCESS_STATUS_CACHE_MS = 5000;
 const ACCESS_STATUS_STABLE_CACHE_MS = 60 * 1000;
 
@@ -1240,12 +1242,22 @@ async function applyOnlineLicenseRevocationIfNeeded(options = {}) {
   }
 
   let token;
+  let tokenTimer = null;
   try {
-    token = await user.getIdToken();
+    token = await Promise.race([
+      user.getIdToken(),
+      new Promise((_, reject) => {
+        tokenTimer = setTimeout(() => reject(new Error("TIMEOUT")), LICENSE_ONLINE_CHECK_TIMEOUT_MS);
+      }),
+    ]);
   } catch {
     return { ok: false, skipped: true, reason: "AUTH_TOKEN_FAILED" };
+  } finally {
+    if (tokenTimer) clearTimeout(tokenTimer);
   }
 
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), LICENSE_ONLINE_CHECK_TIMEOUT_MS) : null;
   try {
     const res = await fetch(`${API_BASE}/v1/license/check`, {
       method: "POST",
@@ -1254,6 +1266,7 @@ async function applyOnlineLicenseRevocationIfNeeded(options = {}) {
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ licenseId }),
+      signal: ctrl?.signal,
     });
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -1274,7 +1287,9 @@ async function applyOnlineLicenseRevocationIfNeeded(options = {}) {
     await persistOfflineDb();
     return { ok: true, revoked: false, licenseId };
   } catch (error) {
-    return { ok: false, skipped: true, reason: error?.message || String(error) };
+    return { ok: false, skipped: true, reason: error?.name === "AbortError" ? "TIMEOUT" : error?.message || String(error) };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
