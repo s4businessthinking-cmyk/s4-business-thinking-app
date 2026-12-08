@@ -27,12 +27,13 @@
 
 Dry-run never turns enforce on.
 
-## Production status (2026-12-06)
+## Production status (2026-12-07)
 
 - `S4_LICENSE_ENFORCE=1` is **ON** on the live erp-server.
-- At cutover: 3 shops, 0 activation rows → all treated as `no_ledger` and **still allowed** (pilot compatibility).
-- Real denial only starts after a shop has ledger rows that are all expired/revoked.
-- Re-run dry-run after pilots activate; watch `would_deny` before relying on enforce for unpaid lockout.
+- Ops pilot ledger seeded for 3 shops → dry-run **entitled=3** (deny-path proven with temporary expire + restore).
+- `S4_ADMIN_TOKEN` is set on VPS (`/etc/s4erp/admin-token.txt`); admin dry-run + activations APIs work.
+- Customer in-app activation still uses signed `S4-LIC-v1` keys from `s4-license-generator` (see `LICENSE_OPS_RUNBOOK.md`).
+- Real denial applies when a shop has ledger rows that are all expired/revoked.
 
 ## Payment
 

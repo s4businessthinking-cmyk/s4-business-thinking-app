@@ -77,7 +77,64 @@ const SCHEMA = `
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_lic_events_license ON license_events (license_id, created_at);
+  CREATE TABLE IF NOT EXISTS vendor_leads (
+    id TEXT PRIMARY KEY,
+    company_name TEXT NOT NULL,
+    contact_name TEXT,
+    phone TEXT,
+    email TEXT,
+    stage TEXT NOT NULL,
+    payment_status TEXT NOT NULL,
+    plan_interest TEXT NOT NULL,
+    amount_aed REAL,
+    next_follow_up_at TEXT,
+    notes TEXT,
+    shop_id TEXT,
+    license_id TEXT,
+    license_key TEXT,
+    license_expires_at TEXT,
+    license_issued_at TEXT,
+    device_id TEXT,
+    device_fingerprint TEXT,
+    max_devices INTEGER,
+    source TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_vendor_leads_stage ON vendor_leads (stage, updated_at);
+  CREATE INDEX IF NOT EXISTS idx_vendor_leads_follow ON vendor_leads (next_follow_up_at);
+  CREATE INDEX IF NOT EXISTS idx_vendor_leads_fp ON vendor_leads (device_fingerprint);
+  CREATE INDEX IF NOT EXISTS idx_vendor_leads_license ON vendor_leads (license_id);
+  CREATE INDEX IF NOT EXISTS idx_vendor_leads_shop ON vendor_leads (shop_id);
 `;
+
+function toVendorLead(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    companyName: row.company_name,
+    contactName: row.contact_name,
+    phone: row.phone,
+    email: row.email,
+    stage: row.stage,
+    paymentStatus: row.payment_status,
+    planInterest: row.plan_interest,
+    amountAed: row.amount_aed == null ? null : Number(row.amount_aed),
+    nextFollowUpAt: row.next_follow_up_at,
+    notes: row.notes,
+    shopId: row.shop_id,
+    licenseId: row.license_id,
+    licenseKey: row.license_key,
+    licenseExpiresAt: row.license_expires_at,
+    licenseIssuedAt: row.license_issued_at,
+    deviceId: row.device_id,
+    deviceFingerprint: row.device_fingerprint,
+    maxDevices: row.max_devices == null ? null : Number(row.max_devices),
+    source: row.source,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
 
 function toDocRow(row) {
   if (!row) return null;
@@ -110,6 +167,12 @@ export function createSqliteDb(file) {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  {
+    const cols = db.prepare("PRAGMA table_info(vendor_leads)").all().map((c) => c.name);
+    if (!cols.includes("max_devices")) {
+      db.exec("ALTER TABLE vendor_leads ADD COLUMN max_devices INTEGER");
+    }
+  }
 
   const st = {
     getDoc: db.prepare("SELECT * FROM documents WHERE collection = ? AND id = ?"),
@@ -149,6 +212,9 @@ export function createSqliteDb(file) {
     listActiveLicenseActivationsByShop: db.prepare(
       "SELECT * FROM license_activations WHERE shop_id = ? AND status = 'active'"
     ),
+    listActiveLicenseActivationsByFingerprint: db.prepare(
+      "SELECT * FROM license_activations WHERE lower(device_fingerprint) = lower(?) AND status = 'active' ORDER BY COALESCE(last_seen_at, activated_at) DESC"
+    ),
     listRecentLicenseActivations: db.prepare(
       "SELECT * FROM license_activations ORDER BY COALESCE(last_seen_at, activated_at) DESC LIMIT ?"
     ),
@@ -170,6 +236,38 @@ export function createSqliteDb(file) {
       INSERT INTO license_events (id, license_id, activation_id, event_type, uid, detail_json, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `),
+    getVendorLead: db.prepare("SELECT * FROM vendor_leads WHERE id = ?"),
+    getVendorLeadByFingerprint: db.prepare(
+      "SELECT * FROM vendor_leads WHERE lower(device_fingerprint) = lower(?) ORDER BY updated_at DESC LIMIT 1"
+    ),
+    getVendorLeadByLicenseId: db.prepare(
+      "SELECT * FROM vendor_leads WHERE license_id = ? ORDER BY updated_at DESC LIMIT 1"
+    ),
+    getVendorLeadByShopId: db.prepare(
+      "SELECT * FROM vendor_leads WHERE shop_id = ? ORDER BY updated_at DESC LIMIT 1"
+    ),
+    getVendorLeadByPhone: db.prepare(
+      "SELECT * FROM vendor_leads WHERE phone = ? ORDER BY updated_at DESC LIMIT 1"
+    ),
+    getVendorLeadByEmail: db.prepare(
+      "SELECT * FROM vendor_leads WHERE lower(email) = lower(?) ORDER BY updated_at DESC LIMIT 1"
+    ),
+    insertVendorLead: db.prepare(`
+      INSERT INTO vendor_leads (
+        id, company_name, contact_name, phone, email, stage, payment_status, plan_interest,
+        amount_aed, next_follow_up_at, notes, shop_id, license_id, license_key, license_expires_at,
+        license_issued_at, device_id, device_fingerprint, max_devices, source, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    updateVendorLead: db.prepare(`
+      UPDATE vendor_leads SET
+        company_name=?, contact_name=?, phone=?, email=?, stage=?, payment_status=?,
+        plan_interest=?, amount_aed=?, next_follow_up_at=?, notes=?, shop_id=?, license_id=?,
+        license_key=?, license_expires_at=?, license_issued_at=?,
+        device_id=?, device_fingerprint=?, max_devices=?, source=?, updated_at=?
+      WHERE id=?
+    `),
+    deleteVendorLead: db.prepare("DELETE FROM vendor_leads WHERE id = ?"),
   };
 
   function toLicenseActivation(row) {
@@ -292,6 +390,11 @@ export function createSqliteDb(file) {
     async listActiveLicenseActivationsByShop(shopId) {
       return st.listActiveLicenseActivationsByShop.all(shopId).map(toLicenseActivation);
     },
+    async listActiveLicenseActivationsByFingerprint(deviceFingerprint) {
+      const fp = String(deviceFingerprint || "").trim();
+      if (!fp) return [];
+      return st.listActiveLicenseActivationsByFingerprint.all(fp).map(toLicenseActivation);
+    },
     async listRecentLicenseActivations(limit = 50) {
       const n = Math.min(200, Math.max(1, Number(limit) || 50));
       return st.listRecentLicenseActivations.all(n).map(toLicenseActivation);
@@ -348,6 +451,134 @@ export function createSqliteDb(file) {
         event.detail ? JSON.stringify(event.detail) : null,
         event.createdAt
       );
+    },
+    async getVendorLead(id) {
+      return toVendorLead(st.getVendorLead.get(id));
+    },
+    async findVendorLeadByDeviceFingerprint(deviceFingerprint) {
+      const fp = String(deviceFingerprint || "").trim();
+      if (!fp) return null;
+      return toVendorLead(st.getVendorLeadByFingerprint.get(fp));
+    },
+    async findVendorLeadByLicenseId(licenseId) {
+      const id = String(licenseId || "").trim();
+      if (!id) return null;
+      return toVendorLead(st.getVendorLeadByLicenseId.get(id));
+    },
+    async findVendorLeadByShopId(shopId) {
+      const id = String(shopId || "").trim();
+      if (!id) return null;
+      return toVendorLead(st.getVendorLeadByShopId.get(id));
+    },
+    async findVendorLeadByPhone(phone) {
+      const p = String(phone || "").trim();
+      if (!p) return null;
+      return toVendorLead(st.getVendorLeadByPhone.get(p));
+    },
+    async findVendorLeadByEmail(email) {
+      const e = String(email || "").trim();
+      if (!e) return null;
+      return toVendorLead(st.getVendorLeadByEmail.get(e));
+    },
+    async listVendorLeads({ stage = null, q = null, limit = 200 } = {}) {
+      const n = Math.min(500, Math.max(1, Number(limit) || 200));
+      let rows;
+      if (stage && q) {
+        const like = `%${q}%`;
+        rows = db
+          .prepare(
+            `SELECT * FROM vendor_leads
+             WHERE stage = ?
+               AND (company_name LIKE ? OR contact_name LIKE ? OR phone LIKE ? OR email LIKE ? OR notes LIKE ?
+                    OR license_id LIKE ? OR license_key LIKE ? OR shop_id LIKE ?
+                    OR device_id LIKE ? OR device_fingerprint LIKE ?)
+             ORDER BY COALESCE(next_follow_up_at, '9999'), updated_at DESC LIMIT ?`
+          )
+          .all(stage, like, like, like, like, like, like, like, like, like, like, n);
+      } else if (stage) {
+        rows = db
+          .prepare(
+            `SELECT * FROM vendor_leads WHERE stage = ?
+             ORDER BY COALESCE(next_follow_up_at, '9999'), updated_at DESC LIMIT ?`
+          )
+          .all(stage, n);
+      } else if (q) {
+        const like = `%${q}%`;
+        rows = db
+          .prepare(
+            `SELECT * FROM vendor_leads
+             WHERE company_name LIKE ? OR contact_name LIKE ? OR phone LIKE ? OR email LIKE ? OR notes LIKE ?
+                OR license_id LIKE ? OR license_key LIKE ? OR shop_id LIKE ?
+                OR device_id LIKE ? OR device_fingerprint LIKE ?
+             ORDER BY COALESCE(next_follow_up_at, '9999'), updated_at DESC LIMIT ?`
+          )
+          .all(like, like, like, like, like, like, like, like, like, like, n);
+      } else {
+        rows = db
+          .prepare(
+            `SELECT * FROM vendor_leads
+             ORDER BY COALESCE(next_follow_up_at, '9999'), updated_at DESC LIMIT ?`
+          )
+          .all(n);
+      }
+      return rows.map(toVendorLead);
+    },
+    async upsertVendorLead(record) {
+      const existing = await this.getVendorLead(record.id);
+      if (existing) {
+        st.updateVendorLead.run(
+          record.companyName,
+          record.contactName ?? null,
+          record.phone ?? null,
+          record.email ?? null,
+          record.stage,
+          record.paymentStatus,
+          record.planInterest,
+          record.amountAed ?? null,
+          record.nextFollowUpAt ?? null,
+          record.notes ?? null,
+          record.shopId ?? null,
+          record.licenseId ?? null,
+          record.licenseKey ?? null,
+          record.licenseExpiresAt ?? null,
+          record.licenseIssuedAt ?? null,
+          record.deviceId ?? null,
+          record.deviceFingerprint ?? null,
+          record.maxDevices ?? null,
+          record.source ?? null,
+          record.updatedAt,
+          record.id
+        );
+        return { ...existing, ...record };
+      }
+      st.insertVendorLead.run(
+        record.id,
+        record.companyName,
+        record.contactName ?? null,
+        record.phone ?? null,
+        record.email ?? null,
+        record.stage,
+        record.paymentStatus,
+        record.planInterest,
+        record.amountAed ?? null,
+        record.nextFollowUpAt ?? null,
+        record.notes ?? null,
+        record.shopId ?? null,
+        record.licenseId ?? null,
+        record.licenseKey ?? null,
+        record.licenseExpiresAt ?? null,
+        record.licenseIssuedAt ?? null,
+        record.deviceId ?? null,
+        record.deviceFingerprint ?? null,
+        record.maxDevices ?? null,
+        record.source ?? null,
+        record.createdAt,
+        record.updatedAt
+      );
+      return record;
+    },
+    async deleteVendorLead(id) {
+      st.deleteVendorLead.run(id);
     },
     async close() {
       db.close();

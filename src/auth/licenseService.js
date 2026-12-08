@@ -40,6 +40,7 @@ const TRIAL_SERVER_REFRESH_MS = 10 * 60 * 1000;
 const LICENSE_ONLINE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 // Access status (app start, main screen) waits on the token + check; a stalled network must end like offline.
 const LICENSE_ONLINE_CHECK_TIMEOUT_MS = 10 * 1000;
+const LICENSE_REMOTE_PULL_INTERVAL_MS = 60 * 1000;
 const ACCESS_STATUS_CACHE_MS = 5000;
 const ACCESS_STATUS_STABLE_CACHE_MS = 60 * 1000;
 
@@ -47,6 +48,7 @@ let accessStatusInflight = null;
 let accessStatusCache = null;
 let trialStatusInflight = null;
 let lastTrialServerSyncAt = 0;
+let lastRemoteLicensePullAt = 0;
 
 const DEFAULT_LICENSE_PUBLIC_KEY_JWK = {
   kty: "EC",
@@ -337,12 +339,40 @@ async function syncTrialWithServerIfOnline(deviceId, deviceFingerprint, trialDay
     deviceFingerprint,
     trialDays,
     force: !!options.force,
+    shopName: options.shopName || options.companyName || "",
+    companyName: options.companyName || options.shopName || "",
+    contactName: options.contactName || "",
+    phone: options.phone || options.mobile || "",
+    mobile: options.mobile || options.phone || "",
+    email: options.email || "",
+    shopId: options.shopId || "",
   });
   if (!response?.ok) return false;
   applyTrialFromServerResponse(response, deviceFingerprint);
   await persistOfflineDb();
   lastTrialServerSyncAt = Date.now();
   return true;
+}
+
+/** After owner signup / shop save: push company + device into Vendor Desk. */
+export async function syncVendorDeskInstallContext(shop = {}) {
+  try {
+    const deviceId = await getOrCreateDeviceId();
+    const deviceFingerprint = await createDeviceFingerprint(deviceId);
+    const trialDays = readMetaInteger("trial_days", DEFAULT_TRIAL_DAYS);
+    return syncTrialWithServerIfOnline(deviceId, deviceFingerprint, trialDays, {
+      force: true,
+      shopId: shop.id || shop.shopId || "",
+      companyName: shop.companyName || "",
+      shopName: shop.companyName || "",
+      contactName: shop.ownerName || shop.contactName || "",
+      phone: shop.mobile || shop.phone || "",
+      mobile: shop.mobile || shop.phone || "",
+      email: shop.email || "",
+    });
+  } catch {
+    return false;
+  }
 }
 
 function shouldRefreshTrialFromServer() {
@@ -650,6 +680,16 @@ export async function storeLicenseMetadata({
 
 export async function activateLicenseOffline(licenseKey, partyContext = {}) {
   try {
+    // Key take / renew must hit the server so Vendor Desk can sync. Offline-only activate is blocked.
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      return {
+        ok: false,
+        status: LICENSE_STATUS.PENDING_ONLINE,
+        reason: "ONLINE_REQUIRED_FOR_LICENSE",
+        stored: false,
+      };
+    }
+
     const fingerprint = await createLicenseFingerprint(licenseKey);
     const verification = await verifyOfflineLicensePayload(licenseKey, partyContext);
 
@@ -658,6 +698,42 @@ export async function activateLicenseOffline(licenseKey, partyContext = {}) {
         ...verification,
         fingerprint,
         stored: false,
+      };
+    }
+
+    const online = await recordLicenseActivationOnline({
+      licenseId: verification.payload?.licenseId,
+      licenseKey: normalizeLicenseKey(licenseKey),
+      deviceId: verification.deviceId,
+      deviceFingerprint: verification.deviceFingerprint,
+      plan: verification.payload?.plan,
+      maxDevices: verification.payload?.maxDevices,
+      maxUsers: verification.payload?.maxUsers,
+      maxBranches: verification.payload?.maxBranches,
+      expiresAt: verification.payload?.expiresAt || "",
+      payloadFingerprint: fingerprint,
+      features: verification.payload?.features,
+      customerName: verification.payload?.customerName || partyContext?.customerName || "",
+      shopName: verification.payload?.shopName || partyContext?.shopName || "",
+      phone: verification.payload?.phone || partyContext?.phone || "",
+      email: partyContext?.email || "",
+      shopId: partyContext?.shopId || "",
+    });
+
+    if (!online?.ok) {
+      return {
+        ok: false,
+        status: LICENSE_STATUS.PENDING_ONLINE,
+        reason:
+          online?.reason === "OFFLINE" || online?.skipped
+            ? "ONLINE_REQUIRED_FOR_LICENSE"
+            : online?.reason || "LICENSE_ONLINE_ACTIVATE_FAILED",
+        fingerprint,
+        stored: false,
+        online,
+        payload: verification.payload,
+        deviceId: verification.deviceId,
+        deviceFingerprint: verification.deviceFingerprint,
       };
     }
 
@@ -670,22 +746,6 @@ export async function activateLicenseOffline(licenseKey, partyContext = {}) {
       deviceFingerprint: verification.deviceFingerprint,
     });
     invalidateLocalAccessCache();
-
-    const online = await recordLicenseActivationOnline({
-      licenseId: verification.payload?.licenseId,
-      deviceId: verification.deviceId,
-      deviceFingerprint: verification.deviceFingerprint,
-      plan: verification.payload?.plan,
-      maxDevices: verification.payload?.maxDevices,
-      maxUsers: verification.payload?.maxUsers,
-      maxBranches: verification.payload?.maxBranches,
-      expiresAt: verification.payload?.expiresAt || "",
-      payloadFingerprint: fingerprint,
-      features: verification.payload?.features,
-      customerName: verification.payload?.customerName,
-      shopName: verification.payload?.shopName,
-      shopId: partyContext?.shopId || "",
-    });
 
     return {
       ...verification,
@@ -969,7 +1029,106 @@ function finalizeAccessStatus(accessStatus) {
   return accessStatus;
 }
 
+/**
+ * Vendor Desk issued a key for this device → pull over internet and activate locally.
+ * No manual key paste needed when the PC is online.
+ */
+export async function pullRemoteLicenseFromServer({ deviceId, deviceFingerprint } = {}) {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { ok: false, skipped: true, reason: "OFFLINE" };
+  }
+  const id = String(deviceId || "").trim();
+  const fp = String(deviceFingerprint || "").trim();
+  if (!id || !fp) return { ok: false, skipped: true, reason: "DEVICE_REQUIRED" };
+
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), LICENSE_ONLINE_CHECK_TIMEOUT_MS) : null;
+  try {
+    const res = await fetch(`${API_BASE}/v1/license/pull`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deviceId: id, deviceFingerprint: fp }),
+      signal: ctrl?.signal,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        skipped: true,
+        reason: json?.error?.code || json?.reason || `HTTP_${res.status}`,
+      };
+    }
+    if (!json?.found || !json?.licenseKey) {
+      return { ok: true, found: false, skipped: false };
+    }
+    return { ok: true, found: true, ...json };
+  } catch (error) {
+    return {
+      ok: false,
+      skipped: true,
+      reason: error?.name === "AbortError" ? "TIMEOUT" : error?.message || String(error),
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function tryAutoActivateRemoteLicense(options = {}) {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return { ok: false, skipped: true, reason: "OFFLINE" };
+  }
+
+  const force = !!options.force;
+  if (!force && Date.now() - lastRemoteLicensePullAt < LICENSE_REMOTE_PULL_INTERVAL_MS) {
+    return { ok: true, skipped: true, reason: "RECENT_PULL" };
+  }
+  lastRemoteLicensePullAt = Date.now();
+
+  const local = await getLocalLicenseStatus();
+  if (local.status === LICENSE_STATUS.ACTIVE && !force) {
+    return { ok: true, skipped: true, reason: "ALREADY_ACTIVE" };
+  }
+
+  const deviceId = local.deviceId || (await getOrCreateDeviceId());
+  const deviceFingerprint =
+    local.deviceFingerprint || (await createDeviceFingerprint(deviceId));
+  const pulled = await pullRemoteLicenseFromServer({ deviceId, deviceFingerprint });
+  if (!pulled?.ok || !pulled.found || !pulled.licenseKey) {
+    return pulled;
+  }
+
+  const activated = await activateLicenseOffline(pulled.licenseKey, {
+    shopName: pulled.shopName || "",
+    phone: pulled.phone || "",
+    shopId: options.shopId || "",
+  });
+  if (activated?.ok && activated?.stored) {
+    invalidateLocalAccessCache();
+    return {
+      ok: true,
+      activated: true,
+      licenseId: pulled.licenseId,
+      plan: pulled.plan,
+      expiresAt: pulled.expiresAt,
+      online: activated.online,
+    };
+  }
+  return {
+    ok: false,
+    activated: false,
+    reason: activated?.reason || "REMOTE_ACTIVATE_FAILED",
+    detail: activated,
+  };
+}
+
 async function computeLocalAccessStatus() {
+  // Desk-issued key: auto-activate when this PC is online (trial/license ended or renew).
+  try {
+    await tryAutoActivateRemoteLicense();
+  } catch {
+    /* pull is best-effort */
+  }
+
   let license = await getLocalLicenseStatus();
 
   if (license.status === LICENSE_STATUS.ACTIVE) {
@@ -1359,6 +1518,7 @@ export async function recordLicenseActivationOnline(details = {}) {
       },
       body: JSON.stringify({
         licenseId,
+        licenseKey: details.licenseKey || "",
         deviceId,
         deviceFingerprint,
         plan: details.plan || "",
@@ -1370,6 +1530,8 @@ export async function recordLicenseActivationOnline(details = {}) {
         features: details.features,
         customerName: details.customerName || "",
         shopName: details.shopName || "",
+        phone: details.phone || "",
+        email: details.email || "",
         shopId: details.shopId || "",
       }),
       signal: ctrl?.signal,

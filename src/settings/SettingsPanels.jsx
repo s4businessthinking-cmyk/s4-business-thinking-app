@@ -215,6 +215,9 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, onA
       const result = await activateLicenseOffline(key, {
         shopName: companyForKey,
         phone: mobileForKey,
+        shopId: localShop?.id || localShop?.shopId || "",
+        email: profile?.email || localShop?.email || "",
+        customerName: profile?.personName || localShop?.ownerName || "",
       });
       const latestLicense = await getLocalLicenseStatus();
       const latestAccess = await getLocalAccessStatus({ force: true });

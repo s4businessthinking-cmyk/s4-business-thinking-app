@@ -130,7 +130,7 @@ function toWire(row, { viewerUid, collection, docId, viewerIsOwner = false } = {
   return { id: logicalId(row), data, version: row.version, updateTime: row.updatedAt };
 }
 
-export function createStore({ db, license = null }) {
+export function createStore({ db, license = null, vendorDeskSync = null }) {
   const bus = new EventEmitter();
   bus.setMaxListeners(0);
   const lock = createMutex();
@@ -405,6 +405,26 @@ export function createStore({ db, license = null }) {
       });
       balanceEvents.forEach((evt) => bus.emit("change", evt));
       secretEvents.forEach((evt) => bus.emit("change", evt));
+
+      if (vendorDeskSync?.upsertFromShop) {
+        for (const c of changes) {
+          if (c.collection !== "shops" || !c.after || String(c.id || "").includes("-bf-")) continue;
+          try {
+            await vendorDeskSync.upsertFromShop({
+              shopId: c.id,
+              companyName: c.after.companyName,
+              shopName: c.after.companyName,
+              ownerName: c.after.ownerName,
+              mobile: c.after.mobile,
+              phone: c.after.phone,
+              email: c.after.email,
+            });
+          } catch (error) {
+            console.warn("[S4 ERP] vendor desk shop sync failed:", error?.message || error);
+          }
+        }
+      }
+
       return { commitTime: now, results };
     });
   }

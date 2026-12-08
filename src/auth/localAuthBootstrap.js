@@ -1015,6 +1015,13 @@ export async function registerLocalOwnerAccount({
     user: buildAppUserFromLocal(localUser),
   });
 
+  try {
+    const { syncVendorDeskInstallContext } = await import("./licenseService.js");
+    await syncVendorDeskInstallContext(shop);
+  } catch {
+    /* desk sync is best-effort */
+  }
+
   if (authEmail.isRealEmail && !fbUser.emailVerified) {
     try { await signOut(auth); } catch {}
     return {

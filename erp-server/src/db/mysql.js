@@ -73,7 +73,64 @@ const SCHEMA = [
     created_at VARCHAR(32) NOT NULL,
     KEY idx_lic_events_license (license_id, created_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS vendor_leads (
+    id VARCHAR(64) NOT NULL PRIMARY KEY,
+    company_name VARCHAR(200) NOT NULL,
+    contact_name VARCHAR(120) NULL,
+    phone VARCHAR(40) NULL,
+    email VARCHAR(191) NULL,
+    stage VARCHAR(32) NOT NULL,
+    payment_status VARCHAR(32) NOT NULL,
+    plan_interest VARCHAR(32) NOT NULL,
+    amount_aed DECIMAL(12,2) NULL,
+    next_follow_up_at VARCHAR(32) NULL,
+    notes LONGTEXT NULL,
+    shop_id VARCHAR(191) NULL,
+    license_id VARCHAR(128) NULL,
+    license_key LONGTEXT NULL,
+    license_expires_at VARCHAR(32) NULL,
+    license_issued_at VARCHAR(32) NULL,
+    device_id VARCHAR(128) NULL,
+    device_fingerprint VARCHAR(128) NULL,
+    max_devices INT NULL,
+    source VARCHAR(80) NULL,
+    created_at VARCHAR(32) NOT NULL,
+    updated_at VARCHAR(32) NOT NULL,
+    KEY idx_vendor_leads_stage (stage, updated_at),
+    KEY idx_vendor_leads_follow (next_follow_up_at),
+    KEY idx_vendor_leads_fp (device_fingerprint),
+    KEY idx_vendor_leads_license (license_id),
+    KEY idx_vendor_leads_shop (shop_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
 ];
+
+function toVendorLead(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    companyName: row.company_name,
+    contactName: row.contact_name,
+    phone: row.phone,
+    email: row.email,
+    stage: row.stage,
+    paymentStatus: row.payment_status,
+    planInterest: row.plan_interest,
+    amountAed: row.amount_aed == null ? null : Number(row.amount_aed),
+    nextFollowUpAt: row.next_follow_up_at,
+    notes: row.notes,
+    shopId: row.shop_id,
+    licenseId: row.license_id,
+    licenseKey: row.license_key,
+    licenseExpiresAt: row.license_expires_at,
+    licenseIssuedAt: row.license_issued_at,
+    deviceId: row.device_id,
+    deviceFingerprint: row.device_fingerprint,
+    maxDevices: row.max_devices == null ? null : Number(row.max_devices),
+    source: row.source,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
 
 function toLicenseActivation(row) {
   if (!row) return null;
@@ -145,6 +202,20 @@ export async function createMysqlDb(options) {
     supportBigNumbers: true,
   });
   for (const sql of SCHEMA) await pool.query(sql);
+  for (const alter of [
+    "ALTER TABLE vendor_leads ADD COLUMN device_id VARCHAR(128) NULL",
+    "ALTER TABLE vendor_leads ADD COLUMN device_fingerprint VARCHAR(128) NULL",
+    "ALTER TABLE vendor_leads ADD COLUMN license_key LONGTEXT NULL",
+    "ALTER TABLE vendor_leads ADD COLUMN license_expires_at VARCHAR(32) NULL",
+    "ALTER TABLE vendor_leads ADD COLUMN license_issued_at VARCHAR(32) NULL",
+    "ALTER TABLE vendor_leads ADD COLUMN max_devices INT NULL",
+  ]) {
+    try {
+      await pool.query(alter);
+    } catch (error) {
+      if (!/Duplicate column/i.test(String(error?.message || error))) throw error;
+    }
+  }
 
   const one = async (sql, params) => (await pool.query(sql, params))[0][0] || null;
 
@@ -278,6 +349,15 @@ export async function createMysqlDb(options) {
       );
       return rows.map(toLicenseActivation);
     },
+    async listActiveLicenseActivationsByFingerprint(deviceFingerprint) {
+      const fp = String(deviceFingerprint || "").trim();
+      if (!fp) return [];
+      const [rows] = await pool.query(
+        "SELECT * FROM license_activations WHERE LOWER(device_fingerprint) = LOWER(?) AND status = 'active' ORDER BY COALESCE(last_seen_at, activated_at) DESC",
+        [fp]
+      );
+      return rows.map(toLicenseActivation);
+    },
     async listRecentLicenseActivations(limit = 50) {
       const n = Math.min(200, Math.max(1, Number(limit) || 50));
       const [rows] = await pool.query(
@@ -356,6 +436,148 @@ export async function createMysqlDb(options) {
           event.createdAt,
         ]
       );
+    },
+    async getVendorLead(id) {
+      const [rows] = await pool.query("SELECT * FROM vendor_leads WHERE id = ? LIMIT 1", [id]);
+      return toVendorLead(rows[0]);
+    },
+    async findVendorLeadByDeviceFingerprint(deviceFingerprint) {
+      const fp = String(deviceFingerprint || "").trim();
+      if (!fp) return null;
+      const [rows] = await pool.query(
+        "SELECT * FROM vendor_leads WHERE LOWER(device_fingerprint) = LOWER(?) ORDER BY updated_at DESC LIMIT 1",
+        [fp]
+      );
+      return toVendorLead(rows[0]);
+    },
+    async findVendorLeadByLicenseId(licenseId) {
+      const id = String(licenseId || "").trim();
+      if (!id) return null;
+      const [rows] = await pool.query(
+        "SELECT * FROM vendor_leads WHERE license_id = ? ORDER BY updated_at DESC LIMIT 1",
+        [id]
+      );
+      return toVendorLead(rows[0]);
+    },
+    async findVendorLeadByShopId(shopId) {
+      const id = String(shopId || "").trim();
+      if (!id) return null;
+      const [rows] = await pool.query(
+        "SELECT * FROM vendor_leads WHERE shop_id = ? ORDER BY updated_at DESC LIMIT 1",
+        [id]
+      );
+      return toVendorLead(rows[0]);
+    },
+    async findVendorLeadByPhone(phone) {
+      const p = String(phone || "").trim();
+      if (!p) return null;
+      const [rows] = await pool.query(
+        "SELECT * FROM vendor_leads WHERE phone = ? ORDER BY updated_at DESC LIMIT 1",
+        [p]
+      );
+      return toVendorLead(rows[0]);
+    },
+    async findVendorLeadByEmail(email) {
+      const e = String(email || "").trim();
+      if (!e) return null;
+      const [rows] = await pool.query(
+        "SELECT * FROM vendor_leads WHERE LOWER(email) = LOWER(?) ORDER BY updated_at DESC LIMIT 1",
+        [e]
+      );
+      return toVendorLead(rows[0]);
+    },
+    async listVendorLeads({ stage = null, q = null, limit = 200 } = {}) {
+      const n = Math.min(500, Math.max(1, Number(limit) || 200));
+      const where = [];
+      const params = [];
+      if (stage) {
+        where.push("stage = ?");
+        params.push(stage);
+      }
+      if (q) {
+        where.push(
+          "(company_name LIKE ? OR contact_name LIKE ? OR phone LIKE ? OR email LIKE ? OR notes LIKE ? OR license_id LIKE ? OR license_key LIKE ? OR shop_id LIKE ? OR device_id LIKE ? OR device_fingerprint LIKE ?)"
+        );
+        const like = `%${q}%`;
+        params.push(like, like, like, like, like, like, like, like, like, like);
+      }
+      const sql = `SELECT * FROM vendor_leads ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+        ORDER BY COALESCE(next_follow_up_at, '9999'), updated_at DESC LIMIT ?`;
+      params.push(n);
+      const [rows] = await pool.query(sql, params);
+      return rows.map(toVendorLead);
+    },
+    async upsertVendorLead(record) {
+      const existing = await this.getVendorLead(record.id);
+      if (existing) {
+        await pool.query(
+          `UPDATE vendor_leads SET
+            company_name=?, contact_name=?, phone=?, email=?, stage=?, payment_status=?,
+            plan_interest=?, amount_aed=?, next_follow_up_at=?, notes=?, shop_id=?, license_id=?,
+            license_key=?, license_expires_at=?, license_issued_at=?,
+            device_id=?, device_fingerprint=?, max_devices=?, source=?, updated_at=?
+          WHERE id=?`,
+          [
+            record.companyName,
+            record.contactName ?? null,
+            record.phone ?? null,
+            record.email ?? null,
+            record.stage,
+            record.paymentStatus,
+            record.planInterest,
+            record.amountAed ?? null,
+            record.nextFollowUpAt ?? null,
+            record.notes ?? null,
+            record.shopId ?? null,
+            record.licenseId ?? null,
+            record.licenseKey ?? null,
+            record.licenseExpiresAt ?? null,
+            record.licenseIssuedAt ?? null,
+            record.deviceId ?? null,
+            record.deviceFingerprint ?? null,
+            record.maxDevices ?? null,
+            record.source ?? null,
+            record.updatedAt,
+            record.id,
+          ]
+        );
+        return { ...existing, ...record };
+      }
+      await pool.query(
+        `INSERT INTO vendor_leads (
+          id, company_name, contact_name, phone, email, stage, payment_status, plan_interest,
+          amount_aed, next_follow_up_at, notes, shop_id, license_id, license_key, license_expires_at,
+          license_issued_at, device_id, device_fingerprint, max_devices, source, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          record.id,
+          record.companyName,
+          record.contactName ?? null,
+          record.phone ?? null,
+          record.email ?? null,
+          record.stage,
+          record.paymentStatus,
+          record.planInterest,
+          record.amountAed ?? null,
+          record.nextFollowUpAt ?? null,
+          record.notes ?? null,
+          record.shopId ?? null,
+          record.licenseId ?? null,
+          record.licenseKey ?? null,
+          record.licenseExpiresAt ?? null,
+          record.licenseIssuedAt ?? null,
+          record.deviceId ?? null,
+          record.deviceFingerprint ?? null,
+          record.maxDevices ?? null,
+          record.source ?? null,
+          record.createdAt,
+          record.updatedAt,
+        ]
+      );
+      return record;
+    },
+    async deleteVendorLead(id) {
+      await pool.query("DELETE FROM vendor_leads WHERE id = ?", [id]);
     },
     async close() {
       await pool.end();

@@ -10,8 +10,8 @@ const resolveCache = new Map();
 /** @type {Map<string, Promise<object>>} */
 const resolveInflight = new Map();
 
-function cacheKey({ deviceId, deviceFingerprint, trialDays } = {}) {
-  return `${String(deviceId || "")}|${String(deviceFingerprint || "")}|${Number(trialDays) || 15}`;
+function cacheKey({ deviceId, deviceFingerprint, trialDays, shopId } = {}) {
+  return `${String(deviceId || "")}|${String(deviceFingerprint || "")}|${Number(trialDays) || 15}|${String(shopId || "")}`;
 }
 
 export function clearTrialServerResolveCache() {
@@ -19,7 +19,18 @@ export function clearTrialServerResolveCache() {
   resolveInflight.clear();
 }
 
-async function fetchTrialResolve({ deviceId, deviceFingerprint, trialDays = 15 } = {}) {
+async function fetchTrialResolve({
+  deviceId,
+  deviceFingerprint,
+  trialDays = 15,
+  shopName,
+  companyName,
+  contactName,
+  phone,
+  mobile,
+  email,
+  shopId,
+} = {}) {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return { ok: false, skipped: true, reason: "OFFLINE" };
   }
@@ -30,7 +41,18 @@ async function fetchTrialResolve({ deviceId, deviceFingerprint, trialDays = 15 }
     const res = await fetch(`${API_BASE}/v1/trial/resolve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deviceId, deviceFingerprint, trialDays }),
+      body: JSON.stringify({
+        deviceId,
+        deviceFingerprint,
+        trialDays,
+        shopName: shopName || companyName || "",
+        companyName: companyName || shopName || "",
+        contactName: contactName || "",
+        phone: phone || mobile || "",
+        mobile: mobile || phone || "",
+        email: email || "",
+        shopId: shopId || "",
+      }),
       signal: ctrl?.signal,
     });
     const json = await res.json().catch(() => ({}));
@@ -53,8 +75,20 @@ async function fetchTrialResolve({ deviceId, deviceFingerprint, trialDays = 15 }
   }
 }
 
-export async function resolveTrialOnServer({ deviceId, deviceFingerprint, trialDays = 15, force = false } = {}) {
-  const key = cacheKey({ deviceId, deviceFingerprint, trialDays });
+export async function resolveTrialOnServer({
+  deviceId,
+  deviceFingerprint,
+  trialDays = 15,
+  force = false,
+  shopName,
+  companyName,
+  contactName,
+  phone,
+  mobile,
+  email,
+  shopId,
+} = {}) {
+  const key = cacheKey({ deviceId, deviceFingerprint, trialDays, shopId });
   const now = Date.now();
 
   if (!force) {
@@ -73,7 +107,18 @@ export async function resolveTrialOnServer({ deviceId, deviceFingerprint, trialD
   }
 
   const task = (async () => {
-    const response = await fetchTrialResolve({ deviceId, deviceFingerprint, trialDays });
+    const response = await fetchTrialResolve({
+      deviceId,
+      deviceFingerprint,
+      trialDays,
+      shopName,
+      companyName,
+      contactName,
+      phone,
+      mobile,
+      email,
+      shopId,
+    });
     resolveCache.set(key, { at: Date.now(), response });
     resolveInflight.delete(key);
     return response;

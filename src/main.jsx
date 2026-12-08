@@ -4,6 +4,8 @@ import ReactDOM from "react-dom/client";
 import App from "./spare-parts-app.jsx";
 import ErpBuildDashboard from "./erp-build/ErpBuildDashboard.jsx";
 import { isErpDashboardRoute } from "./erp-build/buildStages.js";
+import VendorCrmApp from "./vendor-crm/VendorCrmApp.jsx";
+import { isVendorCrmRoute } from "./vendor-crm/route.js";
 import { startOfflineEngine } from "./offline/offlineBoot";
 import S4BootErrorBoundary from "./components/S4BootErrorBoundary.jsx";
 import S4UiReadyGate from "./components/S4UiReadyGate.jsx";
@@ -152,13 +154,15 @@ if (typeof window !== "undefined") {
 }
 
 const isErpDashboard = isErpDashboardRoute();
-const RootApp = isErpDashboard ? ErpBuildDashboard : App;
+const isVendorCrm = isVendorCrmRoute();
+const RootApp = isVendorCrm ? VendorCrmApp : isErpDashboard ? ErpBuildDashboard : App;
+const skipSplash = isErpDashboard || isVendorCrm;
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <S4BootErrorBoundary>
       <S4UiReadyGate>
-        {isErpDashboard ? <RootApp /> : <S4SplashScreen><RootApp /></S4SplashScreen>}
+        {skipSplash ? <RootApp /> : <S4SplashScreen><RootApp /></S4SplashScreen>}
       </S4UiReadyGate>
     </S4BootErrorBoundary>
   </React.StrictMode>

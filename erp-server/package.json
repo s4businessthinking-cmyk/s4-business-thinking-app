@@ -14,7 +14,8 @@
     "license:dry-run": "node scripts/license-enforce-dry-run.js",
     "load:smoke": "node scripts/load-smoke.js",
     "drill:restore": "node scripts/staging-restore-drill.js",
-    "drill:restore:keep": "node scripts/staging-restore-drill.js --keep"
+    "drill:restore:keep": "node scripts/staging-restore-drill.js --keep",
+    "load:business": "node scripts/business-load-test.js"
   },
   "dependencies": {
     "mysql2": "^3.11.0",

@@ -30,6 +30,7 @@ export function entitlementOf(row, { revokedIds = new Set(), graceMs = LICENSE_G
     licenseId: row.licenseId,
     shopId: row.shopId,
     deviceId: row.deviceId,
+    deviceFingerprint: row.deviceFingerprint,
     plan: row.plan,
     maxDevices: row.maxDevices,
     maxUsers: row.maxUsers,

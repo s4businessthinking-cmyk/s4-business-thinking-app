@@ -16,14 +16,34 @@ function trialStatusFromEndsAt(trialEndsAt, now = new Date()) {
   return endsMs <= now.getTime() ? TRIAL_EXPIRED : TRIAL_ACTIVE;
 }
 
-export function createTrialDeviceService({ db, cfg }) {
+export function createTrialDeviceService({ db, cfg, vendorDeskSync = null }) {
   const defaultTrialDays = Math.max(1, Number(cfg.trialDays) || 15);
+
+  async function syncDesk(payload) {
+    if (!vendorDeskSync?.upsertFromTrial) return;
+    try {
+      await vendorDeskSync.upsertFromTrial(payload);
+    } catch (error) {
+      console.warn("[S4 ERP] vendor desk trial sync failed:", error?.message || error);
+    }
+  }
 
   return {
     /**
      * One row per device fingerprint. First call starts trial; later calls return the same window (no reset).
      */
-    async resolveTrial({ deviceId, deviceFingerprint, trialDays = defaultTrialDays } = {}) {
+    async resolveTrial({
+      deviceId,
+      deviceFingerprint,
+      trialDays = defaultTrialDays,
+      shopName,
+      companyName,
+      contactName,
+      phone,
+      mobile,
+      email,
+      shopId,
+    } = {}) {
       const fingerprint = normalizeFingerprint(deviceFingerprint);
       const devId = normalizeDeviceId(deviceId);
       if (!fingerprint || fingerprint.length < 16) {
@@ -43,6 +63,19 @@ export function createTrialDeviceService({ db, cfg }) {
           return { ok: false, reason: "DEVICE_MISMATCH", serverRecord: true };
         }
         const status = trialStatusFromEndsAt(existing.trialEndsAt, now);
+        await syncDesk({
+          deviceId: existing.deviceId || devId,
+          deviceFingerprint: fingerprint,
+          trialEndsAt: existing.trialEndsAt,
+          trialDays: existing.trialDays,
+          shopName,
+          companyName,
+          contactName,
+          phone,
+          mobile,
+          email,
+          shopId,
+        });
         return {
           ok: true,
           reused: true,
@@ -71,6 +104,20 @@ export function createTrialDeviceService({ db, cfg }) {
         status: TRIAL_ACTIVE,
         createdAt: nowIso,
         updatedAt: nowIso,
+      });
+
+      await syncDesk({
+        deviceId: devId,
+        deviceFingerprint: fingerprint,
+        trialEndsAt,
+        trialDays: days,
+        shopName,
+        companyName,
+        contactName,
+        phone,
+        mobile,
+        email,
+        shopId,
       });
 
       return {

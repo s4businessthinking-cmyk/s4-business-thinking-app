@@ -86,6 +86,12 @@ export function licenseActivationErrorText(reason, lang = "en") {
     MISSING_PARTY_FIELDS_IN_LICENSE: bn ? "কীতে কোম্পানি বা মোবাইল নেই" : "Key is missing company or mobile",
     SIGNATURE_INVALID: bn ? "লাইসেন্স সিগনেচার মিলছে না — কী আবার কপি করুন বা নতুন কী নিন" : "License signature invalid — copy the key again or request a new one",
     INVALID_LICENSE_KEY_FORMAT: bn ? "লাইসেন্স কী ফরম্যাট ভুল" : "Invalid license key format",
+    ONLINE_REQUIRED_FOR_LICENSE: bn
+      ? "লাইসেন্স অ্যাক্টিভ/রিনিউ করতে ইন্টারনেট লাগবে — অনলাইন হয়ে আবার চেষ্টা করুন"
+      : "Internet required to activate or renew the license — go online and try again",
+    LICENSE_ONLINE_ACTIVATE_FAILED: bn
+      ? "সার্ভারে লাইসেন্স অ্যাক্টিভ হয়নি — নেট চেক করে আবার চেষ্টা করুন"
+      : "Server could not activate the license — check internet and try again",
   };
   return map[reason] || reason || (bn ? "লাইসেন্স অ্যাক্টিভ হয়নি" : "License not activated");
 }

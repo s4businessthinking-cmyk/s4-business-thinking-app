@@ -147,7 +147,7 @@ async function send(req, res, status, body, cfg, requestId) {
   res.end(payload);
 }
 
-export function createHttpServer({ cfg, auth, store, pinReset, license, trialDevices }) {
+export function createHttpServer({ cfg, auth, store, pinReset, license, trialDevices, vendorCrm }) {
   const metrics = createMetrics();
 
   // Only honor X-Forwarded-For when TRUST_PROXY is explicitly enabled (reverse proxy must overwrite client XFF).
@@ -244,6 +244,10 @@ export function createHttpServer({ cfg, auth, store, pinReset, license, trialDev
     "POST /v1/pin/request-code": async (req) => pinReset.requestCode(requireUid(req)),
     "POST /v1/pin/verify-code": async (req, body) => pinReset.verifyCode(requireUid(req), body),
     "POST /v1/license/check": async (req, body) => license.checkLicense(requireUid(req), body),
+    "POST /v1/license/pull": async (req, body) => {
+      abuseLimit(`license-pull:${clientIp(req)}`, 60, 15 * 60 * 1000);
+      return license.pullLicenseForDevice(body || {});
+    },
     "POST /v1/license/activate": async (req, body) => {
       const uid = requireUid(req);
       abuseLimit(`license-activate:${uid}:${clientIp(req)}`, 30, 15 * 60 * 1000);
@@ -264,6 +268,37 @@ export function createHttpServer({ cfg, auth, store, pinReset, license, trialDev
     "GET /v1/admin/license-dry-run": async (req) => {
       abuseLimit(`admin-license-dryrun:${clientIp(req)}`, 30, 15 * 60 * 1000);
       return license.adminLicenseDryRun(req);
+    },
+    // S4 vendor sales CRM (operator-only; not merchant shop CRM).
+    "GET /v1/admin/vendor-leads": async (req) => {
+      abuseLimit(`admin-vendor-leads:${clientIp(req)}`, 120, 15 * 60 * 1000);
+      const url = new URL(req.url, "http://x");
+      return vendorCrm.list(req, {
+        stage: url.searchParams.get("stage"),
+        q: url.searchParams.get("q"),
+        limit: url.searchParams.get("limit"),
+      });
+    },
+    "POST /v1/admin/vendor-leads": async (req, body) => {
+      abuseLimit(`admin-vendor-leads-write:${clientIp(req)}`, 60, 15 * 60 * 1000);
+      return vendorCrm.create(req, body);
+    },
+    "POST /v1/admin/vendor-leads/update": async (req, body) => {
+      abuseLimit(`admin-vendor-leads-write:${clientIp(req)}`, 60, 15 * 60 * 1000);
+      return vendorCrm.update(req, body);
+    },
+    "POST /v1/admin/vendor-leads/delete": async (req, body) => {
+      abuseLimit(`admin-vendor-leads-write:${clientIp(req)}`, 30, 15 * 60 * 1000);
+      return vendorCrm.remove(req, body);
+    },
+    "POST /v1/admin/vendor-leads/issue-license": async (req, body) => {
+      abuseLimit(`admin-vendor-issue:${clientIp(req)}`, 20, 15 * 60 * 1000);
+      return vendorCrm.issueLicense(req, body);
+    },
+    "GET /v1/admin/vendor-shop-devices": async (req) => {
+      abuseLimit(`admin-vendor-shop-devices:${clientIp(req)}`, 120, 15 * 60 * 1000);
+      const url = new URL(req.url, "http://x");
+      return vendorCrm.shopDevices(req, { shopId: url.searchParams.get("shopId") });
     },
     "POST /v1/trial/resolve": async (_req, body) => trialDevices.resolveTrial(body),
     "POST /v1/trial/lookup": async (_req, body) => trialDevices.lookupTrial(body),

@@ -67,6 +67,8 @@ export const config = {
   licenseGraceMs: Number(env.S4_LICENSE_GRACE_MS || 7 * 24 * 60 * 60 * 1000),
   // Optional operator token for GET /v1/admin/* (empty = admin API disabled).
   adminToken: String(env.S4_ADMIN_TOKEN || "").trim(),
+  // Private JWK path for Vendor Desk license issue (never commit the key file).
+  licenseSigningJwkPath: String(env.S4_LICENSE_SIGNING_JWK_PATH || "").trim(),
 };
 
 const WEAK_JWT = /dev-only|change-me|test-secret/i;

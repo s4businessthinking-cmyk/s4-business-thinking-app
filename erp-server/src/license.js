@@ -19,7 +19,7 @@ function asInt(v, fallback) {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
 }
 
-export function createLicenseService({ cfg, db, store }) {
+export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) {
   const revoked = new Set(
     String(cfg.revokedLicenseIds || "")
       .split(",")
@@ -84,6 +84,98 @@ export function createLicenseService({ cfg, db, store }) {
         shopActivations: shopActive.map(entitlementOf),
         enforce,
         graceMs,
+      };
+    },
+
+    /**
+     * Device pulls a desk-issued signed key (internet required on PC).
+     * Auth optional — same trust model as trial resolve (deviceId + fingerprint).
+     */
+    async pullLicenseForDevice({ deviceId, deviceFingerprint } = {}) {
+      const id = String(deviceId || "").trim();
+      const fp = String(deviceFingerprint || "").trim().toLowerCase();
+      if (!id || fp.length < 16) {
+        return { ok: false, reason: "DEVICE_REQUIRED" };
+      }
+
+      let licenseKey = "";
+      let licenseId = "";
+      let plan = "";
+      let expiresAt = null;
+      let maxDevices = null;
+      let shopName = "";
+      let phone = "";
+      let source = "";
+
+      if (db.findVendorLeadByDeviceFingerprint) {
+        const lead = await db.findVendorLeadByDeviceFingerprint(fp);
+        if (lead?.licenseKey && String(lead.deviceId || "") === id) {
+          const daysLeft =
+            lead.licenseExpiresAt == null || lead.licenseExpiresAt === ""
+              ? null
+              : Math.ceil((Date.parse(String(lead.licenseExpiresAt)) - Date.now()) / (24 * 60 * 60 * 1000));
+          const alive =
+            lead.planInterest === "LIFETIME" ||
+            lead.licenseExpiresAt == null ||
+            lead.licenseExpiresAt === "" ||
+            (Number.isFinite(daysLeft) && daysLeft >= 0);
+          if (alive) {
+            licenseKey = String(lead.licenseKey);
+            licenseId = String(lead.licenseId || "");
+            plan = String(lead.planInterest || "");
+            expiresAt = lead.licenseExpiresAt || null;
+            maxDevices = lead.maxDevices;
+            shopName = lead.companyName || "";
+            phone = lead.phone || "";
+            source = "vendor_lead";
+          }
+        }
+      }
+
+      if (!licenseKey && db.listActiveLicenseActivationsByFingerprint) {
+        const rows = await db.listActiveLicenseActivationsByFingerprint(fp);
+        const hit = rows.find((r) => String(r.deviceId || "") === id && r.meta?.licenseKey);
+        if (hit) {
+          const daysLeft =
+            hit.expiresAt == null || hit.expiresAt === ""
+              ? null
+              : Math.ceil((Date.parse(String(hit.expiresAt)) - Date.now()) / (24 * 60 * 60 * 1000));
+          const alive =
+            String(hit.plan || "").toUpperCase() === "LIFETIME" ||
+            hit.expiresAt == null ||
+            hit.expiresAt === "" ||
+            (Number.isFinite(daysLeft) && daysLeft >= 0);
+          if (alive) {
+            licenseKey = String(hit.meta.licenseKey);
+            licenseId = String(hit.licenseId || "");
+            plan = String(hit.plan || "");
+            expiresAt = hit.expiresAt || null;
+            maxDevices = hit.maxDevices;
+            shopName = hit.meta?.shopName || "";
+            phone = hit.meta?.phone || "";
+            source = "activation_meta";
+          }
+        }
+      }
+
+      if (!licenseKey) {
+        return { ok: true, found: false, deviceId: id, deviceFingerprint: fp };
+      }
+
+      return {
+        ok: true,
+        found: true,
+        licenseKey,
+        licenseId,
+        plan,
+        expiresAt,
+        maxDevices,
+        shopName,
+        phone,
+        deviceId: id,
+        deviceFingerprint: fp,
+        source,
+        pulledAt: new Date().toISOString(),
       };
     },
 
@@ -164,6 +256,28 @@ export function createLicenseService({ cfg, db, store }) {
         createdAt: now,
       });
 
+      const activeDeviceCount = (await db.listActiveLicenseActivations(licenseId)).length;
+      if (vendorDeskSync?.upsertFromActivation) {
+        try {
+          await vendorDeskSync.upsertFromActivation({
+            licenseId,
+            licenseKey: body.licenseKey,
+            shopId: boundShopId,
+            deviceId,
+            deviceFingerprint,
+            plan,
+            maxDevices,
+            expiresAt,
+            shopName: body.shopName,
+            customerName: body.customerName,
+            phone: body.phone,
+            email: body.email,
+          });
+        } catch (error) {
+          console.warn("[S4 ERP] vendor desk activate sync failed:", error?.message || error);
+        }
+      }
+
       return {
         ok: true,
         activationId: saved.id,
@@ -172,7 +286,7 @@ export function createLicenseService({ cfg, db, store }) {
         deviceId,
         state: entitlementOf(saved).state,
         maxDevices,
-        activeDeviceCount: (await db.listActiveLicenseActivations(licenseId)).length,
+        activeDeviceCount,
         activatedAt: saved.activatedAt,
         lastSeenAt: now,
       };
