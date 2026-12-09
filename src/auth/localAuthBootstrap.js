@@ -1090,6 +1090,30 @@ export async function registerLocalOwnerAccount({
   };
 }
 
+function requireStaffSignupFields({
+  username,
+  password,
+  personName,
+  inviteCode,
+  area,
+  mobile,
+  email,
+  emailCode,
+} = {}) {
+  const mobileDigits = String(mobile || "").replace(/\D/g, "");
+  if (!String(personName || "").trim()) return "SIGNUP_FIELDS_REQUIRED";
+  if (!String(username || "").trim()) return "SIGNUP_FIELDS_REQUIRED";
+  if (!String(inviteCode || "").trim()) return "SIGNUP_FIELDS_REQUIRED";
+  if (!String(area || "").trim()) return "SIGNUP_FIELDS_REQUIRED";
+  if (mobileDigits.length < 8) return "SIGNUP_MOBILE_REQUIRED";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || "").trim().toLowerCase())) {
+    return "SIGNUP_EMAIL_REQUIRED";
+  }
+  if (!/^\d{6}$/.test(String(emailCode || "").trim())) return "EMAIL_CODE_REQUIRED";
+  if (String(password || "").length < 6) return "SIGNUP_FIELDS_REQUIRED";
+  return null;
+}
+
 export async function registerLocalSalesmanAccount({
   username,
   password,
@@ -1112,9 +1136,24 @@ export async function registerLocalSalesmanAccount({
   }
   assertFirebaseReady(true);
 
+  const fieldFail = requireStaffSignupFields({
+    username,
+    password,
+    personName,
+    inviteCode,
+    area,
+    mobile,
+    email,
+    emailCode,
+  });
+  if (fieldFail) return { ok: false, reason: fieldFail };
+
   const inviteInfo = await resolveInviteCode(inviteCode);
   if (await isUsernameTaken(username)) return USERNAME_TAKEN;
   const authEmail = buildLocalAuthEmail(username, inviteInfo.shopId, email);
+  if (!authEmail.isRealEmail) {
+    return { ok: false, reason: "SIGNUP_EMAIL_REQUIRED" };
+  }
   const fbUser = await createFirebaseAccount(authEmail.email, password, { emailCode });
   await markInviteCodeUsed(inviteInfo, fbUser.uid, personName);
   const verificationSent = await sendVerificationEmailIfNeeded(fbUser);
@@ -1130,7 +1169,7 @@ export async function registerLocalSalesmanAccount({
     permissions,
     mustChangePassword: false,
     isEmergencyBootstrap: false,
-    emailVerified: !authEmail.isRealEmail || fbUser.emailVerified,
+    emailVerified: true,
   });
 
   const shop = {
@@ -1174,17 +1213,6 @@ export async function registerLocalSalesmanAccount({
 
   await saveShopRecord(inviteInfo.shopId, shop);
 
-  if (authEmail.isRealEmail && !fbUser.emailVerified) {
-    try { await signOut(auth); } catch {}
-    return {
-      ok: false,
-      reason: "EMAIL_NOT_VERIFIED",
-      needsEmailVerification: true,
-      verificationSent,
-      rawFirebaseUser: fbUser,
-    };
-  }
-
   const login = await verifyLocalUserPassword(username, password, {
     createSession: true,
   });
@@ -1194,13 +1222,18 @@ export async function registerLocalSalesmanAccount({
   }
 
   const appUser = buildAppUserFromLocal(localUser);
-  appUser.email = authEmail.isRealEmail ? authEmail.email : email || "";
+  appUser.email = authEmail.email;
+  appUser.emailVerified = true;
 
   return {
     ok: true,
     user: appUser,
-    profile: buildProfileFromLocal(localUser, profileExtras),
+    profile: buildProfileFromLocal(localUser, {
+      ...profileExtras,
+      emailVerified: true,
+    }),
     shop,
+    verificationSent,
   };
 }
 

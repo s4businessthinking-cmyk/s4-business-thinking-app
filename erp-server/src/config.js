@@ -28,6 +28,7 @@ export const config = {
     user: env.SMTP_USER || "",
     pass: env.SMTP_PASS || "",
     from: env.SMTP_FROM || "",
+    noAuth: env.SMTP_NO_AUTH === "1" || env.SMTP_NO_AUTH === "true",
   },
   autoRemindersEnabled: env.S4_AUTO_REMINDERS !== "0",
   autoRemindersIntervalMs: Number(env.S4_AUTO_REMINDERS_MS || 15 * 60 * 1000),
