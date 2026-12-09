@@ -45,6 +45,25 @@ after(async () => {
   await app.close();
 });
 
+test("vendor desk sync: anonymous trial (no contact) does not create a desk lead", async () => {
+  const fp = "anon00001111222233334444";
+  const trial = await api("/v1/trial/resolve", {
+    method: "POST",
+    body: {
+      deviceId: "anon-device-1",
+      deviceFingerprint: fp,
+      trialDays: 15,
+    },
+  });
+  assert.equal(trial.httpStatus, 200);
+  assert.equal(trial.ok, true);
+
+  const listed = await api("/v1/admin/vendor-leads?q=anon-device-1", { token: adminToken });
+  assert.equal(listed.httpStatus, 200);
+  const hit = (listed.leads || []).find((l) => l.deviceFingerprint === fp);
+  assert.equal(hit, undefined);
+});
+
 test("vendor desk sync: trial resolve creates searchable lead with device + days", async () => {
   const fp = "abcdef0123456789ffffeeee";
   const trial = await api("/v1/trial/resolve", {

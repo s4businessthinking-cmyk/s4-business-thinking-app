@@ -917,6 +917,30 @@ async function isUsernameTaken(username) {
   return Boolean(await lookupStaffLoginIndex(username));
 }
 
+function requireOwnerSignupFields({
+  username,
+  password,
+  personName,
+  companyName,
+  area,
+  mobile,
+  email,
+  emailCode,
+} = {}) {
+  const mobileDigits = String(mobile || "").replace(/\D/g, "");
+  if (!String(personName || "").trim()) return "SIGNUP_FIELDS_REQUIRED";
+  if (!String(username || "").trim()) return "SIGNUP_FIELDS_REQUIRED";
+  if (!String(companyName || "").trim()) return "SIGNUP_FIELDS_REQUIRED";
+  if (!String(area || "").trim()) return "SIGNUP_FIELDS_REQUIRED";
+  if (mobileDigits.length < 8) return "SIGNUP_MOBILE_REQUIRED";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || "").trim().toLowerCase())) {
+    return "SIGNUP_EMAIL_REQUIRED";
+  }
+  if (!/^\d{6}$/.test(String(emailCode || "").trim())) return "EMAIL_CODE_REQUIRED";
+  if (String(password || "").length < 6) return "SIGNUP_FIELDS_REQUIRED";
+  return null;
+}
+
 export async function registerLocalOwnerAccount({
   username,
   password,
@@ -938,10 +962,25 @@ export async function registerLocalOwnerAccount({
   }
   assertFirebaseReady(true);
 
+  const fieldFail = requireOwnerSignupFields({
+    username,
+    password,
+    personName,
+    companyName,
+    area,
+    mobile,
+    email,
+    emailCode,
+  });
+  if (fieldFail) return { ok: false, reason: fieldFail };
+
   if (await isUsernameTaken(username)) return USERNAME_TAKEN;
 
   const shopId = createId();
   const authEmail = buildLocalAuthEmail(username, shopId, email);
+  if (!authEmail.isRealEmail) {
+    return { ok: false, reason: "SIGNUP_EMAIL_REQUIRED" };
+  }
   const fbUser = await createFirebaseAccount(authEmail.email, password, { emailCode });
   const verificationSent = await sendVerificationEmailIfNeeded(fbUser);
 
@@ -955,19 +994,19 @@ export async function registerLocalOwnerAccount({
     shopId,
     mustChangePassword: false,
     isEmergencyBootstrap: false,
-    emailVerified: !authEmail.isRealEmail || fbUser.emailVerified,
+    emailVerified: true,
   });
 
   const shop = {
     id: shopId,
     companyName: String(companyName || "").trim(),
-    ownerName: personName,
+    ownerName: String(personName || "").trim(),
     ownerUid: fbUser.uid,
     country,
     countryName,
     area: String(area || "").trim(),
     mobile: String(mobile || "").trim(),
-    email: String(email || "").trim(),
+    email: String(email || "").trim().toLowerCase(),
     positions: [],
     inviteCode: generateInviteCode(),
     createdAt: new Date().toISOString(),
@@ -1015,24 +1054,17 @@ export async function registerLocalOwnerAccount({
     user: buildAppUserFromLocal(localUser),
   });
 
+  let deskSynced = false;
   try {
     const { syncVendorDeskInstallContext } = await import("./licenseService.js");
-    await syncVendorDeskInstallContext(shop);
+    for (let attempt = 0; attempt < 3 && !deskSynced; attempt += 1) {
+      deskSynced = !!(await syncVendorDeskInstallContext(shop));
+    }
   } catch {
-    /* desk sync is best-effort */
+    deskSynced = false;
   }
 
-  if (authEmail.isRealEmail && !fbUser.emailVerified) {
-    try { await signOut(auth); } catch {}
-    return {
-      ok: false,
-      reason: "EMAIL_NOT_VERIFIED",
-      needsEmailVerification: true,
-      verificationSent,
-      rawFirebaseUser: fbUser,
-    };
-  }
-
+  // Email OTP was required above; treat signup as verified for app session.
   const login = await verifyLocalUserPassword(username, password, {
     createSession: true,
   });
@@ -1042,13 +1074,19 @@ export async function registerLocalOwnerAccount({
   }
 
   const appUser = buildAppUserFromLocal(localUser);
-  appUser.email = authEmail.isRealEmail ? authEmail.email : email || "";
+  appUser.email = authEmail.email;
+  appUser.emailVerified = true;
 
   return {
     ok: true,
     user: appUser,
-    profile: buildProfileFromLocal(localUser, profileExtras),
+    profile: buildProfileFromLocal(localUser, {
+      ...profileExtras,
+      emailVerified: true,
+    }),
     shop,
+    deskSynced,
+    verificationSent,
   };
 }
 
@@ -1229,6 +1267,21 @@ export function friendlyLocalAuthError(result, lang = "bn") {
     EMAIL_NOT_VERIFIED: isBn
       ? "ইমেইল এখনো যাচাই হয়নি — ইমেইলের লিংকে ক্লিক করে ইন্টারনেট চালু রেখে আবার Login করুন"
       : "Email not verified yet — open the link in your email, then log in again while online",
+    EMAIL_CODE_REQUIRED: isBn
+      ? "ইমেইলে আসা ৬ সংখ্যার কোড ছাড়া অ্যাকাউন্ট তৈরি হবে না"
+      : "A 6-digit email code is required before creating an account",
+    SIGNUP_FIELDS_REQUIRED: isBn
+      ? "অ্যাকাউন্টের সব ঘর পূরণ করতে হবে — কোনো কিছু খালি রাখা যাবে না"
+      : "Every account field is required — nothing can be left blank",
+    SIGNUP_MOBILE_REQUIRED: isBn
+      ? "সঠিক মোবাইল নম্বর দিন"
+      : "Enter a valid mobile number",
+    SIGNUP_EMAIL_REQUIRED: isBn
+      ? "সঠিক ইমেইল দিতে হবে"
+      : "A valid email is required",
+    VENDOR_DESK_SYNC_FAILED: isBn
+      ? "অ্যাকাউন্ট তৈরি হয়েছে কিন্তু Vendor Desk-এ তথ্য যায়নি — ইন্টারনেট চেক করে আবার চেষ্টা করুন বা সাপোর্টে যোগাযোগ করুন"
+      : "Account was created but Vendor Desk did not receive the details — check internet and retry or contact support",
     ACCOUNT_DISABLED: isBn
       ? "এই অ্যাকাউন্ট বন্ধ করা হয়েছে। মালিকের সাথে যোগাযোগ করুন"
       : "This account has been closed. Contact the owner",

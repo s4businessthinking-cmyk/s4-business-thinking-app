@@ -125,7 +125,8 @@ export function createAuthService({ db, cfg, sendMail = null }) {
     async requestSignupCode({ email }, ip = "") {
       const e = normEmail(email);
       if (!EMAIL_RE.test(e) || e.endsWith(LOCAL_EMAIL_DOMAIN)) fail("invalid-argument", "auth/invalid-email");
-      if (!sendMail) return { ok: true, required: false };
+      // Owner/self signup must verify email. Without mail configured, refuse codes (client blocks create).
+      if (!sendMail) fail("failed-precondition", "auth/email-not-configured");
       throttle(`signup-code:${ip}`);
       if (await db.findAccountByEmail(e)) fail("already-exists", "auth/email-already-in-use");
       const prev = signupCodes.get(e);

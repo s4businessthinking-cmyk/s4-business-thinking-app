@@ -601,21 +601,39 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
     return ()=>clearTimeout(tm);
   },[resendIn]);
 
-  // Returns true when sign-up may go ahead without a code (server has no email set up yet).
+  // Always requires a mailed 6-digit code. No skip path — account create is blocked without verify.
   const sendCode = async () => {
     try {
       const res = await requestSignupCode(cleanEmail);
-      if (res?.required===false) return true;
+      if (res?.required === false) {
+        toast(
+          bnL
+            ? "ইমেইল যাচাই চালু নেই — অ্যাকাউন্ট তৈরি করা যাবে না। সাপোর্টে যোগাযোগ করুন।"
+            : "Email verification is unavailable — cannot create an account. Contact support.",
+          "err"
+        );
+        return false;
+      }
       setCodeSentTo(cleanEmail);
       setEmailCode("");
       setResendIn(60);
-      toast(bnL?` ${cleanEmail} এ ৬ সংখ্যার কোড পাঠানো হয়েছে`:`A 6-digit code was sent to ${cleanEmail}`);
-      return false;
-    } catch(err) {
-      if (err?.code==="auth/not-found") return true;
-      if (err?.code==="auth/code-resend-too-soon") toast(bnL?"এক মিনিট পর আবার কোড চান":"Wait a minute before asking for another code","err");
-      else if (err?.code==="auth/invalid-email") toast(bnL?"সঠিক ইমেইল দিন":"Enter a valid email","err");
-      else toast(friendlyAuthError(err,lang),"err");
+      toast(bnL ? `${cleanEmail} এ ৬ সংখ্যার কোড পাঠানো হয়েছে` : `A 6-digit code was sent to ${cleanEmail}`);
+      return true;
+    } catch (err) {
+      if (err?.code === "auth/email-not-configured") {
+        toast(
+          bnL
+            ? "ইমেইল যাচাই চালু নেই — অ্যাকাউন্ট তৈরি বন্ধ। সাপোর্টে যোগাযোগ করুন।"
+            : "Email verification is not configured — account create is blocked. Contact support.",
+          "err"
+        );
+      } else if (err?.code === "auth/code-resend-too-soon") {
+        toast(bnL ? "এক মিনিট পর আবার কোড চান" : "Wait a minute before asking for another code", "err");
+      } else if (err?.code === "auth/invalid-email") {
+        toast(bnL ? "সঠিক ইমেইল দিন" : "Enter a valid email", "err");
+      } else {
+        toast(friendlyAuthError(err, lang), "err");
+      }
       return false;
     }
   };
@@ -635,22 +653,40 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
         "err"
       );
     }
-    if (!personName.trim()||!username.trim()||!pw||!pw2||!mobile.trim()||!area.trim()||!cleanEmail)
-      return toast(friendlyAuthError({code:"validation/required"},lang),"err");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))
-      return toast(bnL?"সঠিক ইমেইল দিন":"Enter a valid email","err");
-    if (isOwner&&!companyName.trim())
-      return toast(friendlyAuthError({code:"validation/required"},lang),"err");
-    if (!isOwner&&!inviteCode.trim())
-      return toast(friendlyAuthError({code:"invite/required"},lang),"err");
-    if (pw.length<6) return toast(friendlyAuthError({code:"validation/short-password"},lang),"err");
-    if (pw!==pw2) return toast(friendlyAuthError({code:"validation/password-mismatch"},lang),"err");
-    if (codeStep&&!/^\d{6}$/.test(emailCode))
-      return toast(bnL?"ইমেইলে আসা ৬ সংখ্যার কোড দিন":"Enter the 6-digit code from the email","err");
+    const mobileDigits = mobile.replace(/\D/g, "");
+    if (!personName.trim() || !username.trim() || !pw || !pw2 || !mobile.trim() || !area.trim() || !cleanEmail) {
+      return toast(
+        bnL
+          ? "সব ঘর পূরণ করুন — নাম, ইউজারনেম, এলাকা, মোবাইল, ইমেইল, পাসওয়ার্ড"
+          : "Fill every field — name, username, area, mobile, email, password",
+        "err"
+      );
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return toast(bnL ? "সঠিক ইমেইল দিন" : "Enter a valid email", "err");
+    }
+    if (mobileDigits.length < 8) {
+      return toast(bnL ? "সঠিক মোবাইল নম্বর দিন (কমপক্ষে ৮ ডিজিট)" : "Enter a valid mobile (at least 8 digits)", "err");
+    }
+    if (isOwner && !companyName.trim()) {
+      return toast(bnL ? "কোম্পানি/দোকানের নাম আবশ্যক" : "Company / shop name is required", "err");
+    }
+    if (!isOwner && !inviteCode.trim()) {
+      return toast(friendlyAuthError({ code: "invite/required" }, lang), "err");
+    }
+    if (pw.length < 6) return toast(friendlyAuthError({ code: "validation/short-password" }, lang), "err");
+    if (pw !== pw2) return toast(friendlyAuthError({ code: "validation/password-mismatch" }, lang), "err");
+    if (codeStep && !/^\d{6}$/.test(emailCode)) {
+      return toast(bnL ? "ইমেইলে আসা ৬ সংখ্যার কোড দিন" : "Enter the 6-digit code from the email", "err");
+    }
     setBusy(true);
-    if (!codeStep && !(await sendCode())) { setBusy(false); return; }
+    if (!codeStep) {
+      await sendCode();
+      setBusy(false);
+      return;
+    }
     try {
-      const countryObj = COUNTRIES.find(c=>c.code===country);
+      const countryObj = COUNTRIES.find((c) => c.code === country);
       const payload = {
         username: username.trim(),
         password: pw,
@@ -660,7 +696,7 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
         area: area.trim(),
         mobile: mobile.trim(),
         email: cleanEmail,
-        emailCode: codeStep ? emailCode : "",
+        emailCode,
       };
 
       const result = isOwner
@@ -692,6 +728,14 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
       }
 
       toast(t.n9);
+      if (result.deskSynced === false) {
+        toast(
+          bnL
+            ? "অ্যাকাউন্ট হয়েছে, কিন্তু Vendor Desk সিঙ্ক হয়নি — পরে অনলাইনে আবার খুলুন"
+            : "Account created, but Vendor Desk sync failed — open the app online again later",
+          "err"
+        );
+      }
       onSignupSuccess(result);
     } catch(err) {
       if (err.code === "invite/already-used") {

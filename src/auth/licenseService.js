@@ -354,21 +354,27 @@ async function syncTrialWithServerIfOnline(deviceId, deviceFingerprint, trialDay
   return true;
 }
 
-/** After owner signup / shop save: push company + device into Vendor Desk. */
+/** After owner signup / shop save: push company + device into Vendor Desk (full contact). */
 export async function syncVendorDeskInstallContext(shop = {}) {
   try {
     const deviceId = await getOrCreateDeviceId();
     const deviceFingerprint = await createDeviceFingerprint(deviceId);
     const trialDays = readMetaInteger("trial_days", DEFAULT_TRIAL_DAYS);
+    const companyName = String(shop.companyName || shop.shopName || "").trim();
+    const contactName = String(shop.ownerName || shop.contactName || "").trim();
+    const phone = String(shop.mobile || shop.phone || "").trim();
+    const email = String(shop.email || "").trim();
+    const shopId = String(shop.id || shop.shopId || "").trim();
+    if (!companyName || !phone || !email || !shopId) return false;
     return syncTrialWithServerIfOnline(deviceId, deviceFingerprint, trialDays, {
       force: true,
-      shopId: shop.id || shop.shopId || "",
-      companyName: shop.companyName || "",
-      shopName: shop.companyName || "",
-      contactName: shop.ownerName || shop.contactName || "",
-      phone: shop.mobile || shop.phone || "",
-      mobile: shop.mobile || shop.phone || "",
-      email: shop.email || "",
+      shopId,
+      companyName,
+      shopName: companyName,
+      contactName,
+      phone,
+      mobile: phone,
+      email,
     });
   } catch {
     return false;

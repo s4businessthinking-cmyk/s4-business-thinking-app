@@ -61,17 +61,29 @@ export function createVendorDeskSync({ db }) {
       const deviceFingerprint = trim(input.deviceFingerprint, 128).toLowerCase();
       if (!deviceId || !deviceFingerprint) return null;
 
+      const companyFromInput = trim(input.shopName || input.companyName, 200);
+      const contactFromInput = trim(input.contactName, 120);
+      const phoneFromInput = trim(input.phone || input.mobile, 40);
+      const emailFromInput = trim(input.email, 191).toLowerCase();
+      const shopIdFromInput = trim(input.shopId, 191);
+      const hasContact = !!(companyFromInput || contactFromInput || phoneFromInput || emailFromInput || shopIdFromInput);
+
       const existing = await findLead({
         shopId: input.shopId,
         deviceFingerprint,
         phone: input.phone || input.mobile,
         email: input.email,
       });
+
+      // Anonymous trial (device only) stays off Vendor Desk until signup sends real contact.
+      if (!hasContact && !existing) return null;
+      if (!hasContact && existing) return existing;
+
       const now = new Date().toISOString();
-      const companyFromInput = trim(input.shopName || input.companyName, 200);
+      const existingIsPlaceholder = /^Trial install\b/i.test(String(existing?.companyName || ""));
       const companyName =
         companyFromInput ||
-        existing?.companyName ||
+        (!existingIsPlaceholder ? existing?.companyName : "") ||
         `Trial install · ${shortFp(deviceFingerprint)}`;
 
       const record = {
@@ -79,10 +91,7 @@ export function createVendorDeskSync({ db }) {
         companyName,
         contactName: preferText(input.contactName, existing?.contactName, 120),
         phone: preferText(input.phone || input.mobile, existing?.phone, 40),
-        email: (() => {
-          const n = trim(input.email, 191).toLowerCase();
-          return n || existing?.email || null;
-        })(),
+        email: emailFromInput || existing?.email || null,
         stage: existing?.stage && existing.stage !== "lost" ? existing.stage : "demo",
         paymentStatus: existing?.paymentStatus || "unpaid",
         planInterest: existing?.planInterest || "UNDECIDED",
