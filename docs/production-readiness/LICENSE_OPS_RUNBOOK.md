@@ -73,6 +73,16 @@ heartbeat / re-activate is refused while suspended or revoked, and `/v1/license/
 Offline use on the device continues until the signed key itself expires; the status takes effect on the
 next sync. Revoked is final: issue a new key for a new license ID.
 
+## Remove one junk / seed device (keep shop)
+
+```bash
+curl -X POST https://erp.s4businessthinking.com/v1/admin/license-deactivate-device \
+  -H "Authorization: Bearer $S4_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"licenseId":"…","deviceId":"ops-pilot-seed","reason":"remove pilot seed device"}'
+```
+
+Sets that activation `status=deactivated` (no longer in Shop device list). Does not revoke other devices on the shop.
+
 ## Emergency revoke (env list, legacy)
 
 Still supported. Prefer the API above (no restart, audited).

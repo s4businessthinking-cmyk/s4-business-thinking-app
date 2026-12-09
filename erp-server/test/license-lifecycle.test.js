@@ -178,6 +178,34 @@ test("license-status: suspend blocks data API and heartbeat cannot undo it; reac
   assert.equal((await heartbeat()).status, 200);
 });
 
+test("admin can deactivate one device activation without revoking the licenseId", async () => {
+  const junkDevice = "ops-pilot-seed";
+  await api(
+    "/v1/license/activate",
+    {
+      licenseId,
+      deviceId: junkDevice,
+      deviceFingerprint: "ops-pilot-seed-fp",
+      plan: "YEARLY",
+      maxDevices: 2,
+      expiresAt: new Date(Date.now() + 30 * 864e5).toISOString(),
+    },
+    owner.idToken
+  );
+  const bad = await api("/v1/admin/license-deactivate-device", { licenseId, deviceId: junkDevice }, null, admin);
+  assert.equal(bad.status, 400);
+  const res = await api(
+    "/v1/admin/license-deactivate-device",
+    { licenseId, deviceId: junkDevice, reason: "remove seed device" },
+    null,
+    admin
+  );
+  assert.equal(res.status, 200);
+  assert.equal(res.activationStatus, "deactivated");
+  // Shop still entitled via the original device.
+  assert.equal((await writeProduct(4)).status, 200);
+});
+
 test("license-status: revoke is terminal and survives a server restart", async () => {
   assert.equal((await setStatus({ licenseId, action: "revoke", reason: "Chargeback" })).status, 200);
   assert.equal((await writeProduct(5)).status, 403);

@@ -297,7 +297,14 @@ async function loadShopDevices(db, shopId, lead = null) {
   }
 
   const byDevice = new Map();
+  const isPilotJunk = (deviceId, fp) => {
+    const d = String(deviceId || "").toLowerCase();
+    const f = String(fp || "").toLowerCase();
+    return d.includes("pilot") || f.includes("pilot") || d === "ops-pilot-seed" || f === "ops-pilot-seed-fp";
+  };
+
   for (const a of activations) {
+    if (isPilotJunk(a.deviceId, a.deviceFingerprint)) continue;
     const key = `${a.deviceId || ""}|${String(a.deviceFingerprint || "").toLowerCase()}`;
     if (!byDevice.has(key)) byDevice.set(key, mapActivationDevice(a));
   }
@@ -308,6 +315,7 @@ async function loadShopDevices(db, shopId, lead = null) {
     for (const row of shopLeads) {
       if (String(row.shopId || "") !== sid) continue;
       if (!row.deviceId && !row.deviceFingerprint) continue;
+      if (isPilotJunk(row.deviceId, row.deviceFingerprint)) continue;
       const key = `${row.deviceId || ""}|${String(row.deviceFingerprint || "").toLowerCase()}`;
       const existing = byDevice.get(key);
       if (existing) {

@@ -7,7 +7,7 @@
 | Item | Action |
 |---|---|
 | Vite `.env.local` | Default API is `http://127.0.0.1:8710` (not production). See `.env.local.example`. |
-| Admin token file | Moved to `%USERPROFILE%\.s4erp\secrets\VENDOR-DESK.txt` with ACL = current Windows user only. Project `s4-license-generator/VENDOR-DESK.txt` is a pointer only. |
+| Admin token file | **Primary (USB):** `s4-license-generator/VENDOR-DESK.txt` (travels with the stick; gitignored). **Optional PC backup:** `%USERPROFILE%\.s4erp\secrets\VENDOR-DESK.txt`. `open-vendor-desk.bat` prefers USB file first. |
 | `production-private.jwk` | Remains next to generator scripts (scripts need it); ACL locked to current Windows user. |
 | Git | `.env.local` already ignored; generator secrets already in that folder's `.gitignore`. |
 

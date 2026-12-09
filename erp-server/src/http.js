@@ -274,6 +274,10 @@ export function createHttpServer({ cfg, auth, store, pinReset, license, trialDev
       abuseLimit(`admin-license-status:${clientIp(req)}`, 30, 15 * 60 * 1000);
       return license.adminSetLicenseStatus(req, body || {});
     },
+    "POST /v1/admin/license-deactivate-device": async (req, body) => {
+      abuseLimit(`admin-license-deactivate-device:${clientIp(req)}`, 30, 15 * 60 * 1000);
+      return license.adminDeactivateDevice(req, body || {});
+    },
     "GET /v1/admin/license-events": async (req) => {
       abuseLimit(`admin-license-events:${clientIp(req)}`, 60, 15 * 60 * 1000);
       const url = new URL(req.url, "http://x");

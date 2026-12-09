@@ -113,6 +113,43 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
       return { ok: true, licenseId, previousStatus: current, licenseStatus: next, reason, updatedAt: now };
     },
 
+    /**
+     * Operator: deactivate one device activation row (status=deactivated).
+     * Use to remove seed/junk devices from Vendor Desk without revoking a whole licenseId.
+     */
+    async adminDeactivateDevice(req, body = {}) {
+      this.requireAdmin(req);
+      const licenseId = String(body.licenseId || "").trim();
+      const deviceId = String(body.deviceId || "").trim();
+      const reason = String(body.reason || "").trim().slice(0, 500);
+      if (!licenseId || !deviceId) fail("invalid-argument", "licenseId and deviceId are required");
+      if (!reason) fail("invalid-argument", "reason is required");
+
+      const existing = await db.getLicenseActivationByDevice(licenseId, deviceId);
+      if (!existing) fail("not-found", "activation not found");
+      if (existing.status === "deactivated") {
+        return { ok: true, licenseId, deviceId, activationStatus: "deactivated", already: true };
+      }
+
+      const now = new Date().toISOString();
+      const saved = await db.upsertLicenseActivation({
+        ...existing,
+        status: "deactivated",
+        deactivatedAt: now,
+        lastSeenAt: now,
+      });
+      await db.insertLicenseEvent({
+        id: randomUUID(),
+        licenseId,
+        activationId: saved.id,
+        eventType: "admin_deactivate_device",
+        uid: "s4-admin",
+        detail: { deviceId, shopId: existing.shopId || null, reason },
+        createdAt: now,
+      });
+      return { ok: true, licenseId, deviceId, shopId: existing.shopId || null, activationStatus: "deactivated", reason, updatedAt: now };
+    },
+
     async adminLicenseEvents(req, { licenseId, limit } = {}) {
       this.requireAdmin(req);
       const id = String(licenseId || "").trim();
