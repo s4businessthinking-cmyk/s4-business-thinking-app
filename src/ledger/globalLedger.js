@@ -11,7 +11,7 @@ import { CASH_ACCOUNT, isMemoVoucher } from "../vouchers/accountVoucherDomain.js
 import { branchCashAccountName } from "../branch-transfer/branchCashAccounts.js";
 import { dueToHqAccountName } from "../branch-transfer/interCompanyAccounts.js";
 import { branchOfDoc, MAIN_BRANCH } from "../reports/groupView.js";
-import { n, r2, dayOf, isLive, liveReturnsOf } from "../reports/reportFilters.js";
+import { n, r2, dayOf, filterLive, isLiveInList, liveReturnsOf } from "../reports/reportFilters.js";
 import { STOCK_ADJUSTMENT_ACCOUNT, WARRANTY_STOCK_ACCOUNT, stockLedgerEntries } from "./stockLedger.js";
 import { isMoneyAccountName } from "./moneyAccounts.js";
 import { sumApplied } from "../returns/returnApplied.js";
@@ -53,9 +53,9 @@ const BANK_METHODS = new Set(["bank", "bank_transfer", "card", "cheque"]);
 /** Group a named account gets in the ledger: fixed system, Cash/Bank (incl. bare UAE bank / card names), else other. */
 export const ledgerGroupOf = (name) => fixedOf(name)?.group || (isMoneyAccountName(name) ? "money" : "other");
 export { isMoneyAccountName };
-const live = (d, shopId) => isLive(d, shopId) && d.status !== "cancelled" && d.status !== "draft";
-const liveSales = (list, shopId) => (list || []).filter((inv) => live(inv, shopId) && inv.docKind !== "quotation" && inv.invoiceType !== "delivery");
-const livePurchases = (list, shopId) => (list || []).filter((inv) => live(inv, shopId) && !inv.internalTransfer && inv.sourceType !== "branch_transfer");
+const live = (d, shopId, list) => isLiveInList(d, shopId, list) && d.status !== "cancelled" && d.status !== "draft";
+const liveSales = (list, shopId) => filterLive(list, shopId, (inv) => inv.status !== "cancelled" && inv.status !== "draft" && inv.docKind !== "quotation" && inv.invoiceType !== "delivery");
+const livePurchases = (list, shopId) => filterLive(list, shopId, (inv) => inv.status !== "cancelled" && inv.status !== "draft" && !inv.internalTransfer && inv.sourceType !== "branch_transfer");
 const sumAlloc = (vouchers, id) => vouchers.filter((v) => !v.isRefund).reduce((t, v) => t + (v.allocations || []).filter((a) => a.invoiceId === id).reduce((x, a) => x + n(a.amount), 0), 0);
 export { sumApplied };
 
@@ -151,8 +151,8 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
     });
   };
 
-  const receipts = (data.receipts || []).filter((r) => live(r, shopId));
-  const payments = (data.payments || []).filter((p) => live(p, shopId));
+  const receipts = (data.receipts || []).filter((r) => live(r, shopId, data.receipts));
+  const payments = (data.payments || []).filter((p) => live(p, shopId, data.payments));
   const liveReceiptIds = new Set(receipts.map((r) => r.id));
   const livePaymentIds = new Set(payments.map((p) => p.id));
   const salesRet = liveReturnsOf(data.salesReturns, shopId);
@@ -240,7 +240,7 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
     else if (s.value > 0) entry(doc, [[named(STOCK_ADJUSTMENT_ACCOUNT), s.value, 0], [named("Purchase"), 0, s.value]]);
     else entry(doc, [[named("Purchase"), -s.value, 0], [named(STOCK_ADJUSTMENT_ACCOUNT), 0, -s.value]]);
   });
-  (data.expenses || []).filter((e) => live(e, shopId)).forEach((e) => {
+  (data.expenses || []).filter((e) => live(e, shopId, data.expenses)).forEach((e) => {
     const amt = n(e.amount), vat = Math.max(0, n(e.vatAmount));
     const paidFrom = e.paidByPartner || e.method === "partner" ? partner(e.partnerId, e.partnerName)
       : e.method === "cheque" && e.chequeStatus === "bounced" ? named("Bounced Cheques (unpaid)")
@@ -250,13 +250,13 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
       [[acc(`a:${lc(label)}`, fixedOf(label)?.name || label, fixedOf(label)?.group || "expense"), amt - vat, 0], [named("VAT Input"), vat, 0], [paidFrom, 0, amt]]);
   });
   // memorandum vouchers are kept for the record only and never posted
-  (data.accountVouchers || []).filter((v) => live(v, shopId) && !isMemoVoucher(v)).forEach((v) => {
+  (data.accountVouchers || []).filter((v) => live(v, shopId, data.accountVouchers) && !isMemoVoucher(v)).forEach((v) => {
     const lines = v.lines?.length ? v.lines
       : v.voucherType === "contra" ? [{ account: v.toAccount, debit: v.totalAmount }, { account: v.fromAccount, credit: v.totalAmount }] : [];
     entry({ date: v.voucherDate, no: v.voucherNo, col: "accountVouchers", id: v.id, type: v.voucherType === "contra" ? "contra" : "journal", narration: v.narration || "" },
       lines.filter((l) => String(l?.account || "").trim()).map((l) => [byName(l.account), n(l.debit), n(l.credit)]));
   });
-  (data.partnerEntries || []).filter((p) => live(p, shopId)).forEach((p) => {
+  (data.partnerEntries || []).filter((p) => live(p, shopId, data.partnerEntries)).forEach((p) => {
     const doc = { date: p.date || p.periodTo, no: p.refNo || "", col: "partnerEntries", id: p.id, narration: p.note || p.label || "" };
     if (p.kind === "distribution") {
       const allocs = (p.allocations || []).filter((a) => n(a.total));
@@ -268,7 +268,7 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
     if (p.kind === "capitalIn") entry({ ...doc, type: "capitalIn" }, [[m, amt, 0], [pk, 0, amt]]);
     else if (p.kind === "capitalOut" || p.kind === "drawing" || p.kind === "payout") entry({ ...doc, type: p.kind }, [[pk, amt, 0], [m, 0, amt]]);
   });
-  (data.bankEntries || []).filter((b) => live(b, shopId) && (!b.kind || b.kind === "entry")).forEach((b) => {
+  (data.bankEntries || []).filter((b) => live(b, shopId, data.bankEntries) && (!b.kind || b.kind === "entry")).forEach((b) => {
     const amt = n(b.amount), bank = named(BANK);
     const other = named(b.entryType === "interest" ? "Bank Interest" : b.entryType === "charge" ? "Bank Charges" : "Bank Adjustment");
     entry({ date: b.date, no: b.refNo || "", col: "bankReconciliations", id: b.id, type: "bank", narration: b.note || "" },

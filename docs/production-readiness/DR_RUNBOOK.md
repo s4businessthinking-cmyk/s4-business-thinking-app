@@ -13,8 +13,8 @@ Do not confuse the two.
 
 | Metric | Target | Validated? |
 |---|---|---|
-| RPO | <= 24h with daily cron | **No** until VPS cron + real off-site proven |
-| RTO | <= 2h for full MySQL restore on same host | **Partial** — local disposable Docker drill passed 2026-12-06 (not VPS staging host) |
+| RPO | <= 24h with daily cron | **Partial → Yes (ops path)** — VPS cron + Windows pull to second machine proven 8-Dec-2026 (`s4erp-20261208-0300.sql.gz`); cloud S3 still optional |
+| RTO | <= 2h for full MySQL restore on same host | **Partial** — local disposable Docker drill re-passed 8-Dec-2026 (not VPS staging host) |
 
 ## Local disposable restore drill
 
@@ -49,6 +49,9 @@ The safety dump taken at step 1 of `restore.sh` is the undo path: restore that n
 
 ## Key recovery / rotation
 
-- Encryption key lives only in `S4_BACKUP_ENCRYPT_KEY_FILE`.
+- Encryption key lives only in `S4_BACKUP_ENCRYPT_KEY_FILE` (AES-256-CBC + PBKDF2 200k; see `backupEncryptPolicy.js`).
+- **Never** place the key file under `S4_BACKUP_DIR` — `assert-backup-encrypt-key.js` refuses that layout.
+- Enable with `S4_BACKUP_ENCRYPT=1` and a key path such as `/etc/s4erp/backup.key` (chmod 600, root-only).
+- `backup.sh` decrypt-verifies the new `.enc` before shredding the plaintext `.sql.gz`.
 - Rotate: generate new key, re-encrypt retained archives offline, update env, keep old key until all retained archives re-encrypted.
 - Losing the key makes encrypted archives unrecoverable — store key in a separate secrets vault.

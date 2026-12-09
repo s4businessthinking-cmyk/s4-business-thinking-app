@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 
+// P1-13: DN / GRN stay reachable as list filters on Sales / Purchase, not as separate menu tabs.
+export const MENU_TAB_ALIASES = { delivery: "sales", goodsReceipt: "purchase" };
+export const menuHighlightKey = (tab) => MENU_TAB_ALIASES[tab] || tab;
+
 // Same sections as classic desktop accounting software: Masters / Transaction / Accounts / Reports / Utilities.
 export const MENU_GROUPS = [
   { key: "home", bn: "", en: "", tabs: ["dashboard", "owner", "shop"] },
   { key: "masters", icon: "", bn: "মাস্টার (Masters)", en: "Masters", tabs: ["products", "priceList", "vendors", "customers", "employees", "mergeMasters"] },
-  { key: "transaction", icon: "", bn: "লেনদেন (Transaction)", en: "Transaction", tabs: ["purchaseOrder", "salesOrder", "delivery", "goodsReceipt", "branchTransfer", "stockAdjust", "productExchange", "warrantyClaim", "loosen", "bundle", "purchase", "sales", "counter", "purchaseReturn", "salesReturn", "employeeExpense", "attendance", "quotation", "jobCard"] },
+  { key: "transaction", icon: "", bn: "লেনদেন (Transaction)", en: "Transaction", tabs: ["purchaseOrder", "salesOrder", "branchTransfer", "stockAdjust", "productExchange", "warrantyClaim", "loosen", "bundle", "purchase", "sales", "counter", "purchaseReturn", "salesReturn", "employeeExpense", "attendance", "quotation", "jobCard"] },
   { key: "accounts", icon: "", bn: "হিসাব (Accounts)", en: "Accounts", tabs: ["globalLedger", "chartOfAccounts", "openingBalances", "vouchers", "expenses", "cheque", "pdc", "securityCheque", "bankRec", "partners"] },
   { key: "reports", icon: "", bn: "রিপোর্ট (Reports)", en: "Reports", tabs: ["accounts", "balanceSheet", "trialBalance", "booksHub", "cashFlow", "fundsSummary", "ratioAnalysis", "costCentres", "budget", "tallyExport", "partyAging", "overdueInterest", "stockHub", "reorderAlerts", "salesAnalytics", "purchaseAnalytics", "serialRegistry", "tax", "auditLog"] },
   { key: "utilities", icon: "", bn: "ইউটিলিটি (Utilities)", en: "Utilities", tabs: ["labels", "reminders", "bulkMessage", "overdueReminders", "calculator", "settings"] },
@@ -37,7 +41,8 @@ const readClosed = () => { try { return new Set(JSON.parse(localStorage.getItem(
 export function useMenuGroups(activeKey) {
   const [closed, setClosed] = useState(readClosed);
   useEffect(() => {
-    const g = MENU_GROUPS.find((x) => x.tabs.includes(activeKey));
+    const key = menuHighlightKey(activeKey);
+    const g = MENU_GROUPS.find((x) => x.tabs.includes(key) || x.tabs.includes(activeKey));
     if (g && closed.has(g.key)) setClosed((prev) => { const next = new Set(prev); next.delete(g.key); return next; });
   }, [activeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify([...closed])); } catch { /* storage full or blocked */ } }, [closed]);

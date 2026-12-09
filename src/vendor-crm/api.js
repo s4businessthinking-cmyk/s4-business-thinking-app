@@ -25,7 +25,7 @@ async function request(path, { method = "GET", token, body } = {}) {
     method,
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { "X-S4-Admin-Token": token } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -72,4 +72,14 @@ export function issueLeadLicense(token, body) {
 export function fetchShopDevices(token, shopId) {
   const qs = new URLSearchParams({ shopId: String(shopId || "") }).toString();
   return request(`/v1/admin/vendor-shop-devices?${qs}`, { token });
+}
+
+/** action: "suspend" | "reactivate" | "revoke"; reason is stored in the license audit trail. */
+export function setLicenseStatus(token, { licenseId, action, reason }) {
+  return request("/v1/admin/license-status", { method: "POST", token, body: { licenseId, action, reason } });
+}
+
+export function fetchLicenseEvents(token, licenseId) {
+  const qs = new URLSearchParams({ licenseId: String(licenseId || ""), limit: "50" }).toString();
+  return request(`/v1/admin/license-events?${qs}`, { token });
 }

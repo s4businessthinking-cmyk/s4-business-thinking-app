@@ -1,6 +1,6 @@
 // Counter hub: the cash shift (open with the drawer cash, close with the counted cash against what the books expect),
-// customer loyalty (the earning rule and each member's points - earn only, no redeem yet) and the customer display
-// window. Rules are in counterShift.js, loyalty.js and customerDisplay.js; bills, vouchers and stock are only read.
+// customer loyalty (earn + redeem rules and each member's points) and the customer display window.
+// Rules are in counterShift.js, loyalty.js and customerDisplay.js; bills, vouchers and stock are only read.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -16,7 +16,7 @@ import { shopBankAccountName } from "../ledger/ledgerShopOpts.js";
 import { TYPE_LABEL } from "../ledger/GlobalLedgerWindow.jsx";
 import { liveSalesOf, r2 } from "../reports/reportFilters.js";
 import { closeShiftPatch, isoOf, openShiftDoc, openShifts, shiftCash, shiftCsvRows, shiftFileName, shiftSummary } from "./counterShift.js";
-import { isMember, loyaltyBalances, memberCsvRows, normalizeLoyalty, rateOn, withRate } from "./loyalty.js";
+import { isMember, loyaltyBalances, memberCsvRows, normalizeLoyalty, rateOn, withRate, withRedeemValue } from "./loyalty.js";
 import { billSnapshot, closeCustomerDisplay, isDisplayOpen, openCustomerDisplay } from "./customerDisplay.js";
 import { kickCashDrawer, loadPrintSettings } from "../print/printSettings.js";
 import { normalizeDrawerSettings, drawerPrinterName } from "./cashDrawer.js";
@@ -58,6 +58,7 @@ export default function CounterHub({ lang = "en", shopId, shop, user, profile, t
   const [openForm, setOpenForm] = useState({ counter: "", openingCash: "", branchId: "", branchName: "" });
   const [closeForm, setCloseForm] = useState({ closingCash: "", note: "" });
   const [rateForm, setRateForm] = useState({ per: "", from: localDay(), enabled: true });
+  const [redeemForm, setRedeemForm] = useState({ value: "" });
   const [displayOpen, setDisplayOpen] = useState(isDisplayOpen());
   const [branchMaster, setBranchMaster] = useState([]);
   const branchCashSplit = shop?.branchTransferSettings?.enabled === true;
@@ -139,10 +140,11 @@ export default function CounterHub({ lang = "en", shopId, shop, user, profile, t
     closed: L("এই শিফট আগেই বন্ধ হয়েছে", "This shift is already closed"),
     rate: L("প্রতি পয়েন্টের টাকা ০-এর বেশি দিন", "Amount per point must be above 0"),
     date: L("শুরুর তারিখ দিন", "Enter the start date"),
+    redeem: L("রিডিম মূল্য ০ বা তার বেশি দিন", "Redeem value must be 0 or more"),
   }[code] || code);
 
   // Typed opening cash, a counted closing amount or a new loyalty rate are lost on leaving; ask first.
-  const unsaved = !!(String(openForm.openingCash).trim() || String(closeForm.closingCash).trim() || String(closeForm.note).trim() || String(rateForm.per).trim());
+  const unsaved = !!(String(openForm.openingCash).trim() || String(closeForm.closingCash).trim() || String(closeForm.note).trim() || String(rateForm.per).trim() || String(redeemForm.value).trim());
   useEffect(() => {
     if (!leaveGuard || !unsaved) return undefined;
     const guard = {
@@ -196,8 +198,22 @@ export default function CounterHub({ lang = "en", shopId, shop, user, profile, t
     if (!isOwner || busy || !loyalty.rates.length) return;
     setBusy(true);
     try {
-      const updated = await saveShopRecord(shopId, { loyaltySettings: { enabled, rates: loyalty.rates } });
+      const updated = await saveShopRecord(shopId, { loyaltySettings: { enabled, rates: loyalty.rates, redeemValue: loyalty.redeemValue } });
       onShopUpdated?.(updated);
+    } catch (e) { toast?.(e.message || String(e), "err"); } finally { setBusy(false); }
+  };
+  const saveRedeemValue = async () => {
+    if (!isOwner || busy) return;
+    const res = withRedeemValue(shop?.loyaltySettings, redeemForm.value === "" ? "0" : redeemForm.value);
+    if (res.error) { toast?.(errText(res.error), "err"); return; }
+    setBusy(true);
+    try {
+      const updated = await saveShopRecord(shopId, { loyaltySettings: res.settings });
+      onShopUpdated?.(updated);
+      setRedeemForm({ value: "" });
+      toast?.(res.settings.redeemValue
+        ? L(`রিডিম চালু: ১ পয়েন্ট = ${cur} ${money(res.settings.redeemValue)}`, `Redeem on: 1 point = ${cur} ${money(res.settings.redeemValue)}`)
+        : L("রিডিম বন্ধ করা হয়েছে", "Redeem turned off"));
     } catch (e) { toast?.(e.message || String(e), "err"); } finally { setBusy(false); }
   };
 
@@ -378,7 +394,11 @@ export default function CounterHub({ lang = "en", shopId, shop, user, profile, t
 
         {data && section === "loyalty" && (
           <>
-            <div className="si-paid-box">{L("এখন শুধু পয়েন্ট জমা হয় - পয়েন্ট খরচ (redeem) এখনো নেই।", "Earn only for now - points cannot be redeemed yet.")}</div>
+            <div className="si-paid-box">
+              {loyalty.redeemValue
+                ? L(`রিডিম চালু: ১ পয়েন্ট = ${cur} ${money(loyalty.redeemValue)} — সেলস বিলে খরচ করা যায়।`, `Redeem on: 1 point = ${cur} ${money(loyalty.redeemValue)} — use on a sales bill.`)
+                : L("রিডিম বন্ধ — মালিক নিচে মূল্য সেট করলে সেলস বিলে পয়েন্ট খরচ করা যাবে।", "Redeem off — owner sets a value below to spend points on sales bills.")}
+            </div>
             <fieldset className="pm-panel" style={{ margin: 0 }}>
               <legend className="pm-panel-legend">{L("নিয়ম", "Rule")}</legend>
               <div className="si-panel-body">
@@ -407,6 +427,15 @@ export default function CounterHub({ lang = "en", shopId, shop, user, profile, t
                     <tbody>{loyalty.rates.map((r) => <tr key={r.from}><td>{r.from.split("-").reverse().join("/")}</td><td className="num">{money(r.per)}</td></tr>)}</tbody>
                   </table>
                 )}
+                {isOwner && (
+                  <div className="ch-form" style={{ marginTop: 10 }}>
+                    <label>{L("রিডিমে ১ পয়েন্টের মূল্য", "Redeem value per point")} ({cur})
+                      <input className="pm-input" style={{ width: 120 }} inputMode="decimal" placeholder={loyalty.redeemValue ? String(loyalty.redeemValue) : "0"} value={redeemForm.value} onChange={(e) => setRedeemForm({ value: e.target.value })} />
+                    </label>
+                    <button type="button" className="pm-btn pm-btn--primary" onClick={saveRedeemValue} disabled={busy}>{L("রিডিম সেভ", "Save redeem")}</button>
+                    <span className="si-muted">{L("০ = রিডিম বন্ধ", "0 = turn redeem off")}</span>
+                  </div>
+                )}
               </div>
             </fieldset>
             <fieldset className="pm-panel" style={{ margin: 0 }}>
@@ -418,10 +447,10 @@ export default function CounterHub({ lang = "en", shopId, shop, user, profile, t
                 </div>
                 {!members.length ? <div className="si-empty">{L("কোনো সদস্য নেই - কাস্টমার মাস্টারে 'লয়্যালটি সদস্য' টিক দিন", "No members yet - tick 'Loyalty member' on the Customer master")}</div> : (
                   <table className="ch-table">
-                    <thead><tr><th>{L("সদস্য নং", "Member No")}</th><th>{L("কাস্টমার", "Customer")}</th><th>{L("শুরু", "Since")}</th><th className="num">{L("বিল", "Bills")}</th><th className="num">{L("নিট বিক্রয়", "Net sales")}</th><th className="num">{L("পয়েন্ট", "Points")}</th></tr></thead>
+                    <thead><tr><th>{L("সদস্য নং", "Member No")}</th><th>{L("কাস্টমার", "Customer")}</th><th>{L("শুরু", "Since")}</th><th className="num">{L("বিল", "Bills")}</th><th className="num">{L("নিট বিক্রয়", "Net sales")}</th><th className="num">{L("জমা", "Earned")}</th><th className="num">{L("খরচ", "Redeemed")}</th><th className="num">{L("পয়েন্ট", "Points")}</th></tr></thead>
                     <tbody>
-                      {members.map((c) => ({ c, b: balances.get(c.id) || { points: 0, bills: 0, net: 0 } })).sort((a, b) => b.b.points - a.b.points || String(a.c.customerName).localeCompare(String(b.c.customerName))).map(({ c, b }) => (
-                        <tr key={c.id}><td>{c.loyaltyNo}</td><td>{c.customerName}{c.mobileNumber ? <div className="si-muted">{c.mobileNumber}</div> : null}</td><td>{c.loyaltySince ? String(c.loyaltySince).slice(0, 10).split("-").reverse().join("/") : ""}</td><td className="num">{b.bills}</td><td className="num">{money(b.net)}</td><td className="num"><b>{b.points}</b></td></tr>
+                      {members.map((c) => ({ c, b: balances.get(c.id) || { points: 0, earned: 0, redeemed: 0, bills: 0, net: 0 } })).sort((a, b) => b.b.points - a.b.points || String(a.c.customerName).localeCompare(String(b.c.customerName))).map(({ c, b }) => (
+                        <tr key={c.id}><td>{c.loyaltyNo}</td><td>{c.customerName}{c.mobileNumber ? <div className="si-muted">{c.mobileNumber}</div> : null}</td><td>{c.loyaltySince ? String(c.loyaltySince).slice(0, 10).split("-").reverse().join("/") : ""}</td><td className="num">{b.bills}</td><td className="num">{money(b.net)}</td><td className="num">{b.earned || 0}</td><td className="num">{b.redeemed || 0}</td><td className="num"><b>{b.points}</b></td></tr>
                       ))}
                     </tbody>
                   </table>
@@ -430,8 +459,8 @@ export default function CounterHub({ lang = "en", shopId, shop, user, profile, t
             </fieldset>
             <div className="si-note">
               {L(
-                "পয়েন্ট = নিট বিক্রয় ÷ প্রতি পয়েন্টের টাকা (ভগ্নাংশ বাদ), প্রতিটি বিলে আলাদা। নিট বিক্রয় = বিলের মোট − VAT − ওই বিলের সেলস রিটার্ন। শুধু confirmed / paid / partial বিল; draft, বাতিল, কোটেশন, ডেলিভারি নোট আর ওপেনিং বিল বাদ। সদস্য হওয়ার তারিখের আগের বিলে পয়েন্ট নেই। নিয়ম বদলালে শুধু নতুন তারিখ থেকে বদলায়। পয়েন্ট প্রতিবার সেভ করা বিল থেকে হিসাব হয় - বিল বাতিল বা ফেরত হলে পয়েন্টও কমে যায়।",
-                "Points = net sales ÷ amount per point (fractions dropped), per bill. Net sales = bill total − VAT − that bill's sales returns. Only confirmed / paid / partial bills count; drafts, cancelled, quotations, delivery notes and opening-balance bills do not. Bills before the member's start date earn nothing. A new rule applies from its own date on. Points are worked out from the saved bills every time - a cancelled or returned bill takes its points back."
+                "জমা পয়েন্ট = নিট বিক্রয় ÷ প্রতি পয়েন্টের টাকা (ভগ্নাংশ বাদ)। নিট = বিলের মোট − VAT − সেলস রিটার্ন। ব্যালেন্স = জমা − রিডিম (সেলস বিলে সেভ করা পয়েন্ট)। শুধু confirmed / paid / partial; draft/বাতিল/কোটেশন/DN/ওপেনিং বাদ। বিল বাতিল হলে জমা ও রিডিম দুটোই ফিরে আসে।",
+                "Earned = net sales ÷ amount per point (fractions dropped). Net = bill total − VAT − sales returns. Balance = earned − redeemed (points saved on sales bills). Only confirmed / paid / partial; drafts/cancelled/quotes/DN/opening excluded. Cancelling a bill restores both earn and redeem."
               )}
             </div>
           </>

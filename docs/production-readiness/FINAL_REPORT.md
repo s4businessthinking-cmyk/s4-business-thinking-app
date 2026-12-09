@@ -1,8 +1,8 @@
 # FINAL_REPORT — production-readiness / hardening
 
-**Date:** 2026-12-06  
-**Branch:** `production-readiness/hardening`  
-**Verdict:** **NOT commercial-launch ready.** Critical audit security gaps mitigated in code with tests; ops DR drill, load proof, SaaS CRM, and payment cutover remain open.
+**Date:** 2026-12-06 (updated 2026-12-09)  
+**Branch:** `main` + local uncommitted harden/shortcut work  
+**Verdict:** **Supervised pilot OK.** Critical security gaps mitigated with tests; VPS backup encrypt + MinIO + license enforce ON; Vendor Desk live. **NOT** unattended mass SaaS / payment self-serve without external providers. See `EXECUTION_STATUS.md`, `GO_LIVE_CHECKLIST.md`, `KNOWN_LIMITATIONS.md`.
 
 ---
 
@@ -40,7 +40,7 @@
 | Prod license dry-run after deploy | **PASS** 3 shops no_ledger, 0 activations; enforce OFF |
 | Prod public load smoke c=30 n=150 | **PASS** |
 | Production erp-server deploy (hardening) | **DONE** 2026-12-06; enforce=0 |
-| Cloud off-site / license enforce cutover | **Open** (product decision) |
+| Cloud off-site / license enforce cutover | **Done (8-Dec)** — encrypt ON; enforce ON; MinIO rclone + Windows pull live (`PH_OPS_VPS_CUTOVER.md`) |
 | Git merge hardening → main | **Open** |
 
 ---

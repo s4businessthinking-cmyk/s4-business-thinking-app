@@ -77,6 +77,13 @@ const SCHEMA = `
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_lic_events_license ON license_events (license_id, created_at);
+  CREATE TABLE IF NOT EXISTS license_status (
+    license_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    reason TEXT,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS vendor_leads (
     id TEXT PRIMARY KEY,
     company_name TEXT NOT NULL,
@@ -236,6 +243,18 @@ export function createSqliteDb(file) {
       INSERT INTO license_events (id, license_id, activation_id, event_type, uid, detail_json, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `),
+    listLicenseEvents: db.prepare(
+      "SELECT * FROM license_events WHERE license_id = ? ORDER BY created_at DESC LIMIT ?"
+    ),
+    getLicenseStatus: db.prepare("SELECT * FROM license_status WHERE license_id = ?"),
+    upsertLicenseStatus: db.prepare(`
+      INSERT INTO license_status (license_id, status, reason, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(license_id) DO UPDATE SET
+        status = excluded.status, reason = excluded.reason,
+        updated_by = excluded.updated_by, updated_at = excluded.updated_at
+    `),
+    deleteLicenseStatus: db.prepare("DELETE FROM license_status WHERE license_id = ?"),
     getVendorLead: db.prepare("SELECT * FROM vendor_leads WHERE id = ?"),
     getVendorLeadByFingerprint: db.prepare(
       "SELECT * FROM vendor_leads WHERE lower(device_fingerprint) = lower(?) ORDER BY updated_at DESC LIMIT 1"
@@ -269,6 +288,29 @@ export function createSqliteDb(file) {
     `),
     deleteVendorLead: db.prepare("DELETE FROM vendor_leads WHERE id = ?"),
   };
+
+  function toLicenseEvent(row) {
+    return {
+      id: row.id,
+      licenseId: row.license_id,
+      activationId: row.activation_id,
+      eventType: row.event_type,
+      uid: row.uid,
+      detail: row.detail_json ? JSON.parse(row.detail_json) : null,
+      createdAt: row.created_at,
+    };
+  }
+
+  function toLicenseStatus(row) {
+    if (!row) return null;
+    return {
+      licenseId: row.license_id,
+      status: row.status,
+      reason: row.reason,
+      updatedBy: row.updated_by,
+      updatedAt: row.updated_at,
+    };
+  }
 
   function toLicenseActivation(row) {
     if (!row) return null;
@@ -451,6 +493,21 @@ export function createSqliteDb(file) {
         event.detail ? JSON.stringify(event.detail) : null,
         event.createdAt
       );
+    },
+    async listLicenseEvents(licenseId, limit = 100) {
+      const n = Math.min(Math.max(Number(limit) || 100, 1), 500);
+      return st.listLicenseEvents.all(licenseId, n).map(toLicenseEvent);
+    },
+    async getLicenseStatus(licenseId) {
+      return toLicenseStatus(st.getLicenseStatus.get(licenseId));
+    },
+    async setLicenseStatus({ licenseId, status, reason, updatedBy, updatedAt }) {
+      if (status === "active") {
+        st.deleteLicenseStatus.run(licenseId);
+        return null;
+      }
+      st.upsertLicenseStatus.run(licenseId, status, reason ?? null, updatedBy ?? null, updatedAt);
+      return toLicenseStatus(st.getLicenseStatus.get(licenseId));
     },
     async getVendorLead(id) {
       return toVendorLead(st.getVendorLead.get(id));

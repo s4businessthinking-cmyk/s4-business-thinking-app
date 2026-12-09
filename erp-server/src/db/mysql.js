@@ -73,6 +73,13 @@ const SCHEMA = [
     created_at VARCHAR(32) NOT NULL,
     KEY idx_lic_events_license (license_id, created_at)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS license_status (
+    license_id VARCHAR(128) NOT NULL PRIMARY KEY,
+    status VARCHAR(32) NOT NULL,
+    reason VARCHAR(500) NULL,
+    updated_by VARCHAR(128) NULL,
+    updated_at VARCHAR(32) NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
   `CREATE TABLE IF NOT EXISTS vendor_leads (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     company_name VARCHAR(200) NOT NULL,
@@ -128,6 +135,17 @@ function toVendorLead(row) {
     maxDevices: row.max_devices == null ? null : Number(row.max_devices),
     source: row.source,
     createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function toLicenseStatus(row) {
+  if (!row) return null;
+  return {
+    licenseId: row.license_id,
+    status: row.status,
+    reason: row.reason,
+    updatedBy: row.updated_by,
     updatedAt: row.updated_at,
   };
 }
@@ -436,6 +454,39 @@ export async function createMysqlDb(options) {
           event.createdAt,
         ]
       );
+    },
+    async listLicenseEvents(licenseId, limit = 100) {
+      const n = Math.min(Math.max(Number(limit) || 100, 1), 500);
+      const [rows] = await pool.query(
+        "SELECT * FROM license_events WHERE license_id = ? ORDER BY created_at DESC LIMIT ?",
+        [licenseId, n]
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        licenseId: row.license_id,
+        activationId: row.activation_id,
+        eventType: row.event_type,
+        uid: row.uid,
+        detail: row.detail_json ? JSON.parse(row.detail_json) : null,
+        createdAt: row.created_at,
+      }));
+    },
+    async getLicenseStatus(licenseId) {
+      return toLicenseStatus(await one("SELECT * FROM license_status WHERE license_id = ?", [licenseId]));
+    },
+    async setLicenseStatus({ licenseId, status, reason, updatedBy, updatedAt }) {
+      if (status === "active") {
+        await pool.query("DELETE FROM license_status WHERE license_id = ?", [licenseId]);
+        return null;
+      }
+      await pool.query(
+        `INSERT INTO license_status (license_id, status, reason, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE status = VALUES(status), reason = VALUES(reason),
+           updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)`,
+        [licenseId, status, reason ?? null, updatedBy ?? null, updatedAt]
+      );
+      return toLicenseStatus(await one("SELECT * FROM license_status WHERE license_id = ?", [licenseId]));
     },
     async getVendorLead(id) {
       const [rows] = await pool.query("SELECT * FROM vendor_leads WHERE id = ? LIMIT 1", [id]);

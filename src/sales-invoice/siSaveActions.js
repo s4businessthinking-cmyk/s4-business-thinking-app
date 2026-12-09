@@ -5,6 +5,7 @@ import { offlineCreate, offlineGetById, offlinePatch, offlineUpdate } from "../o
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { siAddDays, siDeliveryLines, siResolveRate, sourceDocOf } from "./siHelpers.js";
 import { siCalcLine, siCalcTotals, siFmt2, siInvoiceExtras, siIsSettledPay, siN2 } from "./salesInvoiceShared.js";
+import { isMember, loyaltyBalances, maxRedeemPoints, normalizeLoyalty, redeemAmountOf } from "../counter/loyalty.js";
 import { itemBaseQty, unitFactorFor } from "../inventory/unitConversion";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
 import { peekInvoiceRowsCache, rowsWithin } from "../inventory/stockRowsCache.js";
@@ -24,7 +25,7 @@ import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from 
 import { localIsoDate } from "../utils/localIsoDate.js";
 
 export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
-  const siBuild=(status, invoiceNoOverride, extras={})=>{
+  const siBuild=async (status, invoiceNoOverride, extras={})=>{
     if (String(siCurrent.name||"").trim()) {
       toast(lang==="bn"?"উপরের ঘরে একটা আইটেম আছে যা বিলে যোগ হয়নি — Add চাপুন বা ঘরটা খালি করুন":"An item in the entry row is not added to the bill yet — press Add or clear it","err");
       return null;
@@ -50,8 +51,39 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       const { disc, vat, total }=siCalcLine(item, effectiveIsTax);
       return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:siN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(siFindProduct(it.productId), it.unit), unitPrice:siN2(it.unitPrice), discountPerc:isDelivery?0:siN2(it.discountPerc), discountFlat:isDelivery||siN2(it.discountPerc)>0?0:siN2(it.discountFlat), discountAmt:parseFloat(siFmt2(disc)), vatPerc:effectiveIsTax?siN2(it.vatPerc):0, vatAmt:parseFloat(siFmt2(vat)), lineTotal:parseFloat(siFmt2(total)), ...(it.batchNo?{ batchNo:it.batchNo }:{}), ...(splitSerials(it.serialNo).length?{ serialNo:splitSerials(it.serialNo).join(", ") }:{}), ...(it.isService&&!it.productId?{ isService:true }:{}), ...(String(siFindProduct(it.productId)?.arabicName||"").trim()?{ nameAr:String(siFindProduct(it.productId).arabicName).trim() }:{}) };
     });
-    const formTotals = isDelivery ? siCalcTotals(siDeliveryLines(valid), false) : siCalcTotals(valid, effectiveIsTax, siInvoiceExtras(siForm));
+    const loyaltyCfg = normalizeLoyalty(shop?.loyaltySettings);
+    const formTotals = isDelivery ? siCalcTotals(siDeliveryLines(valid), false) : siCalcTotals(valid, effectiveIsTax, siInvoiceExtras(siForm, loyaltyCfg.redeemValue));
     const { sub, disc, vat, grand } = formTotals;
+    let loyaltyRedeemPoints = 0;
+    let loyaltyRedeemAmount = 0;
+    if (kind === "sales" && !isQuote && !isDelivery && status !== "draft") {
+      const wantPts = Math.max(0, Math.floor(siN2(siForm.loyaltyRedeemPts)));
+      if (wantPts > 0) {
+        if (!loyaltyCfg.redeemValue) {
+          toast(lang === "bn" ? "লয়্যালটি রিডিম এখন বন্ধ আছে (কাউন্টার → লয়্যালটি)" : "Loyalty redeem is off (Counter → Loyalty)", "err");
+          return null;
+        }
+        const cust = (customers || []).find((c) => c.id === siForm.customerId);
+        if (!isMember(cust) || !loyaltyCfg.enabled) {
+          toast(lang === "bn" ? "লয়্যালটি সদস্য বেছে নিয়ে রিডিম করুন" : "Pick a loyalty member to redeem points", "err");
+          return null;
+        }
+        const stored = rowsOf(await offlineList("salesInvoices").catch(() => null))
+          .filter((inv) => inv && inv.shopId === shopId && inv.id !== editInvId);
+        const avail = loyaltyBalances({
+          customers: [cust], salesInvoices: stored, salesReturns: rowsOf(await offlineList("salesReturns").catch(() => [])),
+          settings: loyaltyCfg, shopId,
+        }).get(cust.id)?.points ?? 0;
+        const before = siCalcTotals(valid, effectiveIsTax, { ...siInvoiceExtras(siForm, 0), loyaltyRedeem: 0 });
+        const maxPts = maxRedeemPoints({ available: avail, redeemValue: loyaltyCfg.redeemValue, billCap: before.grand });
+        if (wantPts > maxPts) {
+          toast(lang === "bn" ? `রিডিম বেশি — সর্বোচ্চ ${maxPts} পয়েন্ট` : `Too many points — max ${maxPts}`, "err");
+          return null;
+        }
+        loyaltyRedeemPoints = wantPts;
+        loyaltyRedeemAmount = redeemAmountOf(wantPts, loyaltyCfg);
+      }
+    }
     // A sales invoice typed in another currency is saved in the shop currency at its exchange rate (siForex.js);
     // amounts already on the bill (paid, receipts) are in the shop currency, so they are compared at that rate.
     const baseCur = String(shop?.currency || "AED").trim().toUpperCase() || "AED";
@@ -175,6 +207,8 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       adjustmentReasonId:!isDelivery&&siN2(siForm.adjustment)?(siForm.adjustmentReasonId||""):"",
       adjustmentReason:!isDelivery&&siN2(siForm.adjustment)?String(siForm.adjustmentReason||"").trim():"",
       roundOff:isDelivery?0:siN2(siForm.roundOff),
+      loyaltyRedeemPoints: isDelivery || isQuote ? 0 : loyaltyRedeemPoints,
+      loyaltyRedeemAmount: isDelivery || isQuote ? 0 : loyaltyRedeemAmount,
       creditDays:Math.max(0, Math.round(siN2(siForm.creditDays))),
       dueDate:!isDelivery && !isQuote && siN2(siForm.creditDays)>0 && siForm.invoiceDate ? siAddDays(siForm.invoiceDate, Math.round(siN2(siForm.creditDays))) : "",
       hideCodeInPrint:!!siForm.hideCodeInPrint,
@@ -505,7 +539,7 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
           return;
         }
       }
-      const p = siBuild(status, siInvoiceNo, options);
+      const p = await siBuild(status, siInvoiceNo, options);
       if (!p) return;
       if (!(await siCustomerTermsOk(p))) return;
       if (status!=="draft" && !isQuote && !unlinkedStockOk(p.items, lang)) return;

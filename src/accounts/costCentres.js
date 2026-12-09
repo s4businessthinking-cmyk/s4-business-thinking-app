@@ -3,7 +3,7 @@
 // nothing is guessed, so an expense without a centre shows as "Not allocated". A branch centre linked to a branch also
 // shows that branch's own sales and gross profit, read from the branch tag the sale already carries (group view);
 // no other sales are split. shop.costCentreRequired (default off) makes the centre a must on new and edited expenses.
-import { n, r2, dayOf, inRange, isLive } from "../reports/reportFilters.js";
+import { n, r2, dayOf, inRange, filterLive } from "../reports/reportFilters.js";
 
 export const COST_CENTRE_TYPES = [
   { id: "branch", bn: "ব্রাঞ্চ", en: "Branch" },
@@ -75,7 +75,7 @@ export function buildCostCentreReport({ expenses = [], centres = [], branchPl = 
     bucket.count += 1;
     bucket.cats.set(label, r2((bucket.cats.get(label) || 0) + cost));
   };
-  (expenses || []).filter((e) => isLive(e, shopId) && e.status !== "cancelled" && inRange(dayOf(e.expenseDate), from, to)).forEach((e) => {
+  filterLive(expenses, shopId, (e) => e.status !== "cancelled" && inRange(dayOf(e.expenseDate), from, to)).forEach((e) => {
     const c = byId.get(clean(e.costCentreId));
     addTo(c ? rows.get(c.id) : unallocated, e);
   });

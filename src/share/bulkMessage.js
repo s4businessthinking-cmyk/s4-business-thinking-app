@@ -1,11 +1,26 @@
-// Bulk message (WhatsApp first): pick customers, pick a template, and open each customer's WhatsApp chat with the
-// message filled in, one at a time - the user presses Send in WhatsApp for every chat. No SMS gateway and no silent
-// sending, so the log only records what was opened or skipped on this device, never "delivered".
-// Templates live on the shop record (messageTemplates, owner only). Variables are filled from real data:
-//   {name} customer name, {shop} shop name, {due} what the customer owes (Global Ledger balance), {loyaltyNo} member no.
+// Bulk message (WhatsApp + SMS): pick customers, pick a template, then send one by one.
+// WhatsApp: opens each chat with the text filled in - the user presses Send (no silent send).
+// SMS: opens the device messages app (sms:) or hands off to the owner's HTTPS SMS provider from
+// Payment Reminders settings (shop.overdueReminders.smsProvider) - never claims "delivered".
+// Templates live on the shop record (messageTemplates, owner only). Variables:
+//   {name} customer name, {shop} shop name, {due} Global Ledger due, {loyaltyNo} member no.
 import { normalizeWaPhone, partyPhone } from "./whatsappDocShare.js";
 
 export const TEMPLATE_VARS = ["name", "shop", "due", "loyaltyNo"];
+export const BULK_CHANNELS = ["whatsapp", "sms"];
+
+/** Log / UI label for an attempt status. Never "delivered". */
+export function bulkStatusLabel(status, bn = false) {
+  const map = {
+    opened: { bn: "WhatsApp খোলা হয়েছে", en: "WhatsApp opened" },
+    openedSms: { bn: "মেসেজ অ্যাপে খোলা হয়েছে", en: "Messages app opened" },
+    handedOffSms: { bn: "SMS প্রোভাইডার গ্রহণ করেছে", en: "Accepted by SMS provider" },
+    skipped: { bn: "বাদ", en: "Skipped" },
+    failed: { bn: "ব্যর্থ", en: "Failed" },
+  };
+  const row = map[status] || map.skipped;
+  return bn ? row.bn : row.en;
+}
 
 export function defaultTemplates(bn = false) {
   return bn
@@ -74,8 +89,12 @@ export function recipientsOf(customers, dues = new Map(), { query = "", onlyMemb
   return { list, noNumber };
 }
 
-/** One log line for an attempt. status: "opened" | "skipped" */
-export const logEntry = (r, status, templateName, at = new Date()) => ({ at: at.toISOString(), id: r.id, name: r.name, phone: r.phone, status, template: templateName });
+/** One log line. status: opened | openedSms | handedOffSms | skipped | failed; channel: whatsapp | sms */
+export const logEntry = (r, status, templateName, at = new Date(), channel = "whatsapp") => ({
+  at: (at instanceof Date ? at : new Date(at)).toISOString(),
+  id: r.id, name: r.name, phone: r.phone, status, template: templateName,
+  channel: channel === "sms" ? "sms" : "whatsapp",
+});
 
 const LOG_MAX = 500;
 const logKey = (shopId) => `s4-bulk-message-log-${shopId || "default"}`;

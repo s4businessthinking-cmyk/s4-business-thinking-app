@@ -9,25 +9,39 @@
 //        works out cash taken on the bill itself leaves fxSettledAed out (it is not money).
 // Difference = foreign amount settled x (rate received - bill rate), rounded to the fils.
 import { FX_GAIN, FX_LOSS } from "./forex.js";
+import { filterLive } from "./reportFilters.js";
 
 const num = (v) => parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
 const r2 = (v) => Math.round(Number(((Number(v) || 0) * 100).toFixed(6))) / 100;
 const r6 = (v) => Math.round((Number(v) || 0) * 1e6) / 1e6;
 const clean = (v) => String(v ?? "").trim();
 const dayOf = (v) => String(v || "").slice(0, 10);
-const isLive = (d, shopId) => d && !d.isDeleted && (!shopId || !d.shopId || d.shopId === shopId);
 
 /** Live sales bills saved from a foreign currency. */
 export function foreignSales(salesInvoices, shopId = "", baseCurrency = "AED") {
   const base = clean(baseCurrency).toUpperCase();
-  return (salesInvoices || []).filter((inv) => isLive(inv, shopId) && ["confirmed", "partial", "paid"].includes(inv.status) && inv.docKind !== "quotation" && inv.invoiceType !== "delivery"
-    && clean(inv.currency) && clean(inv.currency).toUpperCase() !== base && num(inv.exchangeRate) > 0 && num(inv.fx?.doc?.grandTotal) > 0);
+  return filterLive(
+    salesInvoices,
+    shopId,
+    (inv) =>
+      ["confirmed", "partial", "paid"].includes(inv.status) &&
+      inv.docKind !== "quotation" &&
+      inv.invoiceType !== "delivery" &&
+      clean(inv.currency) &&
+      clean(inv.currency).toUpperCase() !== base &&
+      num(inv.exchangeRate) > 0 &&
+      num(inv.fx?.doc?.grandTotal) > 0
+  );
 }
 
 /** Realised difference already posted per sales bill: Map(billId -> { amount, fc }) - amount > 0 is a gain. */
 export function postedSalesFx(vouchers, { shopId = "" } = {}) {
   const map = new Map();
-  (vouchers || []).filter((v) => isLive(v, shopId) && v.status !== "cancelled" && v.source === "forex" && String(v.fxKind || "").toLowerCase() === "realisedsale").forEach((v) => {
+  filterLive(
+    vouchers,
+    shopId,
+    (v) => v.status !== "cancelled" && v.source === "forex" && String(v.fxKind || "").toLowerCase() === "realisedsale"
+  ).forEach((v) => {
     (v.lines || []).forEach((l) => {
       if (!l.billId || (l.account !== FX_GAIN && l.account !== FX_LOSS)) return;
       const cur = map.get(l.billId) || { amount: 0, fc: 0 };

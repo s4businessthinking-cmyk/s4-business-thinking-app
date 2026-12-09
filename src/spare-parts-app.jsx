@@ -234,11 +234,12 @@ import { SettingsPage } from "./settings/SettingsPage.jsx";
 import { CompaniesScreen } from "./orders/CompaniesScreen.jsx";
 import { OwnerOrdersScreen } from "./orders/OwnerOrdersScreen.jsx";
 import { ShopOrderScreen } from "./orders/ShopOrderScreen.jsx";
-import { newItem, loadWaStyle, saveWaStyle, loadSiShowCode, loadSiColor, useWindowWidth, mergeProductCatalog, backfillPartyCodes, isActiveProduct, compareProductNames, productSearchText, isBlankProduct, pushOrdersNow, ORDER_PREFIX, SC, mergePartyRow, CM_IMPORT_COLUMNS, VM_IMPORT_COLUMNS, emptyVendor, WA_STYLES, TAB_SHORTCUT_KEYS, ERP_MOBILE_CSS, saveSiShowCode, saveSiColor, designPreviewHtml, loadLang, saveLang, loadTheme, saveTheme, saveCachedProfile } from "./app/mainAppHelpers.js";
+import { newItem, loadWaStyle, saveWaStyle, loadSiShowCode, loadSiColor, useWindowWidth, mergeProductCatalog, backfillPartyCodes, isActiveProduct, compareProductNames, productSearchText, isBlankProduct, pushOrdersNow, ORDER_PREFIX, SC, mergePartyRow, CM_IMPORT_COLUMNS, VM_IMPORT_COLUMNS, emptyVendor, WA_STYLES, ERP_MOBILE_CSS, saveSiShowCode, saveSiColor, designPreviewHtml, loadLang, saveLang, loadTheme, saveTheme, saveCachedProfile } from "./app/mainAppHelpers.js";
 import { renderMainLayout } from "./app/renderMainLayout.jsx";
 import { createOrderRenderers } from "./orders/orderRenderers.jsx";
 import { renderTabContent } from "./app/renderTabContent.jsx";
 import { useNavigationState } from "./app/useNavigationState.jsx";
+import { useTradeasyMenuShortcuts } from "./app/useTradeasyMenuShortcuts.js";
 import { useOrderTeamActions } from "./orders/useOrderTeamActions.js";
 import { useProductActions } from "./products/useProductActions.js";
 import { useGlobalSearch } from "./app/useGlobalSearch.js";
@@ -329,103 +330,18 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
     if (result) setTabState(next);
   };
 
-  // A Bangla IME (phonetic typing) can fire a synthetic Ctrl/Meta keydown while composing a
-  // character inside a text field; skip the Ctrl+O / Ctrl+U / Ctrl+L shortcuts in that case so
-  // typing a vendor/customer name doesn't suddenly jump the whole app to a different tab.
-  // Do NOT skip just because the focus is in an input — on the website Chrome would then
-  // steal Ctrl+U as view-source, Ctrl+O as Open file, and Ctrl+L as the address bar.
-  const isImeComposing = (event) => event.isComposing || event.keyCode === 229;
-
-  // Global desktop shortcut: open Product Master from anywhere in the app.
-  useEffect(() => {
-    const onProductMasterShortcut = (event) => {
-      if (event.key !== "F2") return;
-      if (isImeComposing(event)) return;
-      if (!(isOwner || perms.viewProducts === true)) return;
-      event.preventDefault();
-      if (document.querySelector("[data-si-modal-open]")) return;
-      setTab("products");
-    };
-    window.addEventListener("keydown", onProductMasterShortcut);
-    return () => window.removeEventListener("keydown", onProductMasterShortcut);
-  }, [isOwner, perms.viewProducts]);
-
   // Vouchers screen tiles open the receipt / payment window inside Sales / Purchase.
   const [siVoucherReq,setSiVoucherReq] = useState(0);
   const [piVoucherReq,setPiVoucherReq] = useState(0);
 
-  // Global desktop shortcut: F3 opens a new purchase invoice.
+  // F3/F4 still request a new bill after the Tradeasy menu shortcut opens the tab.
   const [piNewReq,setPiNewReq] = useState(0);
   const [piNewVendor,setPiNewVendor] = useState(null);
-  useEffect(() => {
-    const onPurchaseShortcut = (event) => {
-      if (event.key !== "F3") return;
-      if (!(isOwner || perms.managePurchase === true)) return;
-      event.preventDefault();
-      if (document.querySelector("[data-si-modal-open]")) return;
-      const go = () => { setTabState("purchase"); setPiNewReq(Date.now()); };
-      if (tabRef.current === "purchase") { go(); return; }
-      const leave = billLeaveGuard.current?.leave;
-      if (!leave) { go(); return; }
-      const result = leave();
-      if (result && typeof result.then === "function") result.then((ok) => { if (ok) go(); });
-      else if (result) go();
-    };
-    window.addEventListener("keydown", onPurchaseShortcut);
-    return () => window.removeEventListener("keydown", onPurchaseShortcut);
-  }, [isOwner, perms.managePurchase]);
-
-  // Global desktop shortcut: F4 opens a new sales invoice.
   const [siNewReq,setSiNewReq] = useState(0);
   const [siNewCustomer,setSiNewCustomer] = useState(null);
   const [siBranchSalesPrefill, setSiBranchSalesPrefill] = useState(null);
   const [branchSalesLinks, setBranchSalesLinks] = useState([]);
   const [branchSessionTick, setBranchSessionTick] = useState(0);
-  useEffect(() => {
-    const onSalesShortcut = (event) => {
-      if (event.key !== "F4") return;
-      if (!(isOwner || perms.manageSales === true)) return;
-      event.preventDefault();
-      if (document.querySelector("[data-si-modal-open]")) return;
-      const go = () => { setTabState("sales"); setSiNewReq(Date.now()); };
-      if (tabRef.current === "sales") { go(); return; }
-      const leave = billLeaveGuard.current?.leave;
-      if (!leave) { go(); return; }
-      const result = leave();
-      if (result && typeof result.then === "function") result.then((ok) => { if (ok) go(); });
-      else if (result) go();
-    };
-    window.addEventListener("keydown", onSalesShortcut);
-    return () => window.removeEventListener("keydown", onSalesShortcut);
-  }, [isOwner, perms.manageSales]);
-
-  // Global desktop shortcut: Ctrl+O opens Vendor Master.
-  useEffect(() => {
-    const onVendorShortcut = (event) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || String(event.key).toLowerCase() !== "o") return;
-      if (isImeComposing(event)) return;
-      event.preventDefault();
-      if (!(isOwner || perms.viewVendors === true || perms.manageVendors === true)) return;
-      if (document.querySelector("[data-si-modal-open]")) return;
-      setTab("vendors");
-    };
-    window.addEventListener("keydown", onVendorShortcut, true);
-    return () => window.removeEventListener("keydown", onVendorShortcut, true);
-  }, [isOwner, perms.viewVendors, perms.manageVendors]);
-
-  // Global desktop shortcut: Ctrl+U opens Customer Master.
-  useEffect(() => {
-    const onCustomerShortcut = (event) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || String(event.key).toLowerCase() !== "u") return;
-      if (isImeComposing(event)) return;
-      event.preventDefault();
-      if (!(isOwner || perms.manageCustomers === true)) return;
-      if (document.querySelector("[data-si-modal-open]")) return;
-      setTab("customers");
-    };
-    window.addEventListener("keydown", onCustomerShortcut, true);
-    return () => window.removeEventListener("keydown", onCustomerShortcut, true);
-  }, [isOwner, perms.manageCustomers]);
 
   // ── INVOICE STATE ──
   // items = confirmed invoice list (locked rows)
@@ -692,20 +608,19 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
   const showCompanyConsolidated = isOwner && companyFiles.length > 1 && branchTransferSettings?.companyFilePerBranch !== false;
   const { canStaffSupplierArea, canStaffVouchers, closeMenu, currentTabLabel, filterOrders, filterOrdersByStatusPage, goBack, groupByDay, makeShopNo, notificationItems, renderOrderPageTabs, selectFromMenu, setOrderStatus, stPage, staffQuickNavKeys, tabLabelOf, unread, visibleTabs } = useNavigationState({ btInbox, branchSalesLinks, can, canUseBranchTransfer, confirmPmDiscard, employeeAlertList, finance, findOrderSupplier, getOrderDisplayNo, hErr, isDesktop, isOrderManager, isOwner, lang, localShop, menuOpen, openEmployeeAlert, orderModuleEnabled, orderReceive, orderReceiveSaving, orderStatusPage, orders, partnerAlertList, patchOrderOffline, pmOverSales, pmReset, profile, reminderAlertList, searchQ, securityChequeAlertList, setGlobalOpenSalesInvoiceId, setGlobalOpenWarrantyClaimId, setMenuOpen, setOrderReceive, setOrderStatusPage, setPmEditId, setPmOverSales, setPmShowAdd, setSettingsPage, setSiBranchSalesPrefill, setTab, setTabState, settingsPage, shopId, showCompanyConsolidated, t, tab, taxAlertList, lowStockCount: lowStock.rows.length, reminderDueCount: overdueReminders.readyCount, team, th, toast, user, warrantyAlertList });
 
+  const allowedShortcutTabs = useMemo(() => new Set((visibleTabs || []).map(([k]) => k)), [visibleTabs]);
+  useTradeasyMenuShortcuts({
+    allowedTabs: allowedShortcutTabs,
+    setTab,
+    setTabState,
+    tabRef,
+    billLeaveGuard,
+    onNewPurchase: () => setPiNewReq(Date.now()),
+    onNewSales: () => setSiNewReq(Date.now()),
+  });
+
   const canExpand = isOwner || isOrderManager || can("deleteOrder");
 
-  // Global desktop shortcut: Ctrl+L opens the Global Ledger page (owner only, no PIN).
-  useEffect(() => {
-    const onLedgerShortcut = (event) => {
-      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || String(event.key).toLowerCase() !== "l") return;
-      if (isImeComposing(event)) return;
-      event.preventDefault();
-      if (!(isOwner || perms.viewGlobalLedger === true) || document.querySelector("[data-si-modal-open]")) return;
-      setTab("globalLedger");
-    };
-    window.addEventListener("keydown", onLedgerShortcut, true);
-    return () => window.removeEventListener("keydown", onLedgerShortcut, true);
-  }, [isOwner, perms.viewGlobalLedger]);
   const { OrderCard, ownerLockedPanel } = createOrderRenderers({ can, canExpand, cancelOrder, delOrder, deliverItem, findOrderSupplier, getOrderDisplayNo, isDesktop, isOrderManager, isOwner, isSalesman, lang, markRead, openOrderSupplierPicker, openPriceEditor, s, saveSupplierPhone, selOrder, setCo, setItemStatus, setOrderStatus, setPinModal, setSelOrder, shopName: localShop?.companyName||"", startEditOrder, supplierPhone, t, th, user, waLinkGroup });
 
   const staffBranchDefaults = useMemo(() => {

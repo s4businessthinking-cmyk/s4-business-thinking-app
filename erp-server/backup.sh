@@ -51,21 +51,47 @@ mysqldump --defaults-extra-file="$TMP_CNF" \
 
 chmod 600 "$OUT_RAW"
 gzip -t "$OUT_RAW" || { echo "gzip integrity check failed" >&2; rm -f "$OUT_RAW"; exit 1; }
-zcat "$OUT_RAW" | grep -q 'CREATE TABLE `documents`' || {
+# Match CREATE TABLE for documents without embedding shell backticks.
+# Disable pipefail briefly: grep -q closes early → zcat SIGPIPE would look like failure.
+set +o pipefail
+SCHEMA_OK=0
+zcat "$OUT_RAW" | grep -qE 'CREATE TABLE .documents.' && SCHEMA_OK=1
+set -o pipefail
+if [ "$SCHEMA_OK" -ne 1 ]; then
   echo "dump does not look like an S4 ERP schema (documents table missing)" >&2
   rm -f "$OUT_RAW"
   exit 1
-}
+fi
 
 if [ "$ENCRYPT" = "1" ] || [ "$ENCRYPT" = "true" ]; then
-  [ -n "$ENCRYPT_KEY_FILE" ] && [ -f "$ENCRYPT_KEY_FILE" ] || {
-    echo "S4_BACKUP_ENCRYPT enabled but S4_BACKUP_ENCRYPT_KEY_FILE is missing" >&2
-    exit 1
-  }
+  # PH03 / DR-03: key must exist, be long enough, and live outside BACKUP_DIR.
+  ASSERT_KEY="${S4_BACKUP_ENCRYPT_ASSERT:-$APP_DIR/scripts/assert-backup-encrypt-key.js}"
+  if [ -f "$ASSERT_KEY" ]; then
+    node "$ASSERT_KEY" "$ENCRYPT_KEY_FILE" "$BACKUP_DIR" || exit 1
+  else
+    [ -n "$ENCRYPT_KEY_FILE" ] && [ -f "$ENCRYPT_KEY_FILE" ] || {
+      echo "S4_BACKUP_ENCRYPT enabled but S4_BACKUP_ENCRYPT_KEY_FILE is missing" >&2
+      exit 1
+    }
+  fi
   OUT_ENC="$OUT_RAW.enc"
   openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
     -in "$OUT_RAW" -out "$OUT_ENC" -pass "file:$ENCRYPT_KEY_FILE"
   chmod 600 "$OUT_ENC"
+  # Fail-closed: prove decrypt before shredding plaintext dump.
+  TMP_CHECK="$(mktemp)"
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+    -in "$OUT_ENC" -out "$TMP_CHECK" -pass "file:$ENCRYPT_KEY_FILE" || {
+    echo "encrypt verify decrypt failed" >&2
+    rm -f "$OUT_ENC" "$TMP_CHECK"
+    exit 1
+  }
+  cmp -s "$OUT_RAW" "$TMP_CHECK" || {
+    echo "encrypt verify mismatch — plaintext dump kept, .enc removed" >&2
+    rm -f "$OUT_ENC" "$TMP_CHECK"
+    exit 1
+  }
+  rm -f "$TMP_CHECK"
   shred -u "$OUT_RAW" 2>/dev/null || rm -f "$OUT_RAW"
   OUT="$OUT_ENC"
   echo "encrypted archive: $OUT"

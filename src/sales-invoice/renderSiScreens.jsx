@@ -1,7 +1,7 @@
 import { rateApiOf } from "../reports/fxRates.js";
 import { batchExpirySettingsOf } from "../inventory/batchExpiry.js";
 import { AutoTA, PI_VOUCHER_METHODS } from "../shared/appShared.jsx";
-import { DocDateRange, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
+import { DocDateRange, DocKindSwitch, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
 import PendingBillsPanel from "../components/PendingBillsPanel.jsx";
 import BatchPickModal from "./BatchPickModal";
 import PartyPickerWindow, { CUSTOMER_PICKER_COLS } from "../components/PartyPickerWindow.jsx";
@@ -197,6 +197,9 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
             <input className="pm-input"placeholder={t.si_searchPh} value={siSearch} onChange={e=>setSiSearch(e.target.value)} />
             {siSearch&&<button type="button"aria-label="Clear"onClick={()=>setSiSearch("")}>✕</button>}
           </div>
+          {listFilter?.kindSwitch && (
+            <DocKindSwitch options={listFilter.kindSwitch.options} value={listFilter.kindSwitch.value} onChange={listFilter.kindSwitch.onChange} lang={lang} />
+          )}
           {kind==="sales"&&listFilter&&(
             <button type="button" className={`pm-btn-secondary${listFilter.pending?" is-active":""}`} onClick={()=>listFilter.setPending(!listFilter.pending)} title={bnL?"বাকি বিল: দেওয়ার তারিখ ও কত দিন পেরিয়েছে":"Bills with money due, by due date"}>
               {bnL?"বাকি বিল":"Pending bills"} ({listFilter.pendingCount})
@@ -363,7 +366,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
     const isInvSettled = siIsSettledPay(inv.paymentMethod, inv.cashPartial);
     const isInvCash   = inv.paymentMethod==="cash";
     const isInvDelivery = inv.invoiceType==="delivery";
-    const { sub, disc, vat, grand, adjustment, roundOff } = siCalcTotals(inv.items||[], isTax&&!isInvDelivery, siInvoiceExtras(inv));
+    const { sub, disc, vat, grand, adjustment, roundOff, loyaltyRedeem } = siCalcTotals(inv.items||[], isTax&&!isInvDelivery, siInvoiceExtras(inv));
     const bal=grand-siN2(inv.amountPaid);
     const canEdit=siCanEditDoc(inv);
     // settled cash/bank/card is always fully paid → no mark paid button; "partial cash"tracks a real balance instead
@@ -381,12 +384,14 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
         <div className={`si-val${opts.strong?" is-strong":""}`} style={opts.color?{ color:opts.color }:undefined}>{value}</div>
       </div>
     );
+    const redeemPts = Math.max(0, Math.floor(siN2(inv.loyaltyRedeemPoints)));
     const totalRows = [
       [t.si_subtotal, siFmt2(sub)],
       ...(disc>0?[[t.si_totalDiscount, `- ${siFmt2(disc)}`, "#b91c1c"]]:[]),
       ...(vat>0?[["VAT", `+ ${siFmt2(vat)}`, "#0e7490"]]:[]),
       ...(adjustment?[[`${bnL?"সমন্বয়":"Adjustment"}${inv.adjustmentReason?` (${inv.adjustmentReason})`:""}`, `${adjustment>0?"+":"-"} ${siFmt2(Math.abs(adjustment))}`]]:[]),
       ...(roundOff?[["Round Off", `${roundOff>0?"+":"-"} ${siFmt2(Math.abs(roundOff))}`]]:[]),
+      ...(loyaltyRedeem>0.009?[[`${bnL?"লয়্যালটি রিডিম":"Loyalty redeem"}${redeemPts?` (${redeemPts} pts)`:""}`, `- ${siFmt2(loyaltyRedeem)}`, "#166534"]]:[]),
     ];
     const back = () => siLeaveDetail();
     return (
@@ -628,6 +633,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
     ...(totals.vat>0?[["VAT", `+ ${siFmt2(totals.vat)}`, "#0e7490"]]:[]),
     ...(totals.adjustment?[[bnL?"সমন্বয়":"Adjustment", `${totals.adjustment>0?"+":"-"} ${siFmt2(Math.abs(totals.adjustment))}`]]:[]),
     ...(totals.roundOff?[["Round Off", `${totals.roundOff>0?"+":"-"} ${siFmt2(Math.abs(totals.roundOff))}`]]:[]),
+    ...(totals.loyaltyRedeem>0.009?[[`${bnL?"লয়্যালটি রিডিম":"Loyalty redeem"}${siN2(siForm.loyaltyRedeemPts)?` (${Math.floor(siN2(siForm.loyaltyRedeemPts))} pts)`:""}`, `- ${siFmt2(totals.loyaltyRedeem)}`, "#166534"]]:[]),
   ];
   const closeForm = ()=>{ void siLeaveFormToList(); };
 
@@ -819,6 +825,17 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
                 title={disabled&&!canDiscount&&key.startsWith("billDisc")?(bnL?"ডিসকাউন্টের অনুমতি নেই":"No discount permission"):undefined}
                 onChange={e=>setSiForm(p=>({ ...p, [key]:e.target.value, ...(key==="billDiscPerc"&&e.target.value?{ billDiscAmt:"" }:{}) }))} />)}</div>
             ))}
+            {siLoyalty?.canRedeem && kind==="sales" && !isQuote && (
+              <div>{fField(
+                bnL ? `লয়্যালটি রিডিম (সর্বোচ্চ ${siLoyalty.maxRedeem})` : `Loyalty redeem (max ${siLoyalty.maxRedeem})`,
+                <input className="pm-input" inputMode="numeric" placeholder="0" value={siForm.loyaltyRedeemPts || ""}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/[^\d]/g, "");
+                    const n = Math.min(Math.max(0, parseInt(raw || "0", 10) || 0), siLoyalty.maxRedeem || 0);
+                    setSiForm((p) => ({ ...p, loyaltyRedeemPts: n ? String(n) : "" }));
+                  }} />
+              )}</div>
+            )}
           </div>
         ))}
 

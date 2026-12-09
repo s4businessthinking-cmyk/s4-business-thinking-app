@@ -245,18 +245,72 @@ async function main() {
     invoiceGrandTotal: invoiceAfter?.grandTotal,
   });
 
-  // Local "off-site" copy (second disk path simulation)
+  // Local "off-site" copy via the real OPS-01 stand-in script (second path).
   const offsiteDir = path.join(BACKUP_DIR, "offsite-sim");
   fs.mkdirSync(offsiteDir, { recursive: true });
+  const offsiteScript = path.join(ROOT, "scripts", "offsite-copy-local.js");
+  {
+    const r = spawnSync(process.execPath, [offsiteScript, archive], {
+      encoding: "utf8",
+      env: { ...process.env, S4_BACKUP_OFFSITE_DIR: offsiteDir },
+    });
+    if (r.status !== 0) throw new Error((r.stderr || r.stdout || "offsite-copy-local failed").trim());
+  }
   const offsiteCopy = path.join(offsiteDir, path.basename(archive));
-  fs.copyFileSync(archive, offsiteCopy);
-  step("offsite_sim", { message: `copied to ${offsiteCopy}` });
+  if (!fs.existsSync(offsiteCopy)) throw new Error("offsite copy missing");
+  step("offsite_sim", { message: `offsite-copy-local.js → ${offsiteCopy}` });
+
+  // PH03 / DR-03: optional encrypt roundtrip with openssl when available (key outside backup dir).
+  let encrypt = { attempted: false, ok: false, skipped: true, reason: "openssl not on PATH" };
+  const openssl = spawnSync("openssl", ["version"], { encoding: "utf8" });
+  if (openssl.status === 0) {
+    encrypt = { attempted: true, ok: false, skipped: false };
+    const secretDir = path.join(BACKUP_DIR, "secrets-outside");
+    fs.mkdirSync(secretDir, { recursive: true });
+    const keyPath = path.join(secretDir, "drill-backup.key");
+    fs.writeFileSync(keyPath, "s4-drill-backup-key-32bytes-min!");
+    const assertKey = path.join(ROOT, "scripts", "assert-backup-encrypt-key.js");
+    const assertRes = spawnSync(process.execPath, [assertKey, keyPath, BACKUP_DIR], { encoding: "utf8" });
+    if (assertRes.status !== 0) throw new Error((assertRes.stderr || "assert-backup-encrypt-key failed").trim());
+    const encPath = `${archive}.enc`;
+    const decPath = path.join(BACKUP_DIR, `s4erp-drill-dec-${stamp}.sql.gz`);
+    const encArgs = [
+      "enc",
+      "-aes-256-cbc",
+      "-pbkdf2",
+      "-iter",
+      "200000",
+      "-salt",
+      "-in",
+      archive,
+      "-out",
+      encPath,
+      "-pass",
+      `file:${keyPath}`,
+    ];
+    const encRes = spawnSync("openssl", encArgs, { encoding: "utf8" });
+    if (encRes.status !== 0) throw new Error((encRes.stderr || "openssl enc failed").trim());
+    const decRes = spawnSync(
+      "openssl",
+      ["enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "200000", "-in", encPath, "-out", decPath, "-pass", `file:${keyPath}`],
+      { encoding: "utf8" }
+    );
+    if (decRes.status !== 0) throw new Error((decRes.stderr || "openssl dec failed").trim());
+    const same = fs.readFileSync(archive).equals(fs.readFileSync(decPath));
+    if (!same) throw new Error("encrypt roundtrip mismatch");
+    encrypt.ok = true;
+    encrypt.encPath = encPath;
+    step("encrypt_roundtrip", { message: "AES-256-CBC PBKDF2 ok", encPath });
+  } else {
+    step("encrypt_roundtrip", { message: "skipped (openssl not on PATH)" });
+  }
 
   report.ok = true;
   report.before = before;
   report.after = after;
   report.archive = archive;
   report.offsiteCopy = offsiteCopy;
+  report.encrypt = encrypt;
   report.rtoNote = "Measured wall clock for this local drill only — not production RTO.";
   report.finishedAt = new Date().toISOString();
 

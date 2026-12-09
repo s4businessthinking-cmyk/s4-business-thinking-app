@@ -1,6 +1,7 @@
-// Bulk message (WhatsApp): choose customers, choose a template, then open each chat one by one with the message filled
-// in - the user presses Send in WhatsApp for each. Text only (a PDF per customer stays on each document's WhatsApp
-// button). Rules in bulkMessage.js; templates on the shop record (owner edits); the log is this device's attempts.
+// Bulk message (WhatsApp + SMS): choose customers, choose a template, then send one by one.
+// WhatsApp opens each chat (user presses Send). SMS opens the messages app or hands off to the owner's HTTPS
+// SMS provider from Payment Reminders settings. Text only; PDFs stay on each document's WhatsApp button.
+// Rules in bulkMessage.js; templates on the shop; log is this device's attempts (never "delivered").
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -11,8 +12,11 @@ import { expenseCategoryLabel } from "../expenses/ExpensesTab.jsx";
 import { buildGlobalLedger, balances } from "../ledger/globalLedger.js";
 import { ledgerOptsFromShop } from "../ledger/ledgerShopOpts.js";
 import { r2 } from "../reports/reportFilters.js";
+import { openLink } from "../utils/openLink.js";
+import { DocKindSwitch } from "../components/DocListFilters.jsx";
 import { openWhatsAppText } from "./whatsappDocShare.js";
-import { TEMPLATE_VARS, appendLog, clearLog, fillTemplate, logEntry, normalizeTemplates, readLog, recipientsOf, saveTemplate } from "./bulkMessage.js";
+import { channelSettingsOf, sendViaProvider, smsUrl } from "./reminderChannels.js";
+import { TEMPLATE_VARS, appendLog, bulkStatusLabel, clearLog, fillTemplate, logEntry, normalizeTemplates, readLog, recipientsOf, saveTemplate } from "./bulkMessage.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtTime = (iso) => {
@@ -41,12 +45,15 @@ export default function BulkMessageScreen({ lang = "en", shopId, shop, isOwner =
   const [templateId, setTemplateId] = useState("");
   const [draft, setDraft] = useState(null); // template being added / edited (owner)
   const [busy, setBusy] = useState(false);
-  const [queue, setQueue] = useState(null); // { rows, at, template }
+  const [channel, setChannel] = useState("whatsapp"); // whatsapp | sms
+  const [queue, setQueue] = useState(null); // { rows, at, template, channel }
   const [log, setLog] = useState(() => readLog(shopId));
   const bodyRef = useRef(null);
   const mobile = usePmMobile();
   const rootRef = useRef(null);
   const fitH = usePmFitHeight(rootRef, mobile);
+  const smsProvider = useMemo(() => channelSettingsOf(shop).smsProvider, [shop]);
+  const smsViaProvider = /^https:\/\//i.test(smsProvider.url || "");
 
   // What each customer owes = their Global Ledger balance (only loaded for users who may see balances).
   useEffect(() => {
@@ -112,17 +119,20 @@ export default function BulkMessageScreen({ lang = "en", shopId, shop, isOwner =
   };
 
   const start = () => {
-    if (!template || !chosen.length) return;
-    const ok = window.confirm(L(
-      `${chosen.length} জনের WhatsApp একে একে খুলবে - প্রতিটিতে আপনাকে Send চাপতে হবে। শুরু করবেন?`,
-      `Open WhatsApp for ${chosen.length} customer(s), one by one? You press Send in each chat.`,
-    ));
-    if (ok) setQueue({ rows: chosen, at: 0, template });
+    if (!template || !chosen.length || busy) return;
+    const sms = channel === "sms";
+    const ok = window.confirm(sms
+      ? (smsViaProvider
+        ? L(`${chosen.length} জনের SMS একে একে আপনার HTTPS প্রোভাইডারে যাবে (পৌঁছানোর প্রমাণ নয়)। শুরু করবেন?`, `Hand SMS for ${chosen.length} customer(s) to your HTTPS provider one by one (not proof of receipt). Start?`)
+        : L(`${chosen.length} জনের মেসেজ অ্যাপ একে একে খুলবে - প্রতিটিতে আপনাকে Send চাপতে হবে। শুরু করবেন?`, `Open the messages app for ${chosen.length} customer(s), one by one? You press Send in each.`))
+      : L(`${chosen.length} জনের WhatsApp একে একে খুলবে - প্রতিটিতে আপনাকে Send চাপতে হবে। শুরু করবেন?`, `Open WhatsApp for ${chosen.length} customer(s), one by one? You press Send in each chat.`));
+    if (ok) setQueue({ rows: chosen, at: 0, template, channel });
   };
   const current = queue ? queue.rows[queue.at] : null;
+  const queueChannel = queue?.channel || channel;
   const advance = (status) => {
     if (!queue || !current) return;
-    setLog(appendLog(shopId, logEntry(current, status, queue.template.name)));
+    setLog(appendLog(shopId, logEntry(current, status, queue.template.name, new Date(), queue.channel)));
     if (queue.at + 1 >= queue.rows.length) {
       const opened = queue.rows.length;
       setQueue(null);
@@ -130,12 +140,30 @@ export default function BulkMessageScreen({ lang = "en", shopId, shop, isOwner =
     } else setQueue((q) => ({ ...q, at: q.at + 1 }));
   };
   const openCurrent = async () => {
-    if (!current) return;
+    if (!current || busy) return;
+    const text = fillTemplate(queue.template.body, valuesOf(current));
     try {
-      const res = await openWhatsAppText(current.phone, fillTemplate(queue.template.body, valuesOf(current)));
+      if (queue.channel === "sms") {
+        setBusy(true);
+        if (smsViaProvider) {
+          const res = await sendViaProvider("sms", smsProvider, { to: current.phone, message: text });
+          if (!res.ok) {
+            toast?.(L(`প্রোভাইডার নেয়নি (${res.httpStatus || res.error}): ${res.message}`, `The provider did not take it (${res.httpStatus || res.error}): ${res.message}`), "err");
+            advance("failed");
+            return;
+          }
+          toast?.(L(`প্রোভাইডার গ্রহণ করেছে${res.providerId ? ` · ID ${res.providerId}` : ""} (পৌঁছানোর প্রমাণ নয়)`, `Provider accepted${res.providerId ? ` · ID ${res.providerId}` : ""} (not proof of receipt)`));
+          advance("handedOffSms");
+        } else {
+          openLink(smsUrl(current.phone, text));
+          advance("openedSms");
+        }
+        return;
+      }
+      const res = await openWhatsAppText(current.phone, text);
       if (res.mode === "desktop" && !res.desktop) toast?.(L("WhatsApp Desktop পাওয়া যায়নি - ব্রাউজারে খুলেছে", "WhatsApp Desktop not found - opened in the browser"), "info");
       advance("opened");
-    } catch (e) { toast?.(e.message || String(e), "err"); }
+    } catch (e) { toast?.(e.message || String(e), "err"); } finally { setBusy(false); }
   };
 
   return (
@@ -145,15 +173,31 @@ export default function BulkMessageScreen({ lang = "en", shopId, shop, isOwner =
       <style>{BM_CSS}</style>
       <div className="pm-reference-title">
         <strong> {L("বাল্ক মেসেজ", "Bulk Message")}</strong>
-        <span>WhatsApp</span>
+        <span>{channel === "sms" ? "SMS" : "WhatsApp"}</span>
       </div>
       <div className="si-toolbar">
+        <DocKindSwitch
+          lang={lang}
+          value={channel}
+          onChange={(k) => { if (!queue) setChannel(k); }}
+          options={[
+            { key: "whatsapp", bn: "WhatsApp", en: "WhatsApp" },
+            { key: "sms", bn: "SMS", en: "SMS" },
+          ]}
+        />
         <input className="pm-input" style={{ width: mobile ? "100%" : 220 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={L("নাম / মোবাইল / কোড খুঁজুন", "Search name / mobile / code")} />
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" checked={onlyMembers} onChange={(e) => setOnlyMembers(e.target.checked)} /> {L("শুধু লয়্যালটি সদস্য", "Loyalty members only")}</label>
         {canSeeDue && <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" checked={onlyDue} onChange={(e) => setOnlyDue(e.target.checked)} /> {L("শুধু বকেয়া আছে", "With a due only")}</label>}
         <span className="si-toolbar-gap" />
         {canSeeDue && <button type="button" className="pm-btn-secondary" onClick={() => setTick((v) => v + 1)}> {L("রিফ্রেশ", "Refresh")}</button>}
       </div>
+      {channel === "sms" && (
+        <div className="si-paid-box" style={{ margin: "0 0 4px" }}>
+          {smsViaProvider
+            ? L("SMS: আপনার HTTPS প্রোভাইডার (পেমেন্ট রিমাইন্ডার সেটিংস) ব্যবহার হবে — পৌঁছানোর প্রমাণ নয়।", "SMS: uses your HTTPS provider from Payment Reminders settings — not proof of receipt.")
+            : L("SMS: ডিভাইসের মেসেজ অ্যাপ খুলবে (Send আপনি চাপবেন)। HTTPS গেটওয়ে চাইলে Payment Reminders-এ SMS প্রোভাইডার সেট করুন।", "SMS: opens the device messages app (you press Send). For an HTTPS gateway, set the SMS provider under Payment Reminders.")}
+        </div>
+      )}
       <div className="si-body">
         {queue && current && (
           <fieldset className="pm-panel" style={{ margin: 0, borderColor: "#15803d" }}>
@@ -162,11 +206,21 @@ export default function BulkMessageScreen({ lang = "en", shopId, shop, isOwner =
               <div><b>{current.name}</b> · +{current.phone}</div>
               <div className="bm-preview">{fillTemplate(queue.template.body, valuesOf(current))}</div>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                <button type="button" className="pm-btn pm-btn--primary" autoFocus onClick={openCurrent}>{L("WhatsApp খুলুন", "Open WhatsApp")}</button>
-                <button type="button" className="pm-btn-secondary" onClick={() => advance("skipped")}>{L("বাদ দিন", "Skip")}</button>
-                <button type="button" className="pm-btn pm-btn--danger" onClick={() => setQueue(null)}>{L("থামুন", "Stop")}</button>
+                <button type="button" className="pm-btn pm-btn--primary" autoFocus disabled={busy} onClick={openCurrent}>
+                  {queueChannel === "sms"
+                    ? (smsViaProvider ? L("SMS পাঠান (প্রোভাইডার)", "Send SMS (provider)") : L("মেসেজ অ্যাপ খুলুন", "Open messages app"))
+                    : L("WhatsApp খুলুন", "Open WhatsApp")}
+                </button>
+                <button type="button" className="pm-btn-secondary" disabled={busy} onClick={() => advance("skipped")}>{L("বাদ দিন", "Skip")}</button>
+                <button type="button" className="pm-btn pm-btn--danger" disabled={busy} onClick={() => setQueue(null)}>{L("থামুন", "Stop")}</button>
               </div>
-              <div className="si-muted">{L("WhatsApp-এ Send চাপার পর এখানে ফিরে পরের জনকে খুলুন।", "After pressing Send in WhatsApp, come back here and open the next one.")}</div>
+              <div className="si-muted">
+                {queueChannel === "sms"
+                  ? (smsViaProvider
+                    ? L("প্রোভাইডার 2xx দিলে পরের জনে যাবে — পৌঁছেছে কিনা S4 জানে না।", "After a 2xx from the provider, continue to the next — S4 does not know if it was received.")
+                    : L("মেসেজ অ্যাপে Send চাপার পর এখানে ফিরে পরের জনকে খুলুন।", "After pressing Send in the messages app, come back here and open the next one."))
+                  : L("WhatsApp-এ Send চাপার পর এখানে ফিরে পরের জনকে খুলুন।", "After pressing Send in WhatsApp, come back here and open the next one.")}
+              </div>
             </div>
           </fieldset>
         )}
@@ -228,8 +282,10 @@ export default function BulkMessageScreen({ lang = "en", shopId, shop, isOwner =
                 <div className="bm-preview">{template && sample ? fillTemplate(template.body, valuesOf(sample)) : template ? template.body : L("কোনো চালু টেমপ্লেট নেই", "No active template")}</div>
                 {usesDue && !canSeeDue && <div className="si-paid-box is-due" style={{ marginTop: 4 }}>{L("বকেয়া দেখার অনুমতি নেই - {due} খালি যাবে", "No permission to see balances - {due} will be empty")}</div>}
               </div>
-              <button type="button" className="pm-btn pm-btn--primary" onClick={start} disabled={!template || !chosen.length || !!queue}>
-                {L(`${chosen.length} জনকে WhatsApp`, `WhatsApp ${chosen.length} customer(s)`)}
+              <button type="button" className="pm-btn pm-btn--primary" onClick={start} disabled={!template || !chosen.length || !!queue || busy}>
+                {channel === "sms"
+                  ? L(`${chosen.length} জনকে SMS`, `SMS ${chosen.length} customer(s)`)
+                  : L(`${chosen.length} জনকে WhatsApp`, `WhatsApp ${chosen.length} customer(s)`)}
               </button>
             </div>
           </fieldset>
@@ -240,11 +296,11 @@ export default function BulkMessageScreen({ lang = "en", shopId, shop, isOwner =
             {log.length > 0 && <div style={{ marginBottom: 4 }}><button type="button" className="pm-btn-secondary" onClick={() => { if (window.confirm(L("লগ মুছবেন?", "Clear the log?"))) setLog(clearLog(shopId)); }}>{L("লগ মুছুন", "Clear log")}</button></div>}
             {!log.length ? <div className="si-empty">{L("এখনো কিছু নেই", "Nothing yet")}</div> : (
               <table className="bm-table">
-                <thead><tr><th>{L("সময়", "Time")}</th><th>{L("কাস্টমার", "Customer")}</th><th>{L("নম্বর", "Number")}</th><th>{L("টেমপ্লেট", "Template")}</th><th>{L("ফল", "Result")}</th></tr></thead>
+                <thead><tr><th>{L("সময়", "Time")}</th><th>{L("চ্যানেল", "Channel")}</th><th>{L("কাস্টমার", "Customer")}</th><th>{L("নম্বর", "Number")}</th><th>{L("টেমপ্লেট", "Template")}</th><th>{L("ফল", "Result")}</th></tr></thead>
                 <tbody>
                   {log.slice(0, 100).map((e, i) => (
-                    <tr key={`${e.at}-${i}`}><td>{fmtTime(e.at)}</td><td>{e.name}</td><td>+{e.phone}</td><td>{e.template}</td>
-                      <td style={{ color: e.status === "opened" ? "#15803d" : "#92400e" }}>{e.status === "opened" ? L("WhatsApp খোলা হয়েছে", "WhatsApp opened") : L("বাদ", "Skipped")}</td></tr>
+                    <tr key={`${e.at}-${i}`}><td>{fmtTime(e.at)}</td><td>{e.channel === "sms" ? "SMS" : "WhatsApp"}</td><td>{e.name}</td><td>+{e.phone}</td><td>{e.template}</td>
+                      <td style={{ color: e.status === "failed" ? "#b91c1c" : (e.status === "skipped" ? "#92400e" : "#15803d") }}>{bulkStatusLabel(e.status, bn)}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -253,8 +309,8 @@ export default function BulkMessageScreen({ lang = "en", shopId, shop, isOwner =
         </fieldset>
         <div className="si-note">
           {L(
-            "কোনো SMS গেটওয়ে বা নিজে নিজে পাঠানো নেই: প্রতিটি কাস্টমারের WhatsApp চ্যাট মেসেজসহ খোলে, Send আপনি চাপেন। তাই লগে শুধু 'খোলা হয়েছে' / 'বাদ' থাকে - পৌঁছেছে কিনা S4 জানে না। লগ শুধু এই ডিভাইসে থাকে। বাল্ক মেসেজ শুধু টেক্সট; বিল বা স্টেটমেন্টের PDF পাঠাতে সেই ডকুমেন্টের WhatsApp বাটন ব্যবহার করুন। {due} = গ্লোবাল লেজারে কাস্টমারের বকেয়া। টেমপ্লেট শুধু মালিক বদলাতে পারেন।",
-            "No SMS gateway and no automatic sending: each customer's WhatsApp chat opens with the message and you press Send. So the log only says 'opened' or 'skipped' - S4 does not know if it was delivered. The log stays on this device. Bulk messages are text only; to send a bill or statement PDF use that document's WhatsApp button. {due} = the customer's balance in the Global Ledger. Only the owner can change templates."
+            "WhatsApp: চ্যাট মেসেজসহ খোলে, Send আপনি চাপেন। SMS: মেসেজ অ্যাপ খোলে (Send আপনি) অথবা Payment Reminders-এর HTTPS SMS প্রোভাইডারে হ্যান্ডঅফ — 2xx মানে গ্রহণ, পৌঁছানোর প্রমাণ নয়। নিজে নিজে বাল্ক পাঠানো নেই। লগে delivered নেই। লগ শুধু এই ডিভাইসে। শুধু টেক্সট; PDF-এর জন্য ডকুমেন্টের WhatsApp বাটন। {due} = গ্লোবাল লেজার বকেয়া। টেমপ্লেট শুধু মালিক বদলান।",
+            "WhatsApp: each chat opens with the message and you press Send. SMS: opens the messages app (you Send) or hands off to the HTTPS SMS provider from Payment Reminders — 2xx means accepted, not proof of receipt. No silent bulk send. The log never says delivered. Log stays on this device. Text only; for PDFs use a document's WhatsApp button. {due} = Global Ledger due. Only the owner edits templates."
           )}
         </div>
       </div>

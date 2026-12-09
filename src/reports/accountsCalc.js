@@ -5,7 +5,7 @@ import { expenseCategoryLabel } from "../expenses/ExpensesTab.jsx";
 import { journalPlByAccount, journalPlTotal, partyNamesOf } from "./journalPl.js";
 import { averageCosts } from "./averageCost.js";
 import { fifoPeriod, fifoRun } from "./stockValuation.js";
-import { n, dayOf, inRange, isLive, liveSalesOf, livePurchasesOf, liveReturnsOf, r2 } from "./reportFilters.js";
+import { n, dayOf, inRange, filterLive, liveSalesOf, livePurchasesOf, liveReturnsOf, r2 } from "./reportFilters.js";
 import { hasConvertCost } from "../returns/stockConvert.js";
 import { sumApplied } from "../returns/returnApplied.js";
 
@@ -45,8 +45,8 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
   const sales = liveSales.filter((inv) => inv.source !== "openingBalance");
   const livePurchases = livePurchasesOf(data.purchaseInvoices, shopId);
   const purchases = livePurchases.filter((inv) => inv.source !== "openingBalance");
-  const receipts = (data.receipts || []).filter((r) => isLive(r, shopId) && r.status !== "cancelled");
-  const payments = (data.payments || []).filter((p) => isLive(p, shopId) && p.status !== "cancelled");
+  const receipts = filterLive(data.receipts, shopId, (r) => r.status !== "cancelled");
+  const payments = filterLive(data.payments, shopId, (p) => p.status !== "cancelled");
   const productById = new Map(products.map((p) => [p.id, p]));
   const salesRet = liveReturnsOf(data.extras?.salesReturns, shopId);
   const purchRet = liveReturnsOf(data.extras?.purchaseReturns, shopId);
@@ -122,10 +122,10 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
   const paymentsOut = paymentsIn.reduce((t, p) => t + paymentCashOf(p), 0);
   const vendorDiscount = paymentsIn.reduce((t, p) => t + Math.max(0, n(p.totalAmount) - paymentCashOf(p)), 0);
 
-  const expensesIn = (data.expenses || []).filter((e) => isLive(e, shopId) && e.status !== "cancelled" && inRange(dayOf(e.expenseDate), from, to));
+  const expensesIn = filterLive(data.expenses, shopId, (e) => e.status !== "cancelled" && inRange(dayOf(e.expenseDate), from, to));
   // VAT on an expense bill is claimed back in the VAT return, so only the amount without it is a cost.
   const expenseCost = (e) => n(e.amount) - Math.max(0, n(e.vatAmount));
-  const journalVouchers = (data.accountVouchers || data.extras?.accountVouchers || []).filter((v) => isLive(v, shopId));
+  const journalVouchers = filterLive(data.accountVouchers || data.extras?.accountVouchers, shopId);
   const parties = partyNamesOf(customers.length ? customers : data.customers, vendors.length ? vendors : data.vendors, partyNames);
   const journalPl = journalPlByAccount(journalVouchers, shopId, from, to, natureOf, parties);
   const journalExpenseTotal = journalPlTotal(journalPl);

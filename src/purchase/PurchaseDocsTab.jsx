@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
-import { DocDateRange } from "../components/DocListFilters.jsx";
+import { DocDateRange, DocKindSwitch } from "../components/DocListFilters.jsx";
 import { inDateRange } from "../utils/docStatusFilter.js";
 import { siUnitOptionsFor } from "../sales-invoice/salesInvoiceShared.js";
 import { ProductNameLookup, ProductCodeLookup } from "../sales-invoice/ProductLookupInputs.jsx";
@@ -59,7 +59,7 @@ const STATUS = {
   cancelled: ["বাতিল", "Cancelled", "#6b7280"],
 };
 
-export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], vendors = [], toast, shopName = "", cur = "AED", makeNo, leaveGuard = null, incoming = null, onIncomingHandled, onMakePurchase, onMakeReceipt, wideDesktop = false }) {
+export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], vendors = [], toast, shopName = "", cur = "AED", makeNo, leaveGuard = null, incoming = null, onIncomingHandled, onMakePurchase, onMakeReceipt, wideDesktop = false, onOpenRelatedTab = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const K = KIND[kind];
@@ -416,6 +416,17 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
             <div className="si-toolbar">
               {canManage && <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {T("newBtn")}</button>}
               <span className="si-toolbar-gap" />
+              {kind === "grn" && onOpenRelatedTab && (
+                <DocKindSwitch
+                  lang={lang}
+                  value="goodsReceipt"
+                  onChange={onOpenRelatedTab}
+                  options={[
+                    { key: "purchase", bn: "পারচেজ বিল", en: "Purchase bills" },
+                    { key: "goodsReceipt", bn: "মাল গ্রহণ (GRN)", en: "Goods receipt (GRN)" },
+                  ]}
+                />
+              )}
               <div className="si-pills">
                 {[["active", L("চালু", "Active"), liveRows.length], ["pending", isPO ? L("বাকি আছে", "Pending") : L("বিল হয়নি", "Not billed"), pendingCount], ["invoiced", isPO ? L("ইনভয়েস হয়েছে", "Invoiced") : L("বিল হয়েছে", "Billed"), invoicedCount], ["cancelled", L("বাতিল", "Cancelled"), withState.length - liveRows.length], ["cancelledToo", L("সব (বাতিলসহ)", "All (with cancelled)"), withState.length]].map(([k, label, count]) => (
                   <button key={k} type="button" className={`pm-btn-secondary${filter === k ? " is-active" : ""}`} onClick={() => setFilter(k)}>{label} ({count})</button>

@@ -198,7 +198,7 @@ export function siCalcLine(it, isTax=true) {
   return { gross, disc, vat, total:base+vat };
 }
 
-// Bill discount reduces the taxable value, so VAT shrinks in the same ratio; adjustment and round off apply last.
+// Bill discount reduces the taxable value, so VAT shrinks in the same ratio; adjustment, round off, then loyalty redeem.
 export function siCalcTotals(items, isTax=true, extra={}) {
   let sub=0,lineDisc=0,lineVat=0;
   items.forEach(it=>{ const c=siCalcLine(it,isTax); sub+=c.gross; lineDisc+=c.disc; lineVat+=c.vat; });
@@ -209,13 +209,22 @@ export function siCalcTotals(items, isTax=true, extra={}) {
   const vat = siR2(lineVat*ratio);
   const adjustment = siR2(extra.adjustment), roundOff = siR2(extra.roundOff);
   const net = siR2(siR2(base) - siR2(billDisc) + vat);
-  const grand = siR2(net + adjustment + roundOff);
-  return { sub, disc:lineDisc+billDisc, lineDisc, billDisc, vat, net, adjustment, roundOff, grand };
+  const beforeRedeem = siR2(net + adjustment + roundOff);
+  const loyaltyRedeem = Math.min(Math.max(siN2(extra.loyaltyRedeem), 0), Math.max(beforeRedeem, 0));
+  const grand = siR2(beforeRedeem - loyaltyRedeem);
+  return { sub, disc:lineDisc+billDisc, lineDisc, billDisc, vat, net, adjustment, roundOff, loyaltyRedeem, grand };
 }
 
-export const siInvoiceExtras = (inv) => ({
-  billDiscPerc: inv?.billDiscPerc, billDiscAmt: inv?.billDiscAmt, adjustment: inv?.adjustment, roundOff: inv?.roundOff,
-});
+/** redeemValue = shop currency per loyalty point (0 = no live redeem from pts on the form). */
+export const siInvoiceExtras = (inv, redeemValue = 0) => {
+  const pts = Math.max(0, Math.floor(siN2(inv?.loyaltyRedeemPts ?? inv?.loyaltyRedeemPoints)));
+  const fromPts = redeemValue > 0 && pts ? siR2(pts * redeemValue) : 0;
+  const stored = siN2(inv?.loyaltyRedeemAmount);
+  return {
+    billDiscPerc: inv?.billDiscPerc, billDiscAmt: inv?.billDiscAmt, adjustment: inv?.adjustment, roundOff: inv?.roundOff,
+    loyaltyRedeem: fromPts || stored,
+  };
+};
 
 // ── Print / PDF Generator ──
 export const siEscHtml = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
@@ -252,7 +261,7 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   // Delivery note keeps amount columns, but VAT/Tax is not applied.
   const effectiveTax = isTax && !isDelivery;
   const cur = invoice.currency || (isBn ? "৳" : "AED");
-  const { sub, lineDisc, vat, grand, billDisc, adjustment, roundOff } = siCalcTotals(invoice.items||[], effectiveTax, siInvoiceExtras(invoice));
+  const { sub, lineDisc, vat, grand, billDisc, adjustment, roundOff, loyaltyRedeem } = siCalcTotals(invoice.items||[], effectiveTax, siInvoiceExtras(invoice));
   const balance = grand - (invoice.amountPaid||0);
   const paidAmt = siN2(invoice.amountPaid);
   const payLabel = SI_PAY[invoice.paymentMethod]?.[lang] || invoice.paymentMethod || "";
@@ -265,10 +274,12 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const totalsLine = (label, value) => `<div class="totals-row"><span class="tl">${label}</span><span class="tv">${value}</span></div>`;
   const printDiscount = ds.printDiscount !== false;
   const printRoundOff = ds.printRoundOff !== false;
+  const redeemPts = Math.max(0, Math.floor(siN2(invoice.loyaltyRedeemPoints)));
   const extraRowsHTML = [
     printDiscount ? totalsLine(`${isBn?"বিলের ছাড়":"Bill Discount"}${siN2(invoice.billDiscPerc)>0?` (${invoice.billDiscPerc}%)`:""}`, moneyTxt(billDisc, "-")) : "",
     totalsLine(isBn?"সমন্বয়":"Adjustment", moneyTxt(adjustment, "+")),
     printRoundOff ? totalsLine("Round Off", moneyTxt(roundOff, "+")) : "",
+    loyaltyRedeem > 0.009 ? totalsLine(`${isBn?"লয়্যালটি রিডিম":"Loyalty redeem"}${redeemPts ? ` (${redeemPts} pts)` : ""}`, moneyTxt(loyaltyRedeem, "-")) : "",
   ].join("");
   // Reference, salesman, delivery and credit details print inside the payment / validity / delivery box
   // (no separate line or boxes above the items).

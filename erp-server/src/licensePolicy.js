@@ -16,13 +16,32 @@ export function isInGrace(expiresAt, graceMs, now = Date.now()) {
   return t < now && t + graceMs >= now;
 }
 
-export function entitlementOf(row, { revokedIds = new Set(), graceMs = LICENSE_GRACE_MS_DEFAULT, now = Date.now() } = {}) {
+/** Operator-set license-level states (license_status table). Revoked is terminal. */
+export const LICENSE_ADMIN_STATUSES = ["suspended", "revoked"];
+
+/** Allowed operator transitions: current license-level status -> action -> next status. */
+export function nextLicenseAdminStatus(current, action) {
+  const from = current || "active";
+  if (from === "revoked") return null;
+  if (action === "suspend") return from === "active" ? "suspended" : null;
+  if (action === "reactivate") return from === "suspended" ? "active" : null;
+  if (action === "revoke") return "revoked";
+  return null;
+}
+
+export function entitlementOf(
+  row,
+  { revokedIds = new Set(), licenseStatuses = new Map(), graceMs = LICENSE_GRACE_MS_DEFAULT, now = Date.now() } = {}
+) {
   if (!row) return null;
-  const revokedNow = revokedIds.has(row.licenseId) || row.status === "revoked";
+  const adminStatus = licenseStatuses.get(row.licenseId) || null;
+  const revokedNow = revokedIds.has(row.licenseId) || row.status === "revoked" || adminStatus === "revoked";
+  const suspendedNow = !revokedNow && (row.status === "suspended" || adminStatus === "suspended");
   const expired = isExpired(row.expiresAt, graceMs, now);
   const grace = !revokedNow && isInGrace(row.expiresAt, graceMs, now);
   let state = "active";
   if (revokedNow) state = "revoked";
+  else if (suspendedNow) state = "suspended";
   else if (row.status === "deactivated" || row.status === "replaced") state = row.status;
   else if (expired) state = "expired";
   else if (grace) state = "grace";

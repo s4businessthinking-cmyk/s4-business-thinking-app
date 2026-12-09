@@ -6,7 +6,7 @@
 // - job cards (service): serialNo of the customer's item, with the job status
 // A serial's status is its latest event; nothing is assumed between documents (a purchased serial is not reported
 // as "in stock" unless a document says so). Invoice numbering serials (SI-0001...) are not product serials.
-import { dayOf, isLive } from "./reportFilters.js";
+import { dayOf, isLiveInList } from "./reportFilters.js";
 import { splitSerials } from "../sales-invoice/serialRules.js";
 
 const LIVE_BILL = ["confirmed", "paid", "partial"];
@@ -39,7 +39,7 @@ export function buildSerialRegistry(data, { shopId = "" } = {}) {
     bySerial.get(key).events.push(e);
   };
   const lines = (list, col, kind, okStatus, dateOf, partyOf, noOf) => (list || []).forEach((doc) => {
-    if (!isLive(doc, shopId) || !okStatus(doc)) return;
+    if (!isLiveInList(doc, shopId, list) || !okStatus(doc)) return;
     (doc.items || []).forEach((it) => {
       if (!it?.serialNo) return;
       splitSerials(it.serialNo).forEach((serial) => add(serial, { kind, date: dateOf(doc), no: noOf(doc), col, docId: doc.id, party: partyOf(doc) || "", productId: it.productId || "", productName: it.name || "", productCode: it.code || "", detail: doc.invoiceNo && col.endsWith("Returns") ? doc.invoiceNo : "" }));
@@ -54,7 +54,7 @@ export function buildSerialRegistry(data, { shopId = "" } = {}) {
   lines(data?.purchaseReturns, "purchaseReturns", "purchaseReturn", (d) => d.status !== "cancelled", (d) => d.returnDate, (d) => d.partyName, (d) => d.returnNo || "");
 
   (data?.warrantyClaims || []).forEach((c) => {
-    if (!isLive(c, shopId) || c.status === "cancelled") return;
+    if (!isLiveInList(c, shopId, data?.warrantyClaims) || c.status === "cancelled") return;
     // BW04: serial out = customer unit; serial in = company replacement (may differ).
     const outSerial = c.serialNo;
     const inSerial = c.replacedSerialNo || c.serialNo;
@@ -80,7 +80,7 @@ export function buildSerialRegistry(data, { shopId = "" } = {}) {
   });
 
   (data?.jobOrders || []).forEach((j) => {
-    if (!isLive(j, shopId) || j.status === "cancelled" || !j.serialNo) return;
+    if (!isLiveInList(j, shopId, data?.jobOrders) || j.status === "cancelled" || !j.serialNo) return;
     const hist = Array.isArray(j.statusHistory) ? j.statusHistory : [];
     const lastAt = hist.length ? hist[hist.length - 1].at : "";
     add(j.serialNo, { kind: "service", date: lastAt || j.jobDate || j.createdAt, no: j.jobNo || "", col: "jobOrders", docId: j.id, party: j.customerName || "", productId: "", productName: j.itemDesc || "", productCode: "", detail: j.status || "" });

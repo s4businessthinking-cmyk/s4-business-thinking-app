@@ -50,6 +50,7 @@ const STUBS = {
     export const auth = globalThis.__auth;
     export const db = {};
     export const generateInviteCode = () => "CODE";
+    export const INVITE_CODE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
     export const FIREBASE_READY = true;
   `,
 };

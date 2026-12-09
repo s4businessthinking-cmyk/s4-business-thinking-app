@@ -44,8 +44,38 @@ Dry-run categories:
 - `would_deny` — ledger exists but expired/revoked; renew or fix before customer is locked
 - `no_ledger` — no server row yet; still allowed (pilot compat) until they activate online
 
-## Emergency revoke
+## Suspend / reactivate / revoke (no restart)
 
+Vendor Desk: open the lead, section **License control**, write the reason, press Suspend / Reactivate / Revoke.
+The reason and the action are stored in `license_events` (`admin_suspend`, `admin_reactivate`, `admin_revoke`).
+
+API (operator token only):
+
+```bash
+curl -X POST https://erp.s4businessthinking.com/v1/admin/license-status \
+  -H "Authorization: Bearer $S4_ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"licenseId":"S4-...","action":"suspend","reason":"Invoice INV-12 overdue"}'
+curl "https://erp.s4businessthinking.com/v1/admin/license-events?licenseId=S4-..." \
+  -H "Authorization: Bearer $S4_ADMIN_TOKEN"
+```
+
+Rules:
+
+| From | suspend | reactivate | revoke |
+|---|---|---|---|
+| active | suspended | refused (412) | revoked |
+| suspended | refused (412) | active | revoked |
+| revoked | refused | refused | refused |
+
+Effect with `S4_LICENSE_ENFORCE=1`: `/v1/db/*`, backup export/restore and realtime listeners return
+`permission-denied` for that shop (realtime re-checks at most every 30 s per connection). Device
+heartbeat / re-activate is refused while suspended or revoked, and `/v1/license/pull` does not hand out the key.
+Offline use on the device continues until the signed key itself expires; the status takes effect on the
+next sync. Revoked is final: issue a new key for a new license ID.
+
+## Emergency revoke (env list, legacy)
+
+Still supported. Prefer the API above (no restart, audited).
 Set `S4_REVOKED_LICENSE_IDS=id1,id2` in erp-server `.env`, recreate container:
 
 ```bash

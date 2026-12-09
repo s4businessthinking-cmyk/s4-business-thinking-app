@@ -7,7 +7,7 @@
 // - "acc:<account>": a journal account that the P&L counts (reports/journalPl.js, with the chart-of-accounts nature).
 // Actuals use the same documents and rules as the P&L: live documents of the shop only, drafts and cancelled left out.
 // Nothing is forecast: a month with no budget is 0 and a month not yet over shows what has been booked so far.
-import { n, r2, dayOf, inRange, isLive } from "../reports/reportFilters.js";
+import { n, r2, dayOf, inRange, filterLive } from "../reports/reportFilters.js";
 import { journalPlByAccount } from "../reports/journalPl.js";
 
 const clean = (v) => String(v ?? "").trim();
@@ -84,7 +84,7 @@ export function budgetLineProblem(line, lines = []) {
 export function budgetActuals(lines, { months = [], plByMonth = [], expenses = [], vouchers = [], shopId = "", natureOf = null } = {}) {
   const fyFrom = months[0]?.from || "", fyTo = months[months.length - 1]?.to || "";
   const monthOf = (day) => months.findIndex((m) => day >= m.from && day <= m.to);
-  const liveExp = (expenses || []).filter((e) => isLive(e, shopId) && e.status !== "cancelled" && inRange(dayOf(e.expenseDate), fyFrom, fyTo));
+  const liveExp = filterLive(expenses, shopId, (e) => e.status !== "cancelled" && inRange(dayOf(e.expenseDate), fyFrom, fyTo));
   const journal = months.map((m) => journalPlByAccount(vouchers, shopId, m.from, m.to, natureOf));
   const out = new Map();
   lines.forEach((l) => {

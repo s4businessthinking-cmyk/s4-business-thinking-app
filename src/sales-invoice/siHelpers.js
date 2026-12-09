@@ -119,7 +119,7 @@ export function siEmptyForm() {
     deliveryNoteNo:"", vehicleNo:"",
     note:"",
     refNo:"", salesmanId:"", salesmanName:"", currency:"AED", exchangeRate:"", stockLocation:"main", stockLocationName:"Main",
-    billDiscPerc:"", billDiscAmt:"", adjustment:"", adjustmentReasonId:"", adjustmentReason:"", roundOff:"", creditDays:"", hideCodeInPrint:false,
+    billDiscPerc:"", billDiscAmt:"", adjustment:"", adjustmentReasonId:"", adjustmentReason:"", roundOff:"", loyaltyRedeemPts:"", creditDays:"", hideCodeInPrint:false,
     validUntil:"",
   };
 }

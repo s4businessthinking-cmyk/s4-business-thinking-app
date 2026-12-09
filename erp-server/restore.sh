@@ -19,18 +19,31 @@ ENCRYPT_KEY_FILE="${S4_BACKUP_ENCRYPT_KEY_FILE:-}"
 WORK="$FILE"
 TMP_DEC=""
 if [[ "$FILE" == *.enc ]]; then
-  [ -n "$ENCRYPT_KEY_FILE" ] && [ -f "$ENCRYPT_KEY_FILE" ] || {
-    echo "encrypted backup requires S4_BACKUP_ENCRYPT_KEY_FILE" >&2
-    exit 1
-  }
+  BACKUP_DIR_FOR_KEY="${S4_BACKUP_DIR:-$BASE/backups}"
+  ASSERT_KEY="${S4_BACKUP_ENCRYPT_ASSERT:-$APP_DIR/scripts/assert-backup-encrypt-key.js}"
+  if [ -f "$ASSERT_KEY" ]; then
+    node "$ASSERT_KEY" "$ENCRYPT_KEY_FILE" "$BACKUP_DIR_FOR_KEY" || exit 1
+  else
+    [ -n "$ENCRYPT_KEY_FILE" ] && [ -f "$ENCRYPT_KEY_FILE" ] || {
+      echo "encrypted backup requires S4_BACKUP_ENCRYPT_KEY_FILE" >&2
+      exit 1
+    }
+  fi
   TMP_DEC="$(mktemp /tmp/s4-restore-dec-XXXXXX.sql.gz)"
   openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-    -in "$FILE" -out "$TMP_DEC" -pass "file:$ENCRYPT_KEY_FILE"
+    -in "$FILE" -out "$TMP_DEC" -pass "file:$ENCRYPT_KEY_FILE" || {
+    echo "decrypt failed — wrong key or damaged archive" >&2
+    exit 1
+  }
   WORK="$TMP_DEC"
 fi
 
 gzip -t "$WORK" || { echo "backup file is damaged (gzip check failed)" >&2; exit 1; }
-zcat "$WORK" | grep -q 'CREATE TABLE `documents`' || { echo "not an S4 ERP database backup" >&2; exit 1; }
+set +o pipefail
+SCHEMA_OK=0
+zcat "$WORK" | grep -qE 'CREATE TABLE .documents.' && SCHEMA_OK=1
+set -o pipefail
+[ "$SCHEMA_OK" -eq 1 ] || { echo "not an S4 ERP database backup" >&2; exit 1; }
 
 get() { grep -E "^$1=" "$ENV" | head -1 | cut -d= -f2-; }
 CNF=$(mktemp)

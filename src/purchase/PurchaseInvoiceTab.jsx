@@ -53,7 +53,7 @@ import { usePiCheque } from "./usePiCheque.js";
 import { createPiNumbering } from "./piNumbering.js";
 import { usePiData } from "./usePiData.js";
 
-export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vendors, products, shop, toast, isDesktop, syncRefreshKey=0, wideDesktop=false, onOpenProductMaster, productFromMaster=null, onOpenChequePrinter, chequeHandoverRequest=null, onChequeHandoverHandled, openNewRequest=0, openNewVendor=null, onOpenNewHandled, voucherRequest=0, onVoucherHandled, onShopUpdated, purchaseSource=null, onPurchaseSourceHandled, openInvoiceId=null, onOpenInvoiceHandled, onProductPatched, onStartReturn }) {
+export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vendors, products, shop, toast, isDesktop, syncRefreshKey=0, wideDesktop=false, onOpenProductMaster, productFromMaster=null, onOpenChequePrinter, chequeHandoverRequest=null, onChequeHandoverHandled, openNewRequest=0, openNewVendor=null, onOpenNewHandled, voucherRequest=0, onVoucherHandled, onShopUpdated, purchaseSource=null, onPurchaseSourceHandled, openInvoiceId=null, onOpenInvoiceHandled, onProductPatched, onStartReturn, onOpenRelatedTab = null }) {
   const authSyncReady = useFirebaseAuthReady();
   const isOwner = profile?.role==="owner";
   const perms = { ...DEFAULT_PERMISSIONS, ...(profile?.permissions || {}) };
@@ -222,7 +222,15 @@ export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vend
   const [piPending,setPiPending] = useState(false);
   const piPendingCount = useMemo(() => pendingRows(piVisibleInvoices, { kind:"purchase", asOf:(()=>{ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; })() }).length, [piVisibleInvoices]);
   const piListFilter = { from:piFrom, setFrom:setPiFrom, to:piTo, setTo:setPiTo, counts:piStatusCounts, summary:piViewSum,
-    pending:piPending, setPending:setPiPending, pendingCount:piPendingCount, visible:piVisibleInvoices };
+    pending:piPending, setPending:setPiPending, pendingCount:piPendingCount, visible:piVisibleInvoices,
+    kindSwitch: onOpenRelatedTab ? {
+      value: "purchase",
+      options: [
+        { key: "purchase", bn: "পারচেজ বিল", en: "Purchase bills" },
+        { key: "goodsReceipt", bn: "মাল গ্রহণ (GRN)", en: "Goods receipt (GRN)" },
+      ],
+      onChange: onOpenRelatedTab,
+    } : null };
   const piKPIs = useMemo(() => piVisibleInvoices.reduce((a,inv)=>{ a.total++; if (inv.status==="cancelled"||inv.status==="draft"||isBranchTransferBill(inv)) return a; if (!isOpeningBill(inv)) a.amount+=inv.grandTotal||0; a.paid+=inv.amountPaid||0; a.due+=inv.balanceDue||0; return a; },{ total:0,amount:0,paid:0,due:0 }), [piVisibleInvoices]);
 
   const totals=piCalcTotals(piLines, { adjustment:piForm.adjustment });

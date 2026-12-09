@@ -300,6 +300,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           onOpenInvoiceHandled={()=>setGlobalOpenPurchaseInvoiceId(null)}
           onStartReturn={(isOwner||can("manageReturns")) ? (inv)=>{ setGlobalOpenReturnInvoiceId(inv.id); setTab("purchaseReturn"); } : undefined}
           onProductPatched={patchProductInList}
+          onOpenRelatedTab={(isOwner||can("managePurchase")) ? ((k) => setTabState(k)) : undefined}
         />
       )}
 
@@ -310,7 +311,8 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} makeNo={makeShopNo} leaveGuard={billLeaveGuard}
           incoming={tab==="goodsReceipt"?grnIncoming:null} onIncomingHandled={()=>setGrnIncoming(null)}
           onMakePurchase={(k,doc,lines)=>{ setPurchaseSource({ kind:k, doc, lines, at:Date.now() }); setTabState("purchase"); }}
-          onMakeReceipt={(doc,lines)=>{ setGrnIncoming({ doc, lines, at:Date.now() }); setTabState("goodsReceipt"); }} />
+          onMakeReceipt={(doc,lines)=>{ setGrnIncoming({ doc, lines, at:Date.now() }); setTabState("goodsReceipt"); }}
+          onOpenRelatedTab={tab==="goodsReceipt" ? ((k) => setTabState(k === "purchase" ? "purchase" : "goodsReceipt")) : undefined} />
       )}
 
       {tab==="purchase"&&!canStaffSupplierArea&&(
@@ -352,6 +354,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           } : undefined}
           productFromMaster={pmPickForSales}
           onCustomerCreated={(created) => setCustomers((prev) => mergePartyRow(prev, created, "customerName"))}
+          onOpenRelatedTab={(tab==="sales"||tab==="delivery") ? ((k) => setTabState(k)) : undefined}
         />
       )}
 

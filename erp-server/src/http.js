@@ -269,6 +269,19 @@ export function createHttpServer({ cfg, auth, store, pinReset, license, trialDev
       abuseLimit(`admin-license-dryrun:${clientIp(req)}`, 30, 15 * 60 * 1000);
       return license.adminLicenseDryRun(req);
     },
+    // Operator suspend / reactivate / revoke. Persistent + audited in license_events.
+    "POST /v1/admin/license-status": async (req, body) => {
+      abuseLimit(`admin-license-status:${clientIp(req)}`, 30, 15 * 60 * 1000);
+      return license.adminSetLicenseStatus(req, body || {});
+    },
+    "GET /v1/admin/license-events": async (req) => {
+      abuseLimit(`admin-license-events:${clientIp(req)}`, 60, 15 * 60 * 1000);
+      const url = new URL(req.url, "http://x");
+      return license.adminLicenseEvents(req, {
+        licenseId: url.searchParams.get("licenseId"),
+        limit: url.searchParams.get("limit"),
+      });
+    },
     // S4 vendor sales CRM (operator-only; not merchant shop CRM).
     "GET /v1/admin/vendor-leads": async (req) => {
       abuseLimit(`admin-vendor-leads:${clientIp(req)}`, 120, 15 * 60 * 1000);

@@ -407,9 +407,10 @@ export async function backfillPartyCodes(shopId, kind, records = []) {
 }
 
 // Global keyboard shortcuts per menu tab, shown beside the name in the desktop sidebar.
+// Tradeasy map: src/app/tradeasyShortcuts.js (F2–F6, Ctrl+O/U/L/E/Q/P/D/K/B, Ctrl+F1/F12…).
 // Desktop PI/SI bill window (wide form): Ctrl+S save · Ctrl+Shift+S draft · F7 search bill · Ctrl+N new · Ctrl+P print · Ctrl+E edit · F8–F10 line tools · Home party · Purchase Options Ctrl+Shift+O.
 // Against-invoice receipt/payment window: Ctrl+S save · F7 find voucher.
-export const TAB_SHORTCUT_KEYS = { products:"F2", purchase:"F3", sales:"F4", vendors:"Ctrl+O", customers:"Ctrl+U", globalLedger:"Ctrl+L" };
+export { TAB_SHORTCUT_KEYS } from "./tradeasyShortcuts.js";
 
 export function pushOrdersNow() {
   const off = window.S4Offline;

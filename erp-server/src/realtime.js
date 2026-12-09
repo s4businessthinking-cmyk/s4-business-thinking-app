@@ -8,8 +8,10 @@ import { matchesQuery } from "./query.js";
 import { createMutex } from "./util.js";
 
 const CTX_TTL_MS = 5000;
+// License state (suspend / revoke / expiry) is re-checked at most this often per connection.
+const ENTITLE_TTL_MS = 30000;
 
-export function attachRealtime({ server, store, auth, path = "/v1/realtime" }) {
+export function attachRealtime({ server, store, auth, license = null, path = "/v1/realtime" }) {
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload: 256 * 1024,
@@ -27,7 +29,7 @@ export function attachRealtime({ server, store, auth, path = "/v1/realtime" }) {
   });
 
   wss.on("connection", (ws) => {
-    const conn = { ws, uid: null, subs: new Map(), ctx: null, ctxAt: 0, pending: new Map(), alive: true };
+    const conn = { ws, uid: null, subs: new Map(), ctx: null, ctxAt: 0, entitledAt: 0, pending: new Map(), alive: true };
     conns.add(conn);
 
     const send = (msg) => {
@@ -66,6 +68,7 @@ export function attachRealtime({ server, store, auth, path = "/v1/realtime" }) {
           }
           conn.uid = claims.sub;
           conn.ctx = null;
+          conn.entitledAt = 0;
           clearTimeout(authTimer);
           send({ t: "ready", uid: conn.uid });
           return;
@@ -80,6 +83,7 @@ export function attachRealtime({ server, store, auth, path = "/v1/realtime" }) {
         }
         if (msg.t === "sub") {
           if (conn.subs.size >= 200) throw Object.assign(new Error("too many listeners"), { code: "resource-exhausted" });
+          await assertEntitled(conn);
           let sub;
           let docs;
           if (msg.doc) {
@@ -126,6 +130,22 @@ export function attachRealtime({ server, store, auth, path = "/v1/realtime" }) {
       conn.ctxAt = Date.now();
     }
     return conn.ctx;
+  };
+
+  // Same gate as /v1/db/*: with S4_LICENSE_ENFORCE=1 a suspended, revoked or expired shop gets no data here either.
+  const assertEntitled = async (conn) => {
+    if (!license?.assertShopEntitled) return;
+    if (conn.entitledAt && Date.now() - conn.entitledAt < ENTITLE_TTL_MS) return;
+    await license.assertShopEntitled(conn.uid);
+    conn.entitledAt = Date.now();
+  };
+
+  const dropSubsNotEntitled = (conn, error) => {
+    for (const subId of conn.subs.keys()) {
+      conn.send({ t: "err", id: subId, code: error.code || "permission-denied", message: error.message });
+    }
+    conn.subs.clear();
+    conn.pending.clear();
   };
 
   const flush = (conn) => {
@@ -202,6 +222,12 @@ export function attachRealtime({ server, store, auth, path = "/v1/realtime" }) {
         else s.buffered?.push(evt);
       }
       if (!relevant.length) continue;
+      try {
+        await assertEntitled(conn);
+      } catch (error) {
+        dropSubsNotEntitled(conn, error);
+        continue;
+      }
       let ctx;
       try {
         ctx = await contextFor(conn);

@@ -4,6 +4,23 @@ import React from "react";
 import { LIVE } from "../utils/docStatusFilter.js";
 import DateField from "./DateField.jsx";
 
+/** Document-kind switch (e.g. Sales bills ↔ Delivery notes) — P1-13 filters, not separate menus. */
+export function DocKindSwitch({ options = [], value, onChange, lang = "en" }) {
+  if (!options.length) return null;
+  const bn = lang === "bn";
+  return (
+    <div className="si-pills" role="tablist" aria-label={bn ? "ডকুমেন্ট ধরন" : "Document kind"}>
+      {options.map((o) => (
+        <button key={o.key} type="button" role="tab" aria-selected={value === o.key}
+          className={`pm-btn-secondary${value === o.key ? " is-active" : ""}`}
+          onClick={() => { if (value !== o.key) onChange?.(o.key); }}>
+          {bn ? o.bn : o.en}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function DocStatusPills({ statuses = {}, value = "ALL", onChange, counts = null, lang = "en", allLabel }) {
   const bn = lang === "bn";
   const count = (k) => (counts && counts[k] ? ` (${counts[k]})` : counts ? " (0)" : "");

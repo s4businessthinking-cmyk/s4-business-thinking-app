@@ -8,6 +8,7 @@ import NotificationBell from "../dashboard/NotificationBell.jsx";
 import PrintSettingsWindow from "../print/PrintSettingsWindow.jsx";
 import { ShopSetupWizard } from "../auth/AuthScreens.jsx";
 import SideMenuGroups from "../dashboard/SideMenuGroups.jsx";
+import { menuHighlightKey } from "../dashboard/menuGroups.js";
 import { shopNeedsSetup } from "../offline/shopService";
 import DateField from "../components/DateField.jsx";
 import CompanyFileSwitcher from "../branch-transfer/CompanyFileSwitcher.jsx";
@@ -173,10 +174,11 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
               colors={{ head:th.txtPrimary, headBg:th.bgInp, line:th.borderMid }}
               renderItem={(k,label)=>{
                 const branchSales = String(k).startsWith("sales@branch:");
+                const active = !branchSales && (tab === k || menuHighlightKey(tab) === k);
                 return (
-                <button style={{ ...s.sideTab, padding: branchSales ? "10px 12px" : "8px 12px", fontSize: branchSales ? 13 : undefined, fontWeight: branchSales ? 850 : undefined, ...(tab===k&&!branchSales?s.sideTabA:{}), ...(branchSales&&tab==="sales"?s.sideTabA:{}) }} onClick={()=> (branchSales ? selectFromMenu(k) : setTab(k))}>
+                <button style={{ ...s.sideTab, padding: branchSales ? "10px 12px" : "8px 12px", fontSize: branchSales ? 13 : undefined, fontWeight: branchSales ? 850 : undefined, ...(active?s.sideTabA:{}), ...(branchSales&&tab==="sales"?s.sideTabA:{}) }} onClick={()=> (branchSales ? selectFromMenu(k) : setTab(k))}>
                   <span style={{ flex:1, textAlign:"left" }}>{label}</span>
-                  {TAB_SHORTCUT_KEYS[k]&&<span style={{ ...s.sideKey, ...(tab===k?s.sideKeyA:{}) }}>{TAB_SHORTCUT_KEYS[k]}</span>}
+                  {TAB_SHORTCUT_KEYS[k]&&<span style={{ ...s.sideKey, ...(active?s.sideKeyA:{}) }}>{TAB_SHORTCUT_KEYS[k]}</span>}
                   {((isOwner&&k==="owner")||(!isOwner&&k==="shop"))&&unread>0&&<span style={s.sideBadge}>{unread}</span>}
                 </button>
               );}} />
@@ -266,7 +268,8 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
           unreadKey={isOwner?"owner":"shop"} unread={unread}
           lang={lang} theme={theme}
           personName={profile.personName||""} roleLabel={isOwner?t.ownerLabel:(profile.position||t.salesmanLabel)}
-          shopName={localShop?.companyName||""} syncState={syncState} onLogout={handleLogout} />
+          shopName={localShop?.companyName||""} syncState={syncState} onLogout={handleLogout}
+          shortcuts={TAB_SHORTCUT_KEYS} />
       )}
 
       {orderReceive&&(()=>{

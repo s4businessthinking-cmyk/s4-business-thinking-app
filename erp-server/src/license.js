@@ -5,6 +5,7 @@ import {
   entitlementOf as entitlementOfRow,
   buildLicenseEnforceDryRun,
   isExpired,
+  nextLicenseAdminStatus,
 } from "./licensePolicy.js";
 
 function adminTokenMatches(expected, provided) {
@@ -28,9 +29,37 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
   );
   const graceMs = Number(cfg.licenseGraceMs || LICENSE_GRACE_MS_DEFAULT);
   const enforce = cfg.licenseEnforce === true;
-  const policyOpts = () => ({ revokedIds: revoked, graceMs });
+  const policyOpts = (licenseStatuses = new Map()) => ({ revokedIds: revoked, licenseStatuses, graceMs });
 
-  const entitlementOf = (row) => entitlementOfRow(row, policyOpts());
+  const entitlementOf = (row, licenseStatuses) => entitlementOfRow(row, policyOpts(licenseStatuses));
+
+  /** Operator-set suspended/revoked status per licenseId (license_status table). */
+  async function licenseStatusesFor(rows) {
+    const out = new Map();
+    if (!db.getLicenseStatus) return out;
+    const ids = [...new Set(rows.map((r) => String(r?.licenseId || "")).filter(Boolean))];
+    for (const id of ids) {
+      const st = await db.getLicenseStatus(id);
+      if (st?.status) out.set(id, st.status);
+    }
+    return out;
+  }
+
+  async function entitlementsOf(rows) {
+    const statuses = await licenseStatusesFor(rows);
+    return rows.map((row) => entitlementOf(row, statuses));
+  }
+
+  async function adminStatusOf(licenseId) {
+    if (!licenseId || !db.getLicenseStatus) return null;
+    return (await db.getLicenseStatus(licenseId))?.status || null;
+  }
+
+  async function assertLicenseUsable(licenseId) {
+    const st = await adminStatusOf(licenseId);
+    if (revoked.has(licenseId) || st === "revoked") fail("permission-denied", "license revoked");
+    if (st === "suspended") fail("permission-denied", "license suspended. Contact S4 support.");
+  }
 
   return {
     requireAdmin(req) {
@@ -48,8 +77,49 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
       return {
         ok: true,
         count: rows.length,
-        activations: rows.map(entitlementOf),
+        activations: await entitlementsOf(rows),
       };
+    },
+
+    /**
+     * Operator suspend / reactivate / revoke for a whole licenseId. Persistent (survives restart),
+     * audited in license_events, and not overridable by device heartbeats. Revoked is terminal.
+     */
+    async adminSetLicenseStatus(req, body = {}) {
+      this.requireAdmin(req);
+      const licenseId = String(body.licenseId || "").trim();
+      const action = String(body.action || "").trim();
+      const reason = String(body.reason || "").trim().slice(0, 500);
+      if (!licenseId || licenseId.length > 128) fail("invalid-argument", "licenseId is required");
+      if (!["suspend", "reactivate", "revoke"].includes(action)) {
+        fail("invalid-argument", "action must be one of: suspend, reactivate, revoke");
+      }
+      if (!reason) fail("invalid-argument", "reason is required");
+      const current = (await adminStatusOf(licenseId)) || "active";
+      const next = nextLicenseAdminStatus(current, action);
+      if (!next) fail("failed-precondition", `Cannot ${action} a license that is ${current}.`);
+
+      const now = new Date().toISOString();
+      await db.setLicenseStatus({ licenseId, status: next, reason, updatedBy: "s4-admin", updatedAt: now });
+      await db.insertLicenseEvent({
+        id: randomUUID(),
+        licenseId,
+        activationId: null,
+        eventType: `admin_${action}`,
+        uid: "s4-admin",
+        detail: { from: current, to: next, reason },
+        createdAt: now,
+      });
+      return { ok: true, licenseId, previousStatus: current, licenseStatus: next, reason, updatedAt: now };
+    },
+
+    async adminLicenseEvents(req, { licenseId, limit } = {}) {
+      this.requireAdmin(req);
+      const id = String(licenseId || "").trim();
+      if (!id) fail("invalid-argument", "licenseId is required");
+      const statusDetail = await db.getLicenseStatus(id);
+      const events = await db.listLicenseEvents(id, limit);
+      return { ok: true, licenseId: id, licenseStatus: statusDetail?.status || "active", statusDetail, events };
     },
 
     /** Read-only: what S4_LICENSE_ENFORCE=1 would do per shop. Does not enable enforce. */
@@ -62,10 +132,11 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
         if (!shopId) continue;
         activationsByShopId.set(shopId, await db.listActiveLicenseActivationsByShop(shopId));
       }
+      const statuses = await licenseStatusesFor([...activationsByShopId.values()].flat());
       return buildLicenseEnforceDryRun({
         shops,
         activationsByShopId,
-        opts: policyOpts(),
+        opts: policyOpts(statuses),
       });
     },
 
@@ -74,14 +145,16 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
       if (!id) return { ok: false, reason: "LICENSE_ID_REQUIRED" };
       const active = await db.listActiveLicenseActivations(id);
       const shopActive = shopId ? await db.listActiveLicenseActivationsByShop(String(shopId)) : [];
+      const adminStatus = await adminStatusOf(id);
       return {
         ok: true,
         licenseId: id,
-        revoked: revoked.has(id),
+        revoked: revoked.has(id) || adminStatus === "revoked",
+        suspended: adminStatus === "suspended",
         checkedAt: new Date().toISOString(),
         activeDeviceCount: active.length,
-        activations: active.map(entitlementOf),
-        shopActivations: shopActive.map(entitlementOf),
+        activations: await entitlementsOf(active),
+        shopActivations: await entitlementsOf(shopActive),
         enforce,
         graceMs,
       };
@@ -162,6 +235,12 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
         return { ok: true, found: false, deviceId: id, deviceFingerprint: fp };
       }
 
+      // Never hand out a key the operator has suspended or revoked.
+      const pulledStatus = await adminStatusOf(licenseId);
+      if (licenseId && (revoked.has(licenseId) || pulledStatus === "suspended" || pulledStatus === "revoked")) {
+        return { ok: true, found: false, blocked: true, deviceId: id, deviceFingerprint: fp };
+      }
+
       return {
         ok: true,
         found: true,
@@ -186,7 +265,7 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
       if (!licenseId || !deviceId || !deviceFingerprint) {
         fail("invalid-argument", "licenseId, deviceId and deviceFingerprint are required");
       }
-      if (revoked.has(licenseId)) fail("permission-denied", "license revoked");
+      await assertLicenseUsable(licenseId);
 
       const maxDevices = asInt(body.maxDevices, 1);
       const maxUsers = body.maxUsers == null || body.maxUsers === "" ? null : asInt(body.maxUsers, null);
@@ -284,7 +363,7 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
         licenseId,
         shopId: boundShopId,
         deviceId,
-        state: entitlementOf(saved).state,
+        state: (await entitlementsOf([saved]))[0].state,
         maxDevices,
         activeDeviceCount,
         activatedAt: saved.activatedAt,
@@ -336,7 +415,7 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
       const id = String(shopId || "");
       if (!id) return;
       const rows = await db.listActiveLicenseActivationsByShop(id);
-      const live = rows.map(entitlementOf).filter((e) => e.state === "active" || e.state === "grace");
+      const live = (await entitlementsOf(rows)).filter((e) => e.state === "active" || e.state === "grace");
       if (!live.length) return;
       const maxUsers = live.map((e) => e.maxUsers).find((n) => n != null && n >= 1);
       if (maxUsers == null) return;
@@ -354,7 +433,7 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
       const parent = String(parentShopId || "");
       if (!parent) return;
       const rows = await db.listActiveLicenseActivationsByShop(parent);
-      const live = rows.map(entitlementOf).filter((e) => e.state === "active" || e.state === "grace");
+      const live = (await entitlementsOf(rows)).filter((e) => e.state === "active" || e.state === "grace");
       if (!live.length) return;
       const maxBranches = live.map((e) => e.maxBranches).find((n) => n != null && n >= 1);
       if (maxBranches == null) return;
@@ -380,9 +459,10 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
         return { ok: true, enforced: true, reason: "NO_SERVER_LICENSE_COMPAT" };
       }
 
-      const live = rows.map(entitlementOf).filter((e) => e.state === "active" || e.state === "grace");
+      const entitlements = await entitlementsOf(rows);
+      const live = entitlements.filter((e) => e.state === "active" || e.state === "grace");
       if (!live.length) {
-        const top = entitlementOf(rows[0]);
+        const top = entitlements[0];
         fail("permission-denied", `Shop license is ${top.state}. Renew or contact S4 support.`);
       }
       return { ok: true, enforced: true, entitlement: live[0] };

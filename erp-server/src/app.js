@@ -34,7 +34,7 @@ export async function startServer(cfg) {
   const trialDevices = createTrialDeviceService({ db, cfg, vendorDeskSync });
   const vendorCrm = createVendorCrmService({ license, db, cfg });
   const server = createHttpServer({ cfg, auth, store, pinReset, license, trialDevices, vendorCrm });
-  const realtime = attachRealtime({ server, store, auth });
+  const realtime = attachRealtime({ server, store, auth, license });
   const autoRemindersJob = startAutoRemindersJob({ db, cfg });
 
   await new Promise((resolve, reject) => {

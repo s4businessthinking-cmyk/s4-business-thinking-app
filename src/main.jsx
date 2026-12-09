@@ -10,6 +10,7 @@ import { startOfflineEngine } from "./offline/offlineBoot";
 import S4BootErrorBoundary from "./components/S4BootErrorBoundary.jsx";
 import S4UiReadyGate from "./components/S4UiReadyGate.jsx";
 import S4SplashScreen from "./components/S4SplashScreen.jsx";
+import { shouldPreventBrowserDefault } from "./app/tradeasyShortcuts.js";
 
 function isElectronRuntime() {
   return Boolean(
@@ -128,18 +129,16 @@ if (typeof window !== "undefined" && window.S4Desktop?.dialog) {
   window.confirm = (message) => window.S4Desktop.dialog.confirm(message);
 }
 
-// Browser keys that the ERP uses as app shortcuts. Without capture+preventDefault,
-// Chrome steals them: Ctrl+U = view-source, Ctrl+O = Open file, Ctrl+L = address bar, F3 = Find.
+// Browser keys that the ERP uses as Tradeasy-style menu shortcuts.
+// Without capture+preventDefault Chrome steals Ctrl+U/O/L, F3 find, F5 refresh, Ctrl+P print, etc.
 if (typeof window !== "undefined") {
-  window.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
-    const key = String(e.key).toLowerCase();
-    const mod = e.ctrlKey || e.metaKey;
-    const steal =
-      (mod && !e.shiftKey && !e.altKey && (key === "u" || key === "o" || key === "l")) ||
-      e.key === "F3";
-    if (steal) e.preventDefault();
-  }, true);
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (shouldPreventBrowserDefault(e)) e.preventDefault();
+    },
+    true
+  );
 }
 
 // Ctrl+A outside a text field would highlight the whole UI (menus, buttons, grids).

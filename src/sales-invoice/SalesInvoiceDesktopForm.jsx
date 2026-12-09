@@ -586,9 +586,34 @@ export default function SalesInvoiceDesktopForm({
             </div>
           )}
           {loyalty && (
-            <div style={{ fontSize: 10, fontWeight: 700, color: "#15803d", marginTop: 1, lineHeight: 1.1 }} title={bn ? "লয়্যালটি: এখন শুধু পয়েন্ট জমা হয়" : "Loyalty: earn only for now"}>
-              {bn ? "লয়্যালটি" : "Loyalty"} {loyalty.no} · {loyalty.points == null ? "…" : `${loyalty.points} ${bn ? "পয়েন্ট" : "pts"}`}
-              {loyalty.earn ? ` · +${loyalty.earn} ${bn ? "এই বিলে" : "on this bill"}` : ""}
+            <div style={{ fontSize: 10, fontWeight: 700, color: "#15803d", marginTop: 1, lineHeight: 1.25 }}>
+              <div>
+                {bn ? "লয়্যালটি" : "Loyalty"} {loyalty.no} · {loyalty.points == null ? "…" : `${loyalty.points} ${bn ? "পয়েন্ট" : "pts"}`}
+                {loyalty.earn ? ` · +${loyalty.earn} ${bn ? "এই বিলে" : "on this bill"}` : ""}
+              </div>
+              {loyalty.canRedeem && !locked && (
+                <div style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 2, flexWrap: "wrap" }}>
+                  <span>{bn ? "রিডিম" : "Redeem"}</span>
+                  <input style={inp({ width: 56, height: 20, textAlign: "right" })} inputMode="numeric"
+                    value={form.loyaltyRedeemPts || ""}
+                    title={bn ? `সর্বোচ্চ ${loyalty.maxRedeem} পয়েন্ট` : `Max ${loyalty.maxRedeem} points`}
+                    onChange={(e) => {
+                      const raw = e.target.value.replace(/[^\d]/g, "");
+                      const n = Math.min(Math.max(0, parseInt(raw || "0", 10) || 0), loyalty.maxRedeem || 0);
+                      setField("loyaltyRedeemPts", n ? String(n) : "");
+                    }} />
+                  <span style={{ fontWeight: 600, color: "#166534" }}>
+                    {bn ? "পয়েন্ট" : "pts"}
+                    {loyalty.redeemValue ? ` = ${cur} ${(Math.max(0, Math.floor(Number(form.loyaltyRedeemPts) || 0)) * loyalty.redeemValue).toFixed(2)}` : ""}
+                  </span>
+                  {loyalty.maxRedeem > 0 && (
+                    <button type="button" style={btn("#ecfdf5", "#166534", { height: 20, padding: "0 6px", fontSize: 10 })}
+                      onClick={() => setField("loyaltyRedeemPts", String(loyalty.maxRedeem))}>
+                      {bn ? "সব" : "Max"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -918,13 +943,16 @@ export default function SalesInvoiceDesktopForm({
                 placeholder="+ / -"onChange={(e) => setField("roundOff", e.target.value)} />
               <button type="button"disabled={isDelivery} title={bn ? "নিকটতম পূর্ণ সংখ্যায়" : "Round to nearest whole number"}
                 onClick={() => {
-                  const before = totals.grand - totals.roundOff;
+                  const before = totals.grand - (totals.roundOff || 0) + (totals.loyaltyRedeem || 0);
                   const diff = Math.round(before) - before;
                   setField("roundOff", Math.abs(diff) < 0.005 ? "" : diff.toFixed(2));
                 }}
                 style={btn("#e7eef9", C.label, { height: 20, padding: "0 5px", fontSize: 10 })}>Auto</button>
             </div>
           ), 72)}
+          {totals.loyaltyRedeem > 0.009 && (
+            <div style={docSummaryLine}><span>{bn ? "লয়্যালটি রিডিম" : "Loyalty redeem"}</span><span>- {siFmt2(totals.loyaltyRedeem)}</span></div>
+          )}
           <div style={docTotalBar}>
             <span style={{ fontWeight: 800 }}>TOTAL</span>
             <span style={docTotalAmt}>{cur} {siFmt2(totals.grand)}</span>

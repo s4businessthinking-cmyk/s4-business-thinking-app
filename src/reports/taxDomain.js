@@ -1,5 +1,5 @@
 import { journalPlByAccount, journalPlTotal } from "./journalPl.js";
-import { n, r2, dayOf, inRange, isLive, liveSalesOf, livePurchasesOf, liveReturnsOf } from "./reportFilters.js";
+import { n, r2, dayOf, inRange, filterLive, liveSalesOf, livePurchasesOf, liveReturnsOf } from "./reportFilters.js";
 
 // dueDays: days after the period ends to file and pay; null when the country has no single fixed rule.
 export const TAX_PRESETS = {
@@ -133,10 +133,13 @@ export function computeVat(data, { shopId, from, to, customers = [], vendors = [
   // a return reverses the VAT of its bill, so it takes the bill's TRN when the supplier master has none (bill may be in an earlier period)
   const purchaseBillById = new Map(livePurchasesOf(data.purchaseInvoices, shopId).map((inv) => [inv.id, inv]));
   // Only expense bills with VAT on them (rent, electricity, repairs…) are claimable; salary and other no-VAT costs stay out.
-  const expenseBills = (data.expenses || []).filter((e) => isLive(e, shopId) && e.status !== "cancelled" && n(e.vatAmount) > 0 && inPeriod(e.expenseDate));
+  const expenseBills = filterLive(data.expenses, shopId, (e) => e.status !== "cancelled" && n(e.vatAmount) > 0 && inPeriod(e.expenseDate));
   // VAT on a fixed asset bought through the asset register (its booking journal carries the bill's VAT)
-  const assetBills = (data.accountVouchers || data.extras?.accountVouchers || [])
-    .filter((v) => isLive(v, shopId) && v.status !== "cancelled" && v.source === "fixedAsset" && v.faKind === "buy" && n(v.vatAmount) > 0 && inPeriod(v.voucherDate));
+  const assetBills = filterLive(
+    data.accountVouchers || data.extras?.accountVouchers,
+    shopId,
+    (v) => v.status !== "cancelled" && v.source === "fixedAsset" && v.faKind === "buy" && n(v.vatAmount) > 0 && inPeriod(v.voucherDate)
+  );
 
   const salesRows = [
     ...sales.map((inv) => ({
@@ -260,7 +263,7 @@ export function computeVat(data, { shopId, from, to, customers = [], vendors = [
     .map((p) => ({ ...p, salesTaxable: r2(p.salesTaxable), salesVat: r2(p.salesVat), purchTaxable: r2(p.purchTaxable), purchVat: r2(p.purchVat), soldQty: r2(p.soldQty), boughtQty: r2(p.boughtQty) }))
     .sort((a, b) => b.salesVat - a.salesVat || b.purchVat - a.purchVat);
 
-  const journalVouchers = (data.accountVouchers || data.extras?.accountVouchers || []).filter((v) => isLive(v, shopId));
+  const journalVouchers = filterLive(data.accountVouchers || data.extras?.accountVouchers, shopId);
   const journalPl = journalPlByAccount(journalVouchers, shopId, from, to, natureOf);
   const journalExpensePl = journalPlTotal(journalPl);
 

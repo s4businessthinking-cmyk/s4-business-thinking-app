@@ -1,5 +1,5 @@
 import AgainstInvoiceVoucherWindow from "../vouchers/AgainstInvoiceVoucherWindow.jsx";
-import { DocDateRange, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
+import { DocDateRange, DocKindSwitch, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
 import PendingBillsPanel from "../components/PendingBillsPanel.jsx";
 import { CURRENCIES } from "../reports/taxDomain.js";
 import ChequeHandoverModal from "../vouchers/ChequeHandoverModal.jsx";
@@ -298,6 +298,9 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
               <input className="pm-input"placeholder={t.pi_searchPh} value={piSearch} onChange={e=>setPiSearch(e.target.value)} />
               {piSearch&&<button type="button"aria-label="Clear"onClick={()=>setPiSearch("")}>✕</button>}
             </div>
+            {listFilter?.kindSwitch && (
+              <DocKindSwitch options={listFilter.kindSwitch.options} value={listFilter.kindSwitch.value} onChange={listFilter.kindSwitch.onChange} lang={lang} />
+            )}
             {listFilter&&(
               <button type="button" className={`pm-btn-secondary${listFilter.pending?" is-active":""}`} onClick={()=>listFilter.setPending(!listFilter.pending)} title={bnL?"বাকি বিল: দেওয়ার তারিখ ও কত দিন পেরিয়েছে":"Bills with money due, by due date"}>
                 {bnL?"বাকি বিল":"Pending bills"} ({listFilter.pendingCount})

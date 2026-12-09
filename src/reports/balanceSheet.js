@@ -5,7 +5,7 @@
 // except income / expense (rolled into profit), capital / partner accounts (equity) and accounts the chart of accounts
 // puts in an asset or liability group (that side, whatever the balance).
 import { recordDay, dayOf } from "../accounts/periodLock.js";
-import { n, r2, isLive } from "./reportFilters.js";
+import { n, r2, isLiveInList } from "./reportFilters.js";
 import { isFixedAssetAccount } from "../accounts/fixedAssets.js";
 
 const add = (list, name, amount, key) => { list.push({ key, name, amount: r2(amount) }); };
@@ -72,7 +72,7 @@ export function negativeStock(qty, products) {
 export function excludedDocs(lists, shopId, asOf) {
   const out = { draft: 0, cancelled: 0, list: [] };
   (lists || []).forEach(([col, docs]) => (docs || []).forEach((d) => {
-    if (!isLive(d, shopId) || (d.status !== "draft" && d.status !== "cancelled")) return;
+    if (!isLiveInList(d, shopId, docs) || (d.status !== "draft" && d.status !== "cancelled")) return;
     if (d.docKind === "quotation" || d.invoiceType === "delivery") return;
     const day = recordDay(col, d);
     if (asOf && day && day > asOf) return;

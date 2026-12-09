@@ -3,10 +3,12 @@ import {
   createLead,
   deleteLead,
   fetchLicenseDryRun,
+  fetchLicenseEvents,
   fetchShopDevices,
   issueLeadLicense,
   listLeads,
   readAdminToken,
+  setLicenseStatus,
   updateLead,
   writeAdminToken,
 } from "./api.js";
@@ -167,6 +169,120 @@ function ShopDevicesPanel({ shop, onClose, onPickDevice }) {
   );
 }
 
+const LICENSE_STATUS_PILL = { active: "won", suspended: "partial", revoked: "lost" };
+
+const LICENSE_ACTIONS = [
+  { action: "suspend", label: "Suspend", allowedFrom: ["active"] },
+  { action: "reactivate", label: "Reactivate", allowedFrom: ["suspended"] },
+  { action: "revoke", label: "Revoke", allowedFrom: ["active", "suspended"], danger: true },
+];
+
+/** Server-side suspend / reactivate / revoke for one licenseId, with its audit trail. */
+function LicenseControl({ token, licenseId, onChanged }) {
+  const [status, setStatus] = useState("");
+  const [events, setEvents] = useState([]);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setStatus("");
+    setEvents([]);
+    setError("");
+    setReason("");
+    if (!licenseId) return undefined;
+    fetchLicenseEvents(token, licenseId)
+      .then((res) => {
+        if (cancelled) return;
+        setStatus(res.licenseStatus || "active");
+        setEvents(Array.isArray(res.events) ? res.events : []);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message || "Could not load license status");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, licenseId]);
+
+  const run = async ({ action, label, danger }) => {
+    const why = reason.trim();
+    if (!why) {
+      setError("Write the reason first. It is saved in the license history.");
+      return;
+    }
+    if (danger && !window.confirm(`${label} license ${licenseId}? This cannot be undone.`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await setLicenseStatus(token, { licenseId, action, reason: why });
+      setStatus(res.licenseStatus);
+      setReason("");
+      const fresh = await fetchLicenseEvents(token, licenseId);
+      setEvents(Array.isArray(fresh.events) ? fresh.events : []);
+      onChanged?.();
+    } catch (err) {
+      setError(err.message || `${label} failed`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!licenseId) return null;
+  return (
+    <div className="vcr-license">
+      <h3>License control</h3>
+      <ul>
+        <li>
+          <span className="vcr-mono">{licenseId}</span>
+          {status ? <span className={`vcr-pill ${LICENSE_STATUS_PILL[status] || ""}`}>{status}</span> : null}
+        </li>
+      </ul>
+      {status && status !== "revoked" ? (
+        <>
+          <div className="vcr-field full" style={{ marginTop: 10 }}>
+            <label>Reason (saved in history)</label>
+            <input value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} />
+          </div>
+          <div className="vcr-top-actions" style={{ marginTop: 8 }}>
+            {LICENSE_ACTIONS.filter((a) => a.allowedFrom.includes(status)).map((a) => (
+              <button
+                key={a.action}
+                type="button"
+                className={`vcr-btn ${a.danger ? "danger" : "secondary"}`}
+                disabled={busy}
+                onClick={() => run(a)}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+          <p className="vcr-muted" style={{ fontSize: 12 }}>
+            Suspend or revoke stops server sync for this shop when license enforce is on. Offline use continues until the
+            signed key expires.
+          </p>
+        </>
+      ) : null}
+      {status === "revoked" ? <p className="vcr-muted">Revoked licenses cannot be reactivated. Issue a new key.</p> : null}
+      {error ? <p className="vcr-error">{error}</p> : null}
+      {events.length ? (
+        <ul style={{ marginTop: 10 }}>
+          {events.map((e) => (
+            <li key={e.id}>
+              <span>
+                {e.eventType}
+                {e.detail?.reason ? <span className="vcr-muted"> {e.detail.reason}</span> : null}
+              </span>
+              <span className="vcr-muted">{formatShortDate(e.createdAt)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function LeadDetailWindow({
   open,
   draft,
@@ -182,6 +298,8 @@ function LeadDetailWindow({
   issuedKey,
   licenseShops,
   error,
+  token,
+  onLicenseChanged,
 }) {
   if (!open || !draft) return null;
   return (
@@ -239,6 +357,9 @@ function LeadDetailWindow({
             </ul>
           )}
         </div>
+        {!isNew && draft.licenseId ? (
+          <LicenseControl token={token} licenseId={draft.licenseId} onChanged={onLicenseChanged} />
+        ) : null}
       </div>
     </div>
   );
@@ -522,6 +643,15 @@ export default function VendorCrmApp() {
     setSummary(data.summary || null);
     setSigningConfigured(Boolean(data.signingConfigured));
     return data;
+  };
+
+  const loadLicenseShops = async () => {
+    try {
+      const dry = await fetchLicenseDryRun(token);
+      setLicenseShops(dry.shops || []);
+    } catch (err) {
+      setError(err?.message || "Shop entitlement refresh failed");
+    }
   };
 
   useEffect(() => {
@@ -946,6 +1076,8 @@ export default function VendorCrmApp() {
         issuedKey={issuedKey}
         licenseShops={licenseShops}
         error={error}
+        token={token}
+        onLicenseChanged={loadLicenseShops}
       />
 
       <ShopDevicesPanel

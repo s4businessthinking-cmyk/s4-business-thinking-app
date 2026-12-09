@@ -1,5 +1,5 @@
 import { CASH_ACCOUNT } from "../vouchers/accountVoucherDomain.js";
-import { n, dayOf, inRange, isLive, r2 } from "./reportFilters.js";
+import { n, dayOf, inRange, isLiveInList, r2 } from "./reportFilters.js";
 import { DEPRECIATION, DISPOSAL_GAIN, DISPOSAL_LOSS, isFixedAssetAccount } from "../accounts/fixedAssets.js";
 import { FX_GAIN, FX_LOSS } from "./forex.js";
 import { INTEREST_PAID, INTEREST_RECEIVED } from "../accounts/overdueInterest.js";
@@ -67,7 +67,7 @@ export function journalPlByAccount(vouchers, shopId, from, to, natureOf = null, 
   const map = new Map();
   (vouchers || []).forEach((v) => {
     // the year-end closing journal only moves the year's result into Capital - it is not income or expense
-    if (v?.voucherType !== "journal" || v.status === "cancelled" || v.source === "yearEnd" || !isLive(v, shopId)) return;
+    if (v?.voucherType !== "journal" || v.status === "cancelled" || v.source === "yearEnd" || !isLiveInList(v, shopId, vouchers)) return;
     const d = dayOf(v.voucherDate || v.createdAt);
     if (!inRange(d, from, to)) return;
     (v.lines || []).forEach((l) => {

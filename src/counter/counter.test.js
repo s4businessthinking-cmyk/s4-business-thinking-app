@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildGlobalLedger, balances } from "../ledger/globalLedger.js";
 import { closeShiftPatch, isoOf, openShiftDoc, openShifts, shiftCash, shiftCsvRows, shiftSummary } from "./counterShift.js";
-import { loyaltyBalances, memberCsvRows, memberNoIssue, normalizeLoyalty, rateOn, withRate } from "./loyalty.js";
+import { loyaltyBalances, maxRedeemPoints, memberCsvRows, memberNoIssue, normalizeLoyalty, rateOn, redeemAmountOf, withRate, withRedeemValue } from "./loyalty.js";
 import { billSnapshot, displayHtml } from "./customerDisplay.js";
 
 const S = "s1";
@@ -78,7 +78,7 @@ test("loyalty: rule by date, members only, returns and cancelled take points bac
   const d = data();
   const bal = loyaltyBalances({ customers, salesInvoices: d.salesInvoices, salesReturns: d.salesReturns, settings, shopId: S });
   // SI-1: 200 net - 50 returned = 150 -> 15; SI-4: 50 -> 5; SI-3 cancelled, SI-5 draft, OB-1 opening: nothing
-  assert.deepEqual(bal.get("c1"), { points: 20, bills: 2, net: 200, lastDay: "2026-11-20" });
+  assert.deepEqual(bal.get("c1"), { points: 20, earned: 20, redeemed: 0, bills: 2, net: 200, lastDay: "2026-11-20" });
   assert.equal(bal.has("c2"), false, "not a member");
   const later = loyaltyBalances({ customers: [{ ...customers[0], loyaltySince: "2026-11-21" }], salesInvoices: d.salesInvoices, settings, shopId: S });
   assert.equal(later.get("c1").points, 0, "bills before joining do not earn");
@@ -91,7 +91,26 @@ test("loyalty: rule by date, members only, returns and cancelled take points bac
   assert.equal(memberNoIssue("m-001", customers, "c9"), "duplicate");
   assert.equal(memberNoIssue("M-001", customers, "c1"), "");
   assert.equal(memberNoIssue(" ", customers), "required");
-  assert.deepEqual(memberCsvRows(customers, bal)[1], ["M-001", "Ali", "", "2026-11-01", "2", "200.00", "20", "2026-11-20"]);
+  assert.deepEqual(memberCsvRows(customers, bal)[1], ["M-001", "Ali", "", "2026-11-01", "2", "200.00", "20", "0", "20", "2026-11-20"]);
+});
+
+test("loyalty redeem: value, max points, balances subtract redeemed on live bills", () => {
+  assert.equal(withRedeemValue({ enabled: true, rates: [{ from: "2026-11-01", per: 10 }] }, "0.5").settings.redeemValue, 0.5);
+  assert.equal(withRedeemValue({ enabled: true, rates: [{ from: "2026-11-01", per: 10 }] }, "0").settings.redeemValue, 0);
+  assert.equal(withRedeemValue({}, "-1").error, "redeem");
+  assert.equal(redeemAmountOf(4, { redeemValue: 0.5 }), 2);
+  assert.equal(maxRedeemPoints({ available: 10, redeemValue: 0.5, billCap: 3 }), 6);
+  assert.equal(maxRedeemPoints({ available: 2, redeemValue: 0.5, billCap: 100 }), 2);
+  assert.equal(maxRedeemPoints({ available: 10, redeemValue: 0, billCap: 100 }), 0);
+  const settings = normalizeLoyalty({ enabled: true, rates: [{ from: "2026-11-01", per: 10 }], redeemValue: 1 });
+  const bills = [
+    { id: "a", shopId: S, customerId: "c1", invoiceDate: "2026-11-10", status: "confirmed", grandTotal: 100, totalVat: 0 },
+    { id: "b", shopId: S, customerId: "c1", invoiceDate: "2026-11-12", status: "confirmed", grandTotal: 50, totalVat: 0, loyaltyRedeemPoints: 3 },
+    { id: "c", shopId: S, customerId: "c1", invoiceDate: "2026-11-13", status: "cancelled", grandTotal: 50, totalVat: 0, loyaltyRedeemPoints: 99 },
+  ];
+  const bal = loyaltyBalances({ customers, salesInvoices: bills, settings, shopId: S });
+  // earn: a=10, b=5 -> 15; redeem 3 on b; cancelled redeem ignored
+  assert.deepEqual([bal.get("c1").earned, bal.get("c1").redeemed, bal.get("c1").points], [15, 3, 12]);
 });
 
 test("customer display page: escaped text, totals, idle screen, last bill snapshot", () => {

@@ -1,7 +1,7 @@
 // VAT export: the CSV files behind the Tax page, built from computeVat's result so the files always carry the same
 // numbers as the screen. Headers are fixed English (with a Bangla label column on the summary) so a saved file reads the
 // same whatever language the app is in; amounts are plain numbers (no thousands separators) so Excel can add them up.
-import { n, r2, dayOf, inRange, isLive } from "./reportFilters.js";
+import { n, r2, dayOf, inRange, isLiveInList } from "./reportFilters.js";
 
 const csvCell = (v) => { const s = String(v ?? ""); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 /** Rows to CSV text with a UTF-8 BOM (Excel then opens Bangla and Arabic text correctly). */
@@ -69,23 +69,24 @@ export function excludedCounts(data, { shopId = "", from = "", to = "" } = {}) {
   const deliveryIds = new Set();
   const delivery = (doc) => { if (!doc.id || !deliveryIds.has(doc.id)) out.deliveryNotes += 1; if (doc.id) deliveryIds.add(doc.id); };
   (data?.salesInvoices || []).forEach((inv) => {
-    if (!isLive(inv, shopId) || !inPeriod(inv.invoiceDate)) return;
+    if (!isLiveInList(inv, shopId, data?.salesInvoices) || !inPeriod(inv.invoiceDate)) return;
     if (inv.docKind === "quotation" || inv.docKind === "salesOrder") out.quotations += 1;
     else if (inv.invoiceType === "delivery" || inv.docKind === "delivery") delivery(inv);
     else if (inv.status === "draft") out.salesDraft += 1;
     else if (inv.status === "cancelled") out.salesCancelled += 1;
     else if (inv.source === "openingBalance") out.salesOpening += 1;
   });
-  (data?.deliveryNotes || []).forEach((dn) => { if (isLive(dn, shopId) && inPeriod(dn.invoiceDate)) delivery(dn); });
+  (data?.deliveryNotes || []).forEach((dn) => { if (isLiveInList(dn, shopId, data?.deliveryNotes) && inPeriod(dn.invoiceDate)) delivery(dn); });
   (data?.purchaseInvoices || []).forEach((inv) => {
-    if (!isLive(inv, shopId) || !inPeriod(inv.invoiceDate)) return;
+    if (!isLiveInList(inv, shopId, data?.purchaseInvoices) || !inPeriod(inv.invoiceDate)) return;
     if (inv.internalTransfer || inv.sourceType === "branch_transfer") out.branchTransfers += 1;
     else if (inv.status === "draft") out.purchaseDraft += 1;
     else if (inv.status === "cancelled") out.purchaseCancelled += 1;
     else if (inv.source === "openingBalance") out.purchaseOpening += 1;
   });
-  [...(data?.extras?.salesReturns || []), ...(data?.extras?.purchaseReturns || [])].forEach((r) => {
-    if (isLive(r, shopId) && r.status === "cancelled" && inPeriod(r.returnDate)) out.returnsCancelled += 1;
+  const returns = [...(data?.extras?.salesReturns || []), ...(data?.extras?.purchaseReturns || [])];
+  returns.forEach((r) => {
+    if (isLiveInList(r, shopId, returns) && r.status === "cancelled" && inPeriod(r.returnDate)) out.returnsCancelled += 1;
   });
   return out;
 }

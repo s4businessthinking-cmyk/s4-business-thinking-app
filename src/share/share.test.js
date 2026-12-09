@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { countryCodeOf, docMessage, normalizeWaPhone, partyPhone, pdfFileName, setShareCountryCode, shareOutcome, voucherShareDoc, waTextUrl } from "./whatsappDocShare.js";
-import { defaultTemplates, fillTemplate, logEntry, normalizeTemplates, recipientsOf, saveTemplate, unknownVars } from "./bulkMessage.js";
+import { BULK_CHANNELS, bulkStatusLabel, defaultTemplates, fillTemplate, logEntry, normalizeTemplates, recipientsOf, saveTemplate, unknownVars } from "./bulkMessage.js";
 
 test("phone: WhatsApp field first, local UAE numbers get 971, junk rejected", () => {
   assert.equal(partyPhone({ whatsappNumber: "+971 55 111 2222", mobileNumber: "050 000 0000" }), "+971 55 111 2222");
@@ -97,5 +97,11 @@ test("recipients: numbers, filters, skipped count, inactive left out", () => {
   assert.deepEqual(recipientsOf(customers, dues, { onlyMembers: true }).list.map((r) => r.loyaltyNo), ["M-1"]);
   assert.deepEqual(recipientsOf(customers, dues, { query: "bil" }).list.map((r) => r.id), ["b"]);
   const entry = logEntry(all.list[0], "opened", "Greeting", new Date("2026-11-24T10:00:00.000Z"));
-  assert.deepEqual(entry, { at: "2026-11-24T10:00:00.000Z", id: "a", name: "Ali", phone: "971501112222", status: "opened", template: "Greeting" });
+  assert.deepEqual(entry, { at: "2026-11-24T10:00:00.000Z", id: "a", name: "Ali", phone: "971501112222", status: "opened", template: "Greeting", channel: "whatsapp" });
+  const sms = logEntry(all.list[0], "handedOffSms", "Greeting", new Date("2026-11-24T10:00:00.000Z"), "sms");
+  assert.equal(sms.channel, "sms");
+  assert.equal(sms.status, "handedOffSms");
+  assert.deepEqual(BULK_CHANNELS, ["whatsapp", "sms"]);
+  assert.equal(bulkStatusLabel("handedOffSms", false), "Accepted by SMS provider");
+  assert.equal(bulkStatusLabel("openedSms", true), "মেসেজ অ্যাপে খোলা হয়েছে");
 });

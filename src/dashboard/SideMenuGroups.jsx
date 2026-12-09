@@ -1,16 +1,17 @@
 import React from "react";
-import { groupMenuItems, useMenuGroups } from "./menuGroups.js";
+import { groupMenuItems, menuHighlightKey, useMenuGroups } from "./menuGroups.js";
 
 // Grouped, foldable menu list for the desktop sidebar and the mobile drawer.
 // renderItem(key, label) draws one menu button; colors: { head, headBg, line }.
 export default function SideMenuGroups({ items, activeKey, lang, renderItem, colors, compact = false }) {
   const groups = groupMenuItems(items, lang);
   const { isOpen, toggle } = useMenuGroups(activeKey);
+  const highlight = menuHighlightKey(activeKey);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: compact ? 2 : 4 }}>
       {groups.map((g) => {
         const open = isOpen(g.key);
-        const hasActive = g.items.some(([k]) => k === activeKey);
+        const hasActive = g.items.some(([k]) => k === activeKey || k === highlight);
         return (
           <div key={g.key} style={{ display: "flex", flexDirection: "column", gap: compact ? 2 : 4 }}>
             {g.label && (

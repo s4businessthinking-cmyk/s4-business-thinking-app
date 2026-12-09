@@ -34,7 +34,13 @@ const TABS = [
 export default function BooksHubReport({ lang = "en", shopId, shop = null, customers = [], vendors = [], products = [], shopName = "", cur = "AED", toast, canPrint = false }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
-  const [mode, setMode] = useState("day");
+  const [mode, setMode] = useState(() => {
+    try {
+      const v = sessionStorage.getItem("s4_books_hub_mode");
+      if (v === "day" || v === "cash" || v === "bank") return v;
+    } catch { /* ignore */ }
+    return "day";
+  });
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(() => localDay());
   const [bankName, setBankName] = useState(BANK_ACCOUNT);
@@ -71,6 +77,24 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, []);
+
+  // Tradeasy Ctrl+D / Ctrl+K / Ctrl+B can switch Day / Cash / Bank while this hub is open.
+  useEffect(() => {
+    const apply = (mode) => {
+      if (mode === "day" || mode === "cash" || mode === "bank") setMode(mode);
+    };
+    const onCustom = (e) => apply(e?.detail?.mode);
+    const onStorage = () => {
+      try { apply(sessionStorage.getItem("s4_books_hub_mode")); } catch { /* ignore */ }
+    };
+    window.addEventListener("s4-books-hub-mode", onCustom);
+    window.addEventListener("focus", onStorage);
+    onStorage();
+    return () => {
+      window.removeEventListener("s4-books-hub-mode", onCustom);
+      window.removeEventListener("focus", onStorage);
+    };
   }, []);
 
   // chart-of-accounts nature of custom accounts (ledger/accountNature.js)
@@ -196,7 +220,10 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
       <div className="si-toolbar">
         <div className="si-pills">
           {TABS.map((t) => (
-            <button key={t.id} type="button" className={`pm-btn-secondary${mode === t.id ? " is-active" : ""}`} onClick={() => setMode(t.id)}>
+            <button key={t.id} type="button" className={`pm-btn-secondary${mode === t.id ? " is-active" : ""}`} onClick={() => {
+              setMode(t.id);
+              try { sessionStorage.setItem("s4_books_hub_mode", t.id); } catch { /* ignore */ }
+            }}>
               {L(t.bn, t.en)}
             </button>
           ))}

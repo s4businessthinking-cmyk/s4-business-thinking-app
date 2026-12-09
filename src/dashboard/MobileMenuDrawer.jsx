@@ -1,9 +1,11 @@
 import { useEffect } from "react";
 import SideMenuGroups from "./SideMenuGroups.jsx";
+import { menuHighlightKey } from "./menuGroups.js";
 
 export default function MobileMenuDrawer({
   open, onClose, items, activeKey, onSelect, unreadKey, unread = 0,
   lang, theme, personName, roleLabel, shopName, syncState, onLogout,
+  shortcuts = null,
 }) {
   const bn = lang === "bn";
   const dark = theme === "dark";
@@ -52,7 +54,8 @@ export default function MobileMenuDrawer({
           <SideMenuGroups items={items} activeKey={activeKey} lang={lang} compact
             colors={{ head: c.muted, headBg: c.hover, line: c.border }}
             renderItem={(key, label) => {
-              const active = key === activeKey;
+              const active = key === activeKey || key === menuHighlightKey(activeKey);
+              const shortcut = shortcuts?.[key];
               return (
                 <button onClick={() => { onSelect(key); onClose(); }}
                   style={{
@@ -62,6 +65,9 @@ export default function MobileMenuDrawer({
                     background: active ? c.active : "transparent", color: active ? "#fff" : c.text,
                   }}>
                   <span style={{ flex: 1 }}>{label}</span>
+                  {shortcut && (
+                    <span style={{ fontSize: 11, fontWeight: 700, opacity: active ? 0.9 : 0.55, letterSpacing: 0.2 }}>{shortcut}</span>
+                  )}
                   {key === unreadKey && unread > 0 && (
                     <span style={{ background: "#ef4444", color: "#fff", borderRadius: 999, padding: "1px 8px", fontSize: 11, fontWeight: 900 }}>{unread}</span>
                   )}

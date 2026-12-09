@@ -4,6 +4,7 @@ import {
   classifyShopForEnforce,
   buildLicenseEnforceDryRun,
   entitlementOf,
+  nextLicenseAdminStatus,
 } from "../src/licensePolicy.js";
 
 const graceMs = 7 * 24 * 60 * 60 * 1000;
@@ -81,4 +82,28 @@ test("buildLicenseEnforceDryRun aggregates shops", () => {
   assert.equal(report.summary.would_deny, 1);
   assert.equal(report.summary.no_ledger, 1);
   assert.equal(report.enforceWouldDenyCount, 1);
+});
+
+test("entitlementOf: operator suspend overrides active row; revoke beats suspend", () => {
+  const row = { licenseId: "L1", status: "active", expiresAt: "2030-01-01T00:00:00.000Z" };
+  assert.equal(entitlementOf(row, { licenseStatuses: new Map([["L1", "suspended"]]), graceMs, now }).state, "suspended");
+  assert.equal(entitlementOf(row, { licenseStatuses: new Map([["L1", "revoked"]]), graceMs, now }).state, "revoked");
+  assert.equal(entitlementOf(row, { licenseStatuses: new Map([["L2", "suspended"]]), graceMs, now }).state, "active");
+  const suspendedExpired = { licenseId: "L1", status: "active", expiresAt: "2026-01-01T00:00:00.000Z" };
+  assert.equal(
+    classifyShopForEnforce([suspendedExpired], { licenseStatuses: new Map([["L1", "suspended"]]), graceMs, now }).reason,
+    "suspended"
+  );
+});
+
+test("nextLicenseAdminStatus: allowed operator transitions", () => {
+  assert.equal(nextLicenseAdminStatus(null, "suspend"), "suspended");
+  assert.equal(nextLicenseAdminStatus("active", "revoke"), "revoked");
+  assert.equal(nextLicenseAdminStatus("suspended", "reactivate"), "active");
+  assert.equal(nextLicenseAdminStatus("suspended", "revoke"), "revoked");
+  assert.equal(nextLicenseAdminStatus("active", "reactivate"), null);
+  assert.equal(nextLicenseAdminStatus("suspended", "suspend"), null);
+  assert.equal(nextLicenseAdminStatus("revoked", "reactivate"), null);
+  assert.equal(nextLicenseAdminStatus("revoked", "suspend"), null);
+  assert.equal(nextLicenseAdminStatus("active", "delete"), null);
 });

@@ -49,6 +49,7 @@ import { createSiLineActions } from "./siLineActions.js";
 import { createSiNumbering } from "./siNumbering.js";
 import { useSiData } from "./useSiData.js";
 import { useLoyaltyInfo } from "../counter/useLoyaltyInfo.js";
+import { normalizeLoyalty } from "../counter/loyalty.js";
 import { docMessage, partyPhone, pdfFileName } from "../share/whatsappDocShare.js";
 import { useDocShare } from "../share/WhatsAppButton.jsx";
 import { autoWhatsAppDue } from "../share/autoWhatsApp.js";
@@ -58,7 +59,7 @@ import { useBillLocationStock } from "../inventory/useBillLocationStock.js";
 import { billSnapshot, isDisplayOpen, showOnDisplay } from "../counter/customerDisplay.js";
 
 // ── SALES INVOICE TAB (main) ──
-export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, customers, products, shop, toast, isDesktop, siShowCode, siColorPrint, canManageCustomers=false, onCustomerCreated, syncRefreshKey=0, team=[], onOpenProductMaster, productFromMaster=null, wideDesktop=false, kind="sales", branchLocked=false, quoteToConvert=null, onConvertQuote, onConvertToDN, onQuoteConvertHandled, openNewRequest=0, openNewCustomer=null, onOpenNewHandled, openBranchSalesRequest=null, onOpenBranchSalesHandled, voucherRequest=0, onVoucherHandled, openInvoiceId=null, onOpenInvoiceHandled, onStartReturn }) {
+export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, customers, products, shop, toast, isDesktop, siShowCode, siColorPrint, canManageCustomers=false, onCustomerCreated, syncRefreshKey=0, team=[], onOpenProductMaster, productFromMaster=null, wideDesktop=false, kind="sales", branchLocked=false, quoteToConvert=null, onConvertQuote, onConvertToDN, onQuoteConvertHandled, openNewRequest=0, openNewCustomer=null, onOpenNewHandled, openBranchSalesRequest=null, onOpenBranchSalesHandled, voucherRequest=0, onVoucherHandled, openInvoiceId=null, onOpenInvoiceHandled, onStartReturn, onOpenRelatedTab = null }) {
   const authSyncReady = useFirebaseAuthReady();
   const isOwner = profile?.role==="owner";
   const siPerm = (key) => isOwner || { ...DEFAULT_PERMISSIONS, ...(profile?.permissions||{}) }[key] === true;
@@ -260,7 +261,15 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   const [siPending,setSiPending] = useState(false);
   const siPendingCount=useMemo(() => (kind==="sales" ? pendingRows(invoices, { kind:"sales", asOf:(()=>{ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; })() }).length : 0), [invoices, kind]);
   const siListFilter={ from:siFrom, setFrom:setSiFrom, to:siTo, setTo:setSiTo, counts:siStatusCounts, summary:siViewSum,
-    pending: kind==="sales"&&siPending, setPending:setSiPending, pendingCount:siPendingCount };
+    pending: kind==="sales"&&siPending, setPending:setSiPending, pendingCount:siPendingCount,
+    kindSwitch: onOpenRelatedTab && (kind === "sales" || kind === "delivery") ? {
+      value: kind === "delivery" ? "delivery" : "sales",
+      options: [
+        { key: "sales", bn: "সেলস বিল", en: "Sales bills" },
+        { key: "delivery", bn: "ডেলিভারি নোট", en: "Delivery notes" },
+      ],
+      onChange: onOpenRelatedTab,
+    } : null };
   const siKPIs=useMemo(() => invoices.reduce((a,inv)=>{ a.total++; if (inv.status!=="cancelled"&&inv.status!=="draft") { if (!isOpeningBill(inv)) a.amount+=inv.grandTotal||0; a.paid+=inv.amountPaid||0; a.due+=inv.balanceDue||0; } if (inv.status==="open") a.open++; if (inv.status==="converted") a.converted++; if (inv.status==="confirmed") a.delivered++; if (inv.status==="invoiced") a.invoiced++; if (inv.status==="delivered") a.soDelivered++; return a; },{total:0,amount:0,paid:0,due:0,open:0,converted:0,delivered:0,invoiced:0,soDelivered:0}), [invoices]);
   const kpiCards = isSO
     ? [{l:lang==="bn"?"মোট সেলস অর্ডার":"Sales Orders",v:siKPIs.total,c:"#a1a1aa",pre:""},{l:lang==="bn"?"মোট মূল্য":"Total Value",v:siFmt2(siKPIs.amount),c:"#0e7490",pre:t.cur+" "},{l:SO_STATUSES.open[lang],v:siKPIs.open,c:"#06b6d4",pre:""},{l:lang==="bn"?"ডেলিভারি / ইনভয়েস হয়েছে":"Delivered / Invoiced",v:siKPIs.soDelivered+siKPIs.invoiced,c:"#22c55e",pre:""}]
@@ -279,7 +288,8 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   const formIsTax      = siForm.invoiceType==="tax";
   const formIsCash     = siForm.paymentMethod==="cash";
   const formIsSettled  = siIsSettledPay(siForm.paymentMethod, siForm.cashPartial);
-  const totals=formIsDelivery ? siCalcTotals(siDeliveryLines(siLines), false) : siCalcTotals(siLines, formIsTax, siInvoiceExtras(siForm));
+  const loyaltyCfg = useMemo(() => normalizeLoyalty(shop?.loyaltySettings), [shop?.loyaltySettings]);
+  const totals=formIsDelivery ? siCalcTotals(siDeliveryLines(siLines), false) : siCalcTotals(siLines, formIsTax, siInvoiceExtras(siForm, loyaltyCfg.redeemValue));
   // cash / bank / card: auto fully paid; delivery: 0; credit / cheque / partial-cash: typed amount
   // Live Bal. = max(typed paid, priorAdvance + new advance) — same floor as save.
   const priorAdvanceLive = editInvId ? siN2(invoices.find((inv) => inv.id === editInvId)?.advanceApplied) : 0;
@@ -298,8 +308,19 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   // W01: the godowns a bill can sell from, and what each holds (nothing loaded for a main-only shop)
   const siLocations = useMemo(() => billLocationsOf(shop), [shop]);
   const siLocStock = useBillLocationStock({ shopId, products, locations: siLocations, skipDocId: editInvId || "", refreshKey: syncRefreshKey, enabled: isOwner });
+  const billCapBeforeRedeem = siR2((totals.grand || 0) + (totals.loyaltyRedeem || 0));
   const siLoyalty = useLoyaltyInfo({ shopId, shop, customer: kind==="sales" && siForm.customerId ? customers.find(c=>c.id===siForm.customerId) : null,
-    billNet: siR2(totals.grand - totals.vat), billDay: siForm.invoiceDate, excludeId: editInvId || "", refreshKey: invoices.length + syncRefreshKey });
+    billNet: siR2(totals.grand - totals.vat), billCap: billCapBeforeRedeem, billDay: siForm.invoiceDate, excludeId: editInvId || "", refreshKey: invoices.length + syncRefreshKey });
+  useEffect(() => {
+    if (kind !== "sales" || formIsDelivery) return;
+    if (!siLoyalty?.canRedeem) {
+      if (siForm.loyaltyRedeemPts) setSiForm((p) => (p.loyaltyRedeemPts ? { ...p, loyaltyRedeemPts: "" } : p));
+      return;
+    }
+    const max = siLoyalty.maxRedeem;
+    const pts = Math.max(0, Math.floor(siN2(siForm.loyaltyRedeemPts)));
+    if (pts > max) setSiForm((p) => ({ ...p, loyaltyRedeemPts: max ? String(max) : "" }));
+  }, [kind, formIsDelivery, siLoyalty?.canRedeem, siLoyalty?.maxRedeem, siLoyalty?.points, siForm.customerId]); // eslint-disable-line react-hooks/exhaustive-deps
   const siLineAmount = (it, tax) => { const c = siCalcLine(it, tax); return c.gross - c.disc + c.vat; };
   useEffect(() => {
     if (kind!=="sales" || !isDisplayOpen()) return;

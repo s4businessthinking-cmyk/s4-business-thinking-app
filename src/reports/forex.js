@@ -8,23 +8,36 @@
 //             currency on the payment sits on the supplier until this journal clears it)
 // Loss: Dr Exchange Loss, Cr supplier (we owe more). Gain: Dr supplier, Cr Exchange Gain.
 
+import { filterLive, isLiveInList } from "./reportFilters.js";
+
 const num = (v) => parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
 const r2 = (v) => Math.round((num(v) + Number.EPSILON) * 100) / 100;
 const r6 = (v) => Math.round(num(v) * 1e6) / 1e6;
 const clean = (v) => String(v ?? "").trim();
 const dayOf = (v) => String(v || "").slice(0, 10);
-const isLive = (d, shopId) => d && !d.isDeleted && (!shopId || !d.shopId || d.shopId === shopId);
 
 export const FX_GAIN = "Exchange Gain";
 export const FX_LOSS = "Exchange Loss";
 export const revalJournalId = (day) => `fx-reval-${day}`;
-export const liveFx = (v, shopId = "") => isLive(v, shopId) && v.status !== "cancelled" && v.source === "forex";
+export const liveFx = (v, shopId = "", list) =>
+  isLiveInList(v, shopId, list) && v.status !== "cancelled" && v.source === "forex";
 
 /** Live supplier bills in a foreign currency (confirmed, not opening / branch transfers). */
 export function foreignBills(purchaseInvoices, shopId, baseCurrency = "AED") {
   const base = clean(baseCurrency).toUpperCase();
-  return (purchaseInvoices || []).filter((inv) => isLive(inv, shopId) && inv.status !== "draft" && inv.status !== "cancelled" && !inv.internalTransfer
-    && inv.sourceType !== "branch_transfer" && clean(inv.currency) && clean(inv.currency).toUpperCase() !== base && num(inv.exchangeRate) > 0 && num(inv.fcGrandTotal) > 0);
+  return filterLive(
+    purchaseInvoices,
+    shopId,
+    (inv) =>
+      inv.status !== "draft" &&
+      inv.status !== "cancelled" &&
+      !inv.internalTransfer &&
+      inv.sourceType !== "branch_transfer" &&
+      clean(inv.currency) &&
+      clean(inv.currency).toUpperCase() !== base &&
+      num(inv.exchangeRate) > 0 &&
+      num(inv.fcGrandTotal) > 0
+  );
 }
 
 /**
@@ -47,7 +60,7 @@ export function settledOn(inv, { payments = [], purchaseReturns = [], asOf = "" 
 /** Exchange difference already posted per bill: Map(billId -> { reval, realised, realisedFc }) */
 export function postedFx(vouchers, { shopId = "", asOf = "", skipId = "" } = {}) {
   const map = new Map();
-  (vouchers || []).filter((v) => liveFx(v, shopId) && v.id !== skipId && (!asOf || dayOf(v.voucherDate) <= asOf)).forEach((v) => {
+  (vouchers || []).filter((v) => liveFx(v, shopId, vouchers) && v.id !== skipId && (!asOf || dayOf(v.voucherDate) <= asOf)).forEach((v) => {
     (v.lines || []).forEach((l) => {
       if (!l.billId || (l.account !== FX_GAIN && l.account !== FX_LOSS)) return;
       const cur = map.get(l.billId) || { reval: 0, realised: 0, realisedFc: 0 };
