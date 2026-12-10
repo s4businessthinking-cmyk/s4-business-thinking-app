@@ -131,7 +131,9 @@ export function salesInvoiceHtml(invoice, shop, lang, showCode, colorPrint, opts
 export function printSalesInvoice(invoice, shop, lang, showCode, colorPrint, opts={}) {
   const settings = loadPrintSettings();
   const html = salesInvoiceHtml(invoice, shop, lang, showCode, colorPrint, opts);
-  printHtmlDocument(html, { preview:settings.showPreview, lang, printer:settings.billPrinter });
+  // a Sales Order / Quotation can carry its own "Display Print Preview" choice (Print Options)
+  const preview = typeof opts.docOpts?.showPreview==="boolean" ? opts.docOpts.showPreview : settings.showPreview;
+  printHtmlDocument(html, { preview, lang, printer:settings.billPrinter });
 }
 
 // ── SI Customer Picker ──

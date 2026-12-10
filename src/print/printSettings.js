@@ -192,10 +192,11 @@ export async function printHtmlDocument(html, { preview = true, lang = "en", pri
 
 // Any document (report, ledger, voucher…) printed per the device print settings.
 // kind "barcode" uses the barcode printer; everything else uses the bill printer.
-export function printWithSettings(html, { lang = "en", kind = "bill", shop = null } = {}) {
+// previewOverride: true / false when one document type has its own "Display Print Preview" choice (Print Options); null = follow Print Settings.
+export function printWithSettings(html, { lang = "en", kind = "bill", shop = null, previewOverride = null } = {}) {
   const settings = loadPrintSettings();
   const printer = kind === "barcode" ? settings.barcodePrinter : settings.billPrinter;
-  const preview = kind === "barcode" ? !(printer && canPickPrinter()) : settings.showPreview;
+  const preview = kind === "barcode" ? !(printer && canPickPrinter()) : (typeof previewOverride === "boolean" ? previewOverride : settings.showPreview);
   const doc = shop ? injectEntityGroupHeader(html, shop, esc, lang === "bn") : html;
   return printHtmlDocument(doc, { preview, lang, printer });
 }

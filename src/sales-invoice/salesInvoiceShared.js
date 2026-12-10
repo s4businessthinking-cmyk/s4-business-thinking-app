@@ -3,6 +3,7 @@ import { ARABIC_PRINT_CSS, arabicLabels, invoiceArabicMode } from "../print/arab
 import { loadPrintDesign, layoutAppliesTo, layoutForPrint, amountInWords, renderLayoutDocument, shopHeaderExtras, applyDesign } from "../print/printDesign.js";
 import { loadPrintSettings, docSettingsFor, paperCss, paperHeightMm, printWithSettings } from "../print/printSettings.js";
 import { PI_VOUCHER_METHODS, piFmt2, piN2 } from "../shared/appShared.jsx";
+import { coverTextOf } from "../print/docPrintOptions.js";
 
 // ─── PI: VOUCHER — PRINTABLE HTML ───────────────────────────────
 export function generatePaymentVoucherHTML(voucherIn, shopIn, lang, opts={}) {
@@ -257,6 +258,11 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const isDelivery = invType==="delivery";
   const isSO       = invoice.docKind==="salesOrder";
   const isQuote    = invoice.docKind==="quotation" || isSO;
+  // Print Options of this device for Sales Order / Quotation (print/docPrintOptions.js); none for other documents.
+  const dx         = isQuote ? (opts.docOpts || null) : null;
+  const dxCover    = dx ? coverTextOf(dx) : { salutation:"", body:"", terms:"" };
+  const dxText     = (v) => siEscHtml(v).replace(/\n/g, "<br>");
+  const showNote   = ps.printNarration && !dx?.hideRemarks;
 
   // Delivery note keeps amount columns, but VAT/Tax is not applied.
   const effectiveTax = isTax && !isDelivery;
@@ -294,7 +300,7 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
     !isDelivery ? infoLine(isBn?"গাড়ির নম্বর":"Vehicle No.", invoice.vehicleNo) : "",
     ps.printCreditPeriod ? infoLine(isBn?"বাকির মেয়াদ":"Credit", siN2(invoice.creditDays)>0 ? `${invoice.creditDays} ${isBn?"দিন":"days"}` : "") : "",
   ].join("");
-  const hideVatCols = isTax && !isDelivery && ds.hideVatDiscCols;
+  const hideVatCols = isTax && !isDelivery && (ds.hideVatDiscCols || !!dx?.hideTax);
   const userNameHTML = ps.printUserName && invoice.createdByName ? invoice.createdByName : "";
   const timeText = ps.printTime && invoice.createdAt
     ? (()=>{ const d=new Date(invoice.createdAt); return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-GB",{ hour:"2-digit", minute:"2-digit" }); })()
@@ -367,11 +373,28 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
       adjustment:siFmt2(adjustment), roundOff:printRoundOff?siFmt2(roundOff):"",
       grandTotal:siFmt2(grand),
       paid:noMoney?"":siFmt2(paidAmt), balance:noMoney?"":siFmt2(Math.max(0, balance)),
-      customerBalance:custBalanceHTML?siFmt2(custBalance):"", amountWords:amountInWords(grand, cur), note:ps.printNarration?(invoice.note||""):"",
+      customerBalance:custBalanceHTML?siFmt2(custBalance):"", amountWords:amountInWords(grand, cur), note:showNote?(invoice.note||""):"",
       creditPeriod:ps.printCreditPeriod&&siN2(invoice.creditDays)>0?`${invoice.creditDays} ${isBn?"দিন":"days"}`:"",
       terms:design.style?.invoice?.footerText||"",
       bankDetails:[shop?.bankName, shop?.accountNumber, shop?.ibanNumber].filter(Boolean).join(" · "),
     };
+    if (dx) {
+      if (dx.hideCompany) Object.assign(fields, { shopName:"", shopAddress:"", shopPhone:"", shopNameAr:"", shopEmail:"", shopFax:"", shopWebsite:"", shopVat:"", shopTrn:"" });
+      if (dx.hideParty) Object.assign(fields, { customerName:"", customerMobile:"", customerAddress:"", customerTrn:"", customerCode:"" });
+      if (dx.hideRateAmount) Object.assign(fields, { subtotal:"", discount:"", billDiscount:"", vat:"", vatSummary:"", adjustment:"", roundOff:"", grandTotal:"", amountWords:"" });
+      if (dxCover.terms) fields.terms = [fields.terms, dxCover.terms].filter(Boolean).join("\n");
+      if (dxCover.salutation || dxCover.body) {
+        const coverText = [dxCover.salutation, dxCover.body].filter(Boolean).join("\n");
+        // Use the layout's header note when it has one; the standard layout does not, so the letter goes on the Note line instead of being lost.
+        if ((layout.elements || []).some((e) => e.field === "headerNote")) fields.headerNote = [fields.headerNote, coverText].filter(Boolean).join("\n");
+        else fields.note = [coverText, fields.note].filter(Boolean).join("\n");
+      }
+      items.forEach((row) => {
+        if (dx.hideCode) row.code = "";
+        if (dx.hideRateAmount) Object.assign(row, { rate:"", disc:"", excl:"", vatPerc:"", vatAmt:"", total:"" });
+        else if (dx.hideTax) Object.assign(row, { vatPerc:"", vatAmt:"" });
+      });
+    }
     return renderLayoutDocument(layoutForPrint(layout, { hideVatDiscCols: hideVatCols }), "invoice", { fields, items, logo:design.style.invoice?.logo }, { copies:ds.copies, title:`${title} - ${invoice.invoiceNo}`, bn:isBn });
   }
 
@@ -387,8 +410,12 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const itemList = invoice.items || [];
   const renderItemRow = (it, i) => {
     const { disc:d, vat:v, total:tot } = siCalcLine(it, effectiveTax);
-    const codeHtml = showCode&&!invoice.hideCodeInPrint&&(it.code||it.brand)
-      ? ` <span style="font-size:9px;font-weight:400;color:#444">(${[it.code,it.brand].filter(Boolean).join(" · ")})</span>` : "";
+    const codeParts = [dx?.hideCode ? "" : it.code, dx?.hideBrand ? "" : it.brand].filter(Boolean);
+    const codeHtml = showCode&&!invoice.hideCodeInPrint&&codeParts.length
+      ? ` <span style="font-size:9px;font-weight:400;color:#444">(${codeParts.join(" · ")})</span>` : "";
+    if (dx?.hideRateAmount) {
+      return `<tr><td style="text-align:center">${i+1}</td><td><strong>${arP.name(it.name, it.nameAr)}</strong>${codeHtml}</td><td style="text-align:center">${it.qty} ${it.unit}</td></tr>`;
+    }
     if (isDelivery) {
       return `<tr><td style="text-align:center">${i+1}</td><td><strong>${arP.name(it.name, it.nameAr)}</strong>${codeHtml}</td><td style="text-align:center;font-size:15px;font-weight:800">${it.qty} ${it.unit}</td><td style="text-align:right">${siFmt2(it.unitPrice)}</td><td style="text-align:right"><strong>${siFmt2(tot)}</strong></td></tr>`;
     }
@@ -402,7 +429,9 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
     return `<tr><td style="text-align:center">${i+1}</td><td><strong>${arP.name(it.name, it.nameAr)}</strong>${codeHtml}</td><td style="text-align:center">${it.qty} ${it.unit}</td><td style="text-align:right">${siFmt2(it.unitPrice)}</td><td style="text-align:center">${siN2(it.discountPerc)>0?it.discountPerc+"%":d>0?siFmt2(d):"—"}</td><td style="text-align:right"><strong>${siFmt2(tot)}</strong></td></tr>`;
   };
 
-  const tableHeaders = isDelivery || hideVatCols
+  const tableHeaders = dx?.hideRateAmount
+    ? `<th style="width:36px">#</th><th>${isBn?"পণ্য":A("Description","description")}</th><th style="text-align:center;width:110px">${isBn?"পরিমাণ":A("Qty","qty")}</th>`
+    : isDelivery || hideVatCols
     ? `<th style="width:36px">#</th><th>${isBn?"পণ্যের বিবরণ":A("Item Description","itemDescription")}</th><th style="text-align:center;width:95px">${isBn?"পরিমাণ":A("Qty","qty")}</th><th style="text-align:right;width:110px">${isBn?"একক মূল্য":A("Unit Price","unitPrice")}</th><th style="text-align:right;width:120px">${isBn?"মোট":"Amount"}</th>`
     : isTax
       ? `<th>#</th><th>${isBn?"পণ্য":A("Description","description")}</th><th style="text-align:center">${isBn?"পরিমাণ":A("Qty","qty")}</th><th style="text-align:right">${isBn?"একক মূল্য":A("Unit Price","unitPrice")}</th><th style="text-align:center">${isBn?"ছাড়":A("Disc","disc")}</th><th style="text-align:right">${isBn?"VAT বাদে":A("Excl.VAT","exclVat")}</th><th style="text-align:center">${A("VAT%","vatPerc")}</th><th style="text-align:right">${isBn?"VAT":"VAT Amt"}</th><th style="text-align:right">${isBn?"মোট":"Total"}</th>`
@@ -413,18 +442,23 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
     : "";
   const discTotalHTML = printDiscount ? totalsLine(isBn?"ছাড়":A("Discount","discount"), moneyTxt(lineDisc, "-")) : "";
   // Amount options without Grand Total / paid / balance — used on continued pages.
-  const amountOptionsHTML = isDelivery
+  const amountOptionsHTML = dx?.hideRateAmount
+    ? ""
+    : isDelivery
     ? extraRowsHTML
     : isTax
       ? `${totalsLine(isBn?"সাব-টোটাল (VAT বাদে)":A("Subtotal (Excl. VAT)","subtotalExcl"), moneyTxt(sub))}${discTotalHTML}${totalsLine(isBn?"VAT (মোট)":A("VAT (Total)","vatTotal"), moneyTxt(vat, "+"))}${extraRowsHTML}`
       : `${totalsLine(isBn?"সাব-টোটাল":A("Subtotal","subtotal"), moneyTxt(sub))}${discTotalHTML}${extraRowsHTML}`;
-  const totalsHTML = isDelivery
+  const grandTxt = `${dx?.printCurrency ? `${cur} ` : ""}${siFmt2(grand)}`;
+  const totalsHTML = dx?.hideRateAmount
+    ? ""
+    : isDelivery
     ? `${extraRowsHTML}<div class="grand-row"><span class="gl">${isBn?"মোট Amount":A("Total Amount","totalAmount")}</span><span class="gv">${siFmt2(grand)}</span></div>`
     : isTax
-      ? `${amountOptionsHTML}<div class="grand-row"><span class="gl">${isBn?"সর্বমোট (VAT সহ)":A("Grand Total (Incl. VAT)","grandTotalIncl")}</span><span class="gv">${siFmt2(grand)}</span></div>${paidBalHTML}`
-      : `${amountOptionsHTML}<div class="grand-row"><span class="gl">${isBn?"সর্বমোট":A("Grand Total","grandTotal")}</span><span class="gv">${siFmt2(grand)}</span></div>${paidBalHTML}`;
+      ? `${amountOptionsHTML}<div class="grand-row"><span class="gl">${isBn?"সর্বমোট (VAT সহ)":A("Grand Total (Incl. VAT)","grandTotalIncl")}</span><span class="gv">${grandTxt}</span></div>${paidBalHTML}`
+      : `${amountOptionsHTML}<div class="grand-row"><span class="gl">${isBn?"সর্বমোট":A("Grand Total","grandTotal")}</span><span class="gv">${grandTxt}</span></div>${paidBalHTML}`;
 
-  const custHTML = `<div class="info-box"><div class="info-label">${isBn?"বিল টু":A("Bill To","billTo")}</div><div class="info-value">${arP.name(invoice.customerName||"—", invoice.customerNameAr)}</div>${infoLine(isBn?"কোড":A("Code","code"), invoice.customerCode)}${infoLine(isBn?"মোবাইল":A("Mobile","mobile"), invoice.customerMobile)}${infoLine(isBn?"ঠিকানা":A("Address","address"), arP.name(invoice.customerAddress||"", invoice.customerAddressAr)||"")}${isTax?infoLine(A("TRN","trn"), invoice.customerTrn):""}</div>`;
+  const custHTML = dx?.hideParty ? `<div class="info-box"></div>` : `<div class="info-box"><div class="info-label">${isBn?"বিল টু":A("Bill To","billTo")}</div><div class="info-value">${arP.name(invoice.customerName||"—", invoice.customerNameAr)}</div>${infoLine(isBn?"কোড":A("Code","code"), invoice.customerCode)}${infoLine(isBn?"মোবাইল":A("Mobile","mobile"), invoice.customerMobile)}${infoLine(isBn?"ঠিকানা":A("Address","address"), arP.name(invoice.customerAddress||"", invoice.customerAddressAr)||"")}${isTax?infoLine(A("TRN","trn"), invoice.customerTrn):""}</div>`;
 
   const payInfoHTML = isQuote
     ? `<div class="info-box"><div class="info-label">${isSO?(isBn?"ডেলিভারির তারিখ":A("Delivery By","deliveryBy")):(isBn?"মেয়াদ":A("Valid Until","validUntil"))}</div><div class="info-value">${invoice.validUntil||"—"}</div>${infoLine(isBn?"ইউজার":"User", invoice.createdByName)}${metaHTML}</div>`
@@ -440,7 +474,8 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const multi = !thermal && pages.length > 1;
   // Few items: fill one A4 so totals/sigs sit at the bottom (not floating mid-page).
   const pageH = paperHeightMm(ds.paper);
-  const sheetH = (!thermal && pageH) ? `${pageH - 16}mm` : null;
+  // Page height less the 8mm top and bottom margins, less 1mm spare so rounding can never push a full-page sheet onto an extra page.
+  const sheetH = (!thermal && pageH) ? `${pageH - 17}mm` : null;
   const fillPage = !thermal && !multi && !!sheetH;
 
   const thankFooter = isSO?(isBn?"অর্ডারের জন্য ধন্যবাদ।":"Thank you for your order."):isQuote?(isBn?`এই কোটেশন ${invoice.validUntil||""} পর্যন্ত বৈধ। ধন্যবাদ।`:`This quotation is valid until ${invoice.validUntil||"—"}. Thank you.`):isDelivery?(isBn?"ডেলিভারি সম্পন্ন হলে এই চালানে স্বাক্ষর করুন।":"Please sign this challan upon delivery."):(isBn?"ব্যবসার জন্য ধন্যবাদ।":"Thank you for your business.");
@@ -459,7 +494,8 @@ ${vatSummaryHTML}
 ${isDelivery?`<div class="recv-box"><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:14px">${isBn?"মোট পণ্য":"Total Items"}: ${itemList.reduce((s,it)=>s+siN2(it.qty),0)} ${isBn?"পিস":"Pcs"} | ${isBn?"মোট লাইন":"Lines"}: ${itemList.length}</div><div class="recv-grid"><div class="recv-item">${isBn?"প্রেরকের স্বাক্ষর":"Sender Signature"}</div><div class="recv-item">${isBn?"ড্রাইভারের স্বাক্ষর":"Driver Signature"}</div><div class="recv-item">${isBn?"গ্রাহকের স্বাক্ষর":"Receiver Signature"}</div></div></div>`:""}
 ${custBalanceHTML}
 ${fxNote?`<div class="note-box">${isBn?"বিনিময় হার":"Exchange rate"}: ${fxNote.rate} &middot; ${isBn?"মোট":"Total"} ${fxNote.total}${isTax?` &middot; VAT ${fxNote.vat}`:""}</div>`:""}
-${ps.printNarration&&invoice.note?`<div class="note-box">${invoice.note}</div>`:""}
+${showNote&&invoice.note?`<div class="note-box">${invoice.note}</div>`:""}
+${dxCover.terms?`<div class="note-box"><b>${isBn?"শর্তাবলী":"Terms and Conditions"}</b><br>${dxText(dxCover.terms)}</div>`:""}
 <div class="footer">${thankFooter}</div>
 ${!isDelivery?`<div class="sigs"><div><div class="sig-line">${isBn?"অনুমোদনকারী স্বাক্ষর":A("Authorized Signature","authorizedSignature")}</div></div><div><div class="sig-line">${isBn?"গ্রাহক স্বাক্ষর":A("Customer Signature","customerSignature")}</div></div></div>`:""}
 </div></div>`;
@@ -472,7 +508,7 @@ ${!isDelivery?`<div class="sigs"><div><div class="sig-line">${isBn?"অনুম
     const pageClass = multi ? "invoice paged" : "invoice";
     return `<div class="${pageClass}">
 ${hdrHTML(idx + 1, pages.length)}
-<div class="sheet-mid"><table class="items"><thead><tr>${tableHeaders}</tr></thead><tbody>${rowsHtml}</tbody></table></div>
+<div class="sheet-mid">${idx===0&&(dxCover.salutation||dxCover.body)?`<div class="body" style="font-size:12px;line-height:1.5">${dxCover.salutation?`<div style="font-weight:700">${dxText(dxCover.salutation)}</div>`:""}${dxCover.body?`<div>${dxText(dxCover.body)}</div>`:""}</div>`:""}<table class="items"><thead><tr>${tableHeaders}</tr></thead><tbody>${rowsHtml}</tbody></table></div>
 ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
 </div>`;
   }).join("");
@@ -528,7 +564,7 @@ ${isDelivery?`.recv-box{background:#fff;border:1px solid #111;padding:10px;margi
 .footer{text-align:left;padding:6px 12px;background:#fff;border-top:1px solid #111;font-size:11px;color:#111;font-weight:600}
 @media print{html,body{height:auto!important;padding:0!important}.no-print{display:none!important}.invoice{max-width:100%!important;border-radius:0!important;box-shadow:none!important;min-height:${fillPage?sheetH:"0"}!important;display:flex!important;flex-direction:column!important}.sheet-bot,.sigs{break-inside:avoid;page-break-inside:avoid}thead{display:table-header-group}}
 ${thermal?`body{padding:4px;font-size:11px}.invoice{max-width:100%;border-width:1px;min-height:0!important;display:block}.hdr{flex-direction:column;gap:6px;padding:10px}.inv-title,.inv-no{text-align:left}.body{padding:8px}.info-grid{grid-template-columns:1fr}.totals-wrap{flex-direction:column}.totals{flex:1 1 auto;width:100%}table{font-size:10px}th,td{padding:4px 3px}.sigs{display:none}`:""}
-${ds.preprinted?`.hdr .shop-block{visibility:hidden}.hdr{min-height:110px}`:""}
+${(ds.preprinted||dx?.hideCompany)?`.hdr .shop-block{visibility:hidden}.hdr{min-height:110px}`:""}
 </style></head><body>
 <div class="no-print" style="text-align:center;margin-bottom:14px">
   <button onclick="window.print()" style="padding:10px 28px;background:#111;color:#fff;border:none;font-size:14px;font-weight:700;cursor:pointer;margin-right:8px">${isBn?"প্রিন্ট / PDF":"Print / PDF"}</button>
@@ -543,7 +579,8 @@ ${sheets}
   const end = doc.lastIndexOf("</body>");
   const block = doc.slice(start, end);
   const repeated = Array.from({ length:copies }, (_, i) =>
-    i ? `<div style="page-break-before:always;break-before:page;margin-top:20px">${block}</div>` : block).join("");
+    // No margin here: the page break already separates the copies, and a margin on a full-page sheet pushed copy 2 onto a third page.
+    i ? `<div style="page-break-before:always;break-before:page">${block}</div>` : block).join("");
   return doc.slice(0, start) + repeated + doc.slice(end);
 }
 

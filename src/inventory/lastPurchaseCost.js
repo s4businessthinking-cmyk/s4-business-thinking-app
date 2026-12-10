@@ -19,11 +19,12 @@ export function lineNetCost(it) {
 
 /**
  * @param {Array} purchaseInvoices bill documents (each with items[])
- * @param {Set<string>|null} onlyProductIds limit the result to these product ids (null = all)
+ * @param {Set<string>|string[]|null} onlyProductIds limit the result to these product ids (null = all)
  * @param {string} shopId bills of other shops are skipped; bills without a shopId are kept
  * @returns {Record<string, { cost: number, date: string, invoiceNo: string }>} cost = landing cost per base unit of the newest bill line
  */
-export function lastPurchaseCostByProduct(purchaseInvoices, onlyProductIds = null, shopId = "") {
+export function lastPurchaseCostByProduct(purchaseInvoices, onlyIds = null, shopId = "") {
+  const onlyProductIds = onlyIds == null ? null : (onlyIds instanceof Set ? onlyIds : new Set(onlyIds));
   const out = Object.create(null);
   const sortKeys = Object.create(null);
   for (const inv of purchaseInvoices || []) {

@@ -45,4 +45,11 @@ describe("lastPurchaseCostByProduct", () => {
     assert.equal(r.p1, undefined);
     assert.equal(r.p2, undefined);
   });
+
+  it("accepts the asked products as a plain list as well as a Set", () => {
+    const bills = [bill("PI-1", "2026-08-01", 8)];
+    assert.equal(lastPurchaseCostByProduct(bills, ["p1"], "s1").p1.cost, 8);
+    assert.equal(lastPurchaseCostByProduct(bills, new Set(["p1"]), "s1").p1.cost, 8);
+    assert.equal(lastPurchaseCostByProduct(bills, ["p2"], "s1").p1, undefined);
+  });
 });

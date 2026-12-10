@@ -4,6 +4,7 @@ import { billLeaveGuard } from "../shared/appShared.jsx";
 import { printSalesInvoice, salesInvoiceHtml, siEmptyForm } from "./siHelpers.js";
 import { siN2 } from "./salesInvoiceShared.js";
 import { loadPrintSettings } from "../print/printSettings.js";
+import { loadDocPrintOptions } from "../print/docPrintOptions.js";
 import { isOpeningBill } from "../utils/openingBill.js";
 import { askBillHoldLeave } from "../utils/billHoldLeave.js";
 import { clearSiSuspended, loadSiSuspended, saveSiSuspended, siSuspendHasContent } from "./siSuspendedDraft.js";
@@ -151,14 +152,17 @@ export function useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, e
   const siPrintArgs = (doc) => {
     const code = doc.customerId ? (customers||[]).find(c=>c.id===doc.customerId)?.customerCode : "";
     const inv = code && !doc.customerCode ? { ...doc, customerCode:code } : doc;
+    // Sales Order and Quotation print by their own Print Options (what to hide, covering letter, terms).
+    const docOpts = doc.docKind==="salesOrder" ? loadDocPrintOptions("so") : doc.docKind==="quotation" ? loadDocPrintOptions("quote") : null;
+    const baseOpts = docOpts ? { docOpts } : {};
     const wantBal = siPerm("viewCustomerBalance") && loadPrintSettings().printCustomerBalance;
-    if (!wantBal) return [inv, {}];
+    if (!wantBal) return [inv, baseOpts];
     const nameKey = String(inv.customerName||"").trim().toLowerCase();
     const customerBalance = invoices
       .filter(x => x.status!=="cancelled" && x.status!=="draft" && x.docKind!=="quotation" && x.invoiceType!=="delivery"
         && (inv.customerId ? x.customerId===inv.customerId : String(x.customerName||"").trim().toLowerCase()===nameKey))
       .reduce((sum,x)=>sum+Math.max(0, siN2(x.balanceDue)), 0);
-    return [inv, { customerBalance }];
+    return [inv, { ...baseOpts, customerBalance }];
   };
   const siPrint = (doc) => { const [inv, opts] = siPrintArgs(doc); printSalesInvoice(inv, shop, lang, siShowCode, siColorPrint, opts); };
   const siDocHtml = (doc) => { const [inv, opts] = siPrintArgs(doc); return salesInvoiceHtml(inv, shop, lang, siShowCode, siColorPrint, opts); };

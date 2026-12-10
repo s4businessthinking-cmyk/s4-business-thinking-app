@@ -193,7 +193,7 @@ export default function SalesInvoiceDesktopForm({
   invoiceNo, editInvId, saving, nameRef, qtyRef, codeRef: codeRefProp,
   helpers,
   onSelectProduct, onChangeCurrentUnit, onAddCurrent, onDelLine,
-  onOpenCustomerPicker, onConfirm, onSaveDraft, onClose, onNew, onOpenInvoice, onPrintInvoice, onOpenProductMaster, onCancelInvoice, onDeleteInvoice, canDeleteInvoice, toast, canEditInvoice = () => true,
+  onOpenCustomerPicker, onConfirm, onSaveDraft, onClose, onNew, onOpenInvoice, onPrintInvoice, onPrintOptions, onOpenProductMaster, onCancelInvoice, onDeleteInvoice, canDeleteInvoice, toast, canEditInvoice = () => true,
   onOpenReminder, reminderForm, onChangeReminder, onSaveReminder, onCloseReminder,
   kind = "sales", sourceQuoteNo = "", sourceIsDN = false, sourceKind = "", onConvertQuote, onConvertToDN, canDiscount = true, canSeeCost = false,
   loyalty = null, whatsAppDoc, adjustmentReasons = [], baseCurrency = "AED", rateApi = null,
@@ -1034,6 +1034,7 @@ export default function SalesInvoiceDesktopForm({
                 style={btn("#e7eef9", C.label, { opacity: canPrintNow ? 1 : 0.5 })}> {bn ? "প্রিন্ট (Ctrl+P)" : "Print (Ctrl+P)"}</button>
             );
           })()}
+          {onPrintOptions && <button type="button" onClick={onPrintOptions} style={btn()}>{bn ? "প্রিন্ট অপশন" : "Print Options"}</button>}
           {whatsAppDoc && savedInvoice && savedInvoice.status !== "draft" && (
             <WhatsAppButton lang={lang} toast={toast} className="" style={btn("#dcfce7", "#166534")} build={() => whatsAppDoc(savedInvoice)} />
           )}

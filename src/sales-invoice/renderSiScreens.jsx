@@ -1,7 +1,7 @@
 import { rateApiOf } from "../reports/fxRates.js";
 import { batchExpirySettingsOf } from "../inventory/batchExpiry.js";
 import { AutoTA, PI_VOUCHER_METHODS } from "../shared/appShared.jsx";
-import { DocDateRange, DocKindSwitch, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
+import { DocDateRange, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
 import PendingBillsPanel from "../components/PendingBillsPanel.jsx";
 import BatchPickModal from "./BatchPickModal";
 import PartyPickerWindow, { CUSTOMER_PICKER_COLS } from "../components/PartyPickerWindow.jsx";
@@ -52,7 +52,7 @@ function SiHeldNotice({ t, bnL, onDiscard, onContinue, show, list }) {
   );
 }
 
-export function renderSiScreens({ listFilter = null, siLocations = [], siLocStock = null, STATUSES, balance, billReturns, bnL, branchLocked = false, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv = false, canSeeCost, canViewAllInvoices = false, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, onStartReturn, products, profile, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siDiscardSuspended, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew, siOpenParty, siSuspendedResume, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty = null, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, wideDesktop }) {
+export function renderSiScreens({ listFilter = null, onPrintOptions = null, siLocations = [], siLocStock = null, STATUSES, balance, billReturns, bnL, branchLocked = false, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv = false, canSeeCost, canViewAllInvoices = false, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, onStartReturn, products, profile, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siDiscardSuspended, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew, siOpenParty, siSuspendedResume, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty = null, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, wideDesktop }) {
   const siHeldInStorage = kind === "sales" && !isQuote && !isDN && !!loadSiSuspended(shopId, kind);
   // Form banner only while actively resumed — not on blank/convert while Hold sits in storage.
   const siFormHeldNotice = siView === "form" && !editInvId && !!siSuspendedResume && siHeldInStorage;
@@ -164,6 +164,15 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
           </button>
           {kind==="sales"&&canCustBalance&&<button type="button"className="pm-btn-secondary"onClick={()=>setLedgerWin(true)}> {bnL?"কাস্টমার লেজার":"Customer Ledger"}</button>}
           {kind==="sales"&&<button type="button"className="pm-btn-secondary"onClick={()=>setReceiptWin({})}> {bnL?"রিসিট (টাকা গ্রহণ)":"Receipts"}</button>}
+          {listFilter?.kindSwitch&&(()=>{
+            const toDelivery = listFilter.kindSwitch.value !== "delivery";
+            return (
+              <button type="button"className="pm-btn-secondary"
+                onClick={()=>listFilter.kindSwitch.onChange(toDelivery?"delivery":"sales")}>
+                {toDelivery ? (bnL?"ডেলিভারি নোট":"Delivery notes") : (bnL?"সেলস বিল":"Sales bills")}
+              </button>
+            );
+          })()}
           {kind==="sales"&&(
             <div className="si-toolbar-quick">
               <input
@@ -197,9 +206,6 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
             <input className="pm-input"placeholder={t.si_searchPh} value={siSearch} onChange={e=>setSiSearch(e.target.value)} />
             {siSearch&&<button type="button"aria-label="Clear"onClick={()=>setSiSearch("")}>✕</button>}
           </div>
-          {listFilter?.kindSwitch && (
-            <DocKindSwitch options={listFilter.kindSwitch.options} value={listFilter.kindSwitch.value} onChange={listFilter.kindSwitch.onChange} lang={lang} />
-          )}
           {kind==="sales"&&listFilter&&(
             <button type="button" className={`pm-btn-secondary${listFilter.pending?" is-active":""}`} onClick={()=>listFilter.setPending(!listFilter.pending)} title={bnL?"বাকি বিল: দেওয়ার তারিখ ও কত দিন পেরিয়েছে":"Bills with money due, by due date"}>
               {bnL?"বাকি বিল":"Pending bills"} ({listFilter.pendingCount})
@@ -502,6 +508,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
         <div className="si-actions">
           <button type="button"className="pm-btn-secondary"onClick={back}>← {bnL?"তালিকা":"List"}</button>
           {canPrintInv&&<button type="button"className="pm-btn pm-btn--primary"onClick={()=>siRequestPrint(inv)}> {bnL?"প্রিন্ট":"Print"}</button>}
+          {canPrintInv&&(isQuote||isSO)&&onPrintOptions&&<button type="button"className="pm-btn-secondary"onClick={onPrintOptions}> {bnL?"প্রিন্ট অপশন":"Print Options"}</button>}
           {canPrintInv&&inv.status!=="draft"&&siWhatsAppDoc&&<WhatsAppButton lang={lang} toast={toast} build={()=>siWhatsAppDoc(inv)} />}
           {paidOnBill>0.01&&<button type="button"className="pm-btn"onClick={()=>printMoneyReceipt(inv, paidOnBill, shop, lang)} title={bnL?"বিলের সাথে নেওয়া টাকার রশিদ":"Receipt for the money taken with this bill"}> {bnL?"মানি রিসিট":"Money Receipt"}</button>}
           {paidOnBill>0.01&&siMoneyReceiptDoc&&<WhatsAppButton lang={lang} toast={toast} label={bnL?"রিসিট WhatsApp":"Receipt WhatsApp"} build={()=>siMoneyReceiptDoc(inv, paidOnBill)} />}
@@ -584,6 +591,7 @@ export function renderSiScreens({ listFilter = null, siLocations = [], siLocStoc
         canDiscount={canDiscount}
         canSeeCost={canSeeCost}
         onPrintInvoice={canPrintInv ? (inv)=>siRequestPrint(inv) : undefined}
+        onPrintOptions={canPrintInv&&(isQuote||isSO) ? onPrintOptions : undefined}
         whatsAppDoc={canPrintInv ? siWhatsAppDoc : undefined}
         adjustmentReasons={reasonsFor(normalizeAdjustments(shop?.adjustmentReasons), "sales").map((a)=>({ id:a.id, name:rowName(a, bnL) }))}
         onOpenProductMaster={onOpenProductMaster}

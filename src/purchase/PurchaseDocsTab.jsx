@@ -13,8 +13,15 @@ import { docMessage, partyPhone, pdfFileName } from "../share/whatsappDocShare.j
 import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
 import { MinimizedChip, useEscapeKey, useWindowState, WindowButtons } from "../components/WindowChrome.jsx";
-import { C, btn, inp, lbl, td, th, productBarcodeUnit } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
-import { docWinFrameStyle, docWinTitleChrome } from "../sales-invoice/docDesktopLayout.js";
+import { C, btn, inp, lbl, td, th, productBarcodeUnit, splitRack } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
+import { docProductStrip, docWinFrameStyle, docWinTitleChrome } from "../sales-invoice/docDesktopLayout.js";
+import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
+import { StockBadgeLabel } from "../inventory/StockBadge.jsx";
+import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "../inventory/stockRowsCache.js";
+import { lastPurchaseCostByProduct } from "../inventory/lastPurchaseCost.js";
+import { loadDocPrintOptions } from "../print/docPrintOptions.js";
+import { purchaseDocHtml } from "./purchaseDocPrint.js";
+import DocPrintOptionsWindow from "../print/DocPrintOptionsWindow.jsx";
 import { nsq } from "../utils/productSearch";
 import { orderLines, orderProgress, billOfReceipt, docTotals, pendingProductCount, orderLineKey, applyBackorderToOrder, backorderItemsFromShortage } from "./purchaseDocs.js";
 import DateField from "../components/DateField.jsx";
@@ -83,6 +90,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
   const [form, setForm] = useState({});
   const [lines, setLines] = useState([]);
   const [current, setCurrent] = useState(emptyCurrent());
+  const [editLineKey, setEditLineKey] = useState(null);
   const [codeChoices, setCodeChoices] = useState(null);
   const [codeOpenSignal, setCodeOpenSignal] = useState(0);
   const mobile = usePmMobile();
@@ -105,6 +113,29 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     ];
     return () => subs.forEach((u) => { try { u?.(); } catch { /* ignore */ } });
   }, [shopId, K.col, isPO]);
+
+  // Product info line under the entry row (same as the Purchase Invoice / Delivery Note): stock, cost, MRP, rack, brand.
+  const currentProduct = useMemo(() => (current.productId ? products.find((p) => p.id === current.productId) || null : null), [current.productId, products]);
+  const [stockOfCurrent, setStockOfCurrent] = useState(null);
+  const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
+  useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
+  useEffect(() => {
+    if (!currentProduct) { setStockOfCurrent(null); return undefined; }
+    let cancelled = false;
+    setStockOfCurrent(null);
+    loadInvoiceRows()
+      .then(({ purchaseInvoices, salesInvoices, deliveryNotes, extras }) => {
+        if (cancelled) return;
+        const map = computeStockMap([currentProduct], purchaseInvoices, salesInvoices, shopId, deliveryNotes, { ...extras, onlyProductIds: new Set([currentProduct.id]) });
+        setStockOfCurrent(map.get(currentProduct.id) ?? 0);
+      })
+      .catch((err) => console.warn("[S4 PurchaseDocs] stock load failed", err));
+    return () => { cancelled = true; };
+  }, [currentProduct, shopId, stockRev]);
+  const lastBuyOfCurrent = useMemo(
+    () => (currentProduct ? lastPurchaseCostByProduct(bills, [currentProduct.id], shopId)[currentProduct.id] || null : null),
+    [bills, currentProduct, shopId],
+  );
 
   const noOf = (r) => r?.[K.noKey] || "";
   const forBill = (srcLines) => srcLines.map((l) => {
@@ -133,11 +164,12 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
   });
   useEscapeKey(backToList, { enabled: view !== "list", level: view === "form" ? 2 : 1 });
 
-  const openNew = () => { setForm(emptyForm()); setLines([]); setCurrent(emptyCurrent()); setEditId(null); setView("form"); };
+  const openNew = () => { setForm(emptyForm()); setLines([]); setCurrent(emptyCurrent()); setEditLineKey(null); setEditId(null); setView("form"); };
   const openEdit = (r) => {
     setForm({ date: r[K.dateKey] || localDay(), extra: isPO ? (r.expectedDate || "") : (r.supplierRef || ""), refNo: r.refNo || "", vendorId: r.vendorId || "", vendorName: r.vendorName || "", vendorMobile: r.vendorMobile || "", note: r.note || "", purchaseOrderId: r.purchaseOrderId || "", purchaseOrderNo: r.purchaseOrderNo || "" });
     setLines((r.items || []).map((it, i) => ({ key: `${it.productId || it.name}-${i}`, productId: it.productId || null, name: it.name || "", code: it.code || "", brand: it.brand || "", unit: it.unit || "Pcs", qty: String(it.qty ?? ""), unitCost: it.unitCost != null ? String(it.unitCost) : "", taxPerc: String(it.taxPerc ?? "5") })));
     setCurrent(emptyCurrent());
+    setEditLineKey(null);
     setEditId(r.id); setView("form");
   };
 
@@ -149,8 +181,9 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     setForm({ ...emptyForm(), vendorId: doc.vendorId || "", vendorName: doc.vendorName || "", vendorMobile: doc.vendorMobile || "", purchaseOrderId: doc.id, purchaseOrderNo: doc.orderNo || "" });
     setLines((src || []).map((l, i) => ({ key: `${l.productId || l.name}-${i}`, productId: l.productId || null, name: l.name || "", code: l.code || "", brand: l.brand || "", unit: l.unit || "Pcs", qty: String(l.qty ?? ""), unitCost: l.unitCost != null ? String(l.unitCost) : "", taxPerc: String(l.taxPerc ?? "5") })));
     setCurrent(emptyCurrent());
+    setEditLineKey(null);
     setEditId(null); setView("form");
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [incoming]);
   useEffect(() => { setNotGot(new Set()); }, [sel?.id]);
 
@@ -192,14 +225,29 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
   const addCurrentItem = () => {
     if (!current.name.trim()) { toast?.(L("পণ্যের নাম দিন", "Enter a product name"), "err"); return; }
     if (!current.qty || n2(current.qty) <= 0) { toast?.(L("পরিমাণ দিন", "Enter a quantity"), "err"); return; }
-    setLines((ls) => [...ls, { key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, productId: current.productId, name: current.name.trim(), code: current.code, brand: current.brand, unit: current.unit || "Pcs", qty: current.qty, unitCost: current.unitCost, taxPerc: current.taxPerc }]);
+    const entry = { productId: current.productId, name: current.name.trim(), code: current.code, brand: current.brand, unit: current.unit || "Pcs", qty: current.qty, unitCost: current.unitCost, taxPerc: current.taxPerc };
+    // Editing a line: it is replaced in the same place; otherwise a new line is added at the end.
+    if (editLineKey && lines.some((l) => l.key === editLineKey)) {
+      setLines((ls) => ls.map((l) => (l.key === editLineKey ? { ...entry, key: editLineKey } : l)));
+    } else {
+      setLines((ls) => [...ls, { ...entry, key: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}` }]);
+    }
+    setEditLineKey(null);
     setCurrent(emptyCurrent());
     setCodeChoices(null);
     setTimeout(() => nameRef.current?.focus(), 80);
   };
   const enterAdd = (e) => { if (e.key === "Enter") addCurrentItem(); };
+  // Click a line: it goes up into the entry row to change, then Update puts it back (same as the Sales / Purchase invoice).
+  const editLine = (l) => {
+    setCodeChoices(null);
+    setCurrent({ productId: l.productId || null, name: l.name || "", code: l.code || "", brand: l.brand || "", unit: l.unit || "Pcs", qty: String(l.qty ?? ""), unitCost: String(l.unitCost ?? ""), taxPerc: String(l.taxPerc ?? "5") });
+    setEditLineKey(l.key);
+    setTimeout(() => qtyRef.current?.focus(), 60);
+  };
+  const cancelLineEdit = () => { setEditLineKey(null); setCurrent(emptyCurrent()); setCodeChoices(null); setTimeout(() => nameRef.current?.focus(), 60); };
   const updLine = (key, patch) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const removeLine = (key) => setLines((ls) => ls.filter((l) => l.key !== key));
+  const removeLine = (key) => { setLines((ls) => ls.filter((l) => l.key !== key)); if (key === editLineKey) { setEditLineKey(null); setCurrent(emptyCurrent()); } };
 
   const save = async () => {
     if (saving) return;
@@ -209,6 +257,9 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     if (!used.length) return toast?.(L("অন্তত একটা পণ্য ও পরিমাণ দিন", "Add at least one product with a quantity"), "err");
     const bad = used.find((l) => n2(l.unitCost) < 0 || n2(l.taxPerc) < 0);
     if (bad) return toast?.(L(` "${bad.name}": দাম বা VAT মাইনাস হতে পারে না`, ` "${bad.name}": cost or VAT can't be negative`), "err");
+    if (editLineKey) return toast?.(L("একটা লাইন এডিট চলছে — আপডেট চাপুন বা ✕ দিয়ে বাতিল করুন", "A line is being edited - press Update or cancel it with the cross"), "err");
+    const noRate = used.filter((l) => !(n2(l.unitCost) > 0));
+    if (noRate.length && !window.confirm(L(`${noRate.length}টি লাইনে দাম (Rate) নেই — শূন্য ধরে সেভ হবে। তবুও সেভ করবেন?`, `${noRate.length} line(s) have no Rate and will be saved at 0. Save anyway?`))) return;
     const items = used.map((l) => ({
       productId: l.productId || null, name: l.name, code: l.code || "", brand: l.brand || "", unit: l.unit || "Pcs", unitFactor: 1,
       qty: n2(l.qty), unitCost: n2(l.unitCost), taxPerc: n2(l.taxPerc),
@@ -240,7 +291,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
       }
       toast?.(L(` ${noOf(saved)} সেভ হয়েছে`, ` ${noOf(saved)} saved`));
       if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
-      setLines([]); setEditId(null); setSel(saved); setView("detail");
+      setLines([]); setEditLineKey(null); setEditId(null); setSel(saved); setView("detail");
     } catch (e) {
       toast?.(` ${e?.message || e}`, "err");
     } finally {
@@ -324,16 +375,10 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
       ...bills.filter((p) => p.purchaseOrderId === r.id && p.status !== "cancelled").map((p) => ({ no: p.invoiceNo, date: p.invoiceDate, what: L("পারচেজ বিল", "Purchase bill") }))]
     : (() => { const b = billOfReceipt(r, bills); return b ? [{ no: b.invoiceNo, date: b.invoiceDate, what: L("পারচেজ বিল", "Purchase bill") }] : []; })());
 
-  const docHtml = (r) => {
-    const showCost = isPO || (r.items || []).some((it) => n2(it.unitCost) > 0);
-    const cols = [{ label: "#" }, { label: "Item" }, { label: "Qty", align: "right" }, { label: "Unit" }, ...(showCost ? [{ label: "Rate", align: "right" }, { label: "Amount", align: "right" }] : [])];
-    const body = (r.items || []).map((it, i) => [String(i + 1), [it.name, it.code].filter(Boolean).join(" · "), fq(it.qty), it.unit || "", ...(showCost ? [fm(it.unitCost), fm(n2(it.qty) * n2(it.unitCost))] : [])]);
-    const t = docTotals(r.items || [], isPO);
-    const foot = showCost ? ["", isPO ? `Subtotal ${fm(t.sub)} · VAT ${fm(t.tax)}` : "", "", "", "TOTAL", `${cur} ${fm(isPO ? t.grand : t.sub)}`] : null;
-    const subtitle = [noOf(r), fmtDay(r[K.dateKey]), r.vendorName, r.refNo ? `Ref ${r.refNo}` : "", isPO && r.expectedDate ? `Expected ${fmtDay(r.expectedDate)}` : "", !isPO && r.supplierRef ? `Supplier DN ${r.supplierRef}` : "", r.purchaseOrderNo ? `PO ${r.purchaseOrderNo}` : "", r.status === "cancelled" ? "CANCELLED" : ""].filter(Boolean).join(" · ");
-    return generateStatementHTML({ shopName, title: K.print, subtitle, partyLine: r.note || "", cols, rows: body, foot });
-  };
-  const print = (r) => printWithSettings(docHtml(r), { lang });
+  // The printed page follows this device's Print Options for the document (what to hide, covering letter, terms).
+  const docHtml = (r) => purchaseDocHtml({ doc: r, kind, options: loadDocPrintOptions(kind), title: K.print, noKey: K.noKey, dateKey: K.dateKey, shopName, cur, vendors, bn });
+  const print = (r) => printWithSettings(docHtml(r), { lang, previewOverride: loadDocPrintOptions(kind).showPreview });
+  const [printOptOpen, setPrintOptOpen] = useState(false);
   const docWhatsApp = (r) => {
     const vm = vendors.find((v) => v.id === r.vendorId);
     const t = docTotals(r.items || [], isPO);
@@ -350,6 +395,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
       <style>{SI_CSS}</style>
       <div className="pm-reference-title"><strong style={{ color: K.accent }}>{titleLeft}</strong><span>{titleRight}</span></div>
       {children}
+      {printOptOpen && <DocPrintOptionsWindow kind={kind} lang={lang} onClose={() => setPrintOptOpen(false)} />}
     </div>
   );
   const pmInputStyle = mobile
@@ -528,6 +574,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     const activeVendors = vendors.filter((v) => !["inactive", "blocked"].includes(v.status || "active"));
     return (
       <div style={docWinFrameStyle(win.max)}>
+        {printOptOpen && <DocPrintOptionsWindow kind={kind} lang={lang} onClose={() => setPrintOptOpen(false)} />}
         <div onDoubleClick={win.toggleMax} style={docWinTitleChrome(win.max)}>
           <strong style={{ color: "#c2410c" }}>{K.print}{editId ? ` — ${L("এডিট", "Edit")}` : ""}</strong>
           <WindowButtons win={win} lang={lang} light onClose={backToList} />
@@ -572,7 +619,31 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
             </div>
             <div><div style={lbl}>{isPO ? L("দাম", "Rate") : L("দাম", "Rate")}</div><input style={inp({ textAlign: "right", fontWeight: 700 })} inputMode="decimal"value={current.unitCost} onChange={(e) => setCurrent((c) => ({ ...c, unitCost: e.target.value }))} onKeyDown={enterAdd} /></div>
             {isPO && <div><div style={lbl}>VAT%</div><input style={inp({ textAlign: "right" })} inputMode="decimal"value={current.taxPerc} onChange={(e) => setCurrent((c) => ({ ...c, taxPerc: e.target.value }))} onKeyDown={enterAdd} /></div>}
-            <button type="button"style={btn("#15803d", "#fff")} onClick={addCurrentItem}>{L("যোগ", "Add")}</button>
+            <div style={{ display: "flex", gap: 4 }}>
+              <button type="button"style={btn("#15803d", "#fff", { flex: 1 })} onClick={addCurrentItem}>{editLineKey ? L("আপডেট", "Update") : L("যোগ", "Add")}</button>
+              {editLineKey && <button type="button"title={L("এডিট বাতিল", "Cancel edit")} style={btn("#e7eef9", C.label, { padding: "0 8px" })} onClick={cancelLineEdit}>✕</button>}
+            </div>
+          </div>
+
+          <div style={{ ...docProductStrip, color: C.label }}>
+            {currentProduct ? (
+              <>
+                {stockOfCurrent == null
+                  ? <span>{L("স্টক", "Stock")}: …</span>
+                  : <StockBadgeLabel stock={stockOfCurrent} unit={currentProduct.unit} reorderMin={currentProduct.reorderMin} lang={lang} as="span" style={{ fontSize: 12.5 }} />}
+                <span title={L("শেষ ক্রয় বিলের দাম (ছাড়ের পর, VAT ছাড়া) ও তারিখ; কেনা না থাকলে Product Master-এর দাম", "Latest purchase bill cost (after discount, excl. VAT) and date; Product Master cost if never bought")}>
+                  Lnd. Cost: <span style={{ color: "#1e3a8a" }}>{lastBuyOfCurrent ? `${fm(lastBuyOfCurrent.cost)} (${fmtDay(lastBuyOfCurrent.date)})` : fm(currentProduct.landingCost)}</span>
+                </span>
+                <span>Avg. Cost: <span style={{ color: "#1e3a8a" }}>{fm(currentProduct.averageCost || currentProduct.landingCost)}</span></span>
+                <span>MRP: <span style={{ color: "#1e3a8a" }}>{fm(currentProduct.mrp)}</span></span>
+                <span>Rack: {splitRack(currentProduct.rackLocation).rack || "—"}</span>
+                {currentProduct.brand && <span>Brand: {currentProduct.brand}</span>}
+              </>
+            ) : (
+              <span style={{ color: "#4b5f86", fontWeight: 600 }}>
+                {L("পণ্য বাছাই করলে Stock, Cost আর শেষ কেনা দাম এখানে দেখাবে", "Select a product to see Stock, Cost and the last purchase cost")}
+              </span>
+            )}
           </div>
 
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", border: `1px solid ${C.border}`, background: "#fff" }}>
@@ -585,18 +656,18 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                   const netVal = n2(l.qty) * n2(l.unitCost);
                   const vatAmt = isPO ? (netVal * n2(l.taxPerc)) / 100 : 0;
                   return (
-                  <tr key={l.key}>
+                  <tr key={l.key} onClick={() => editLine(l)} title={L("বদলাতে ক্লিক করুন", "Click to edit")} style={{ cursor: "pointer", background: l.key === editLineKey ? "#fff7d6" : undefined }}>
                     <td style={td}>{i + 1}</td>
                     <td style={{ ...td, textAlign: "left" }}>{l.name}</td>
                     <td style={{ ...td, textAlign: "left" }}>{l.code}</td>
-                    <td style={td}><input style={inp({ textAlign: "right", height: 20 })} value={l.qty} onChange={(e) => updLine(l.key, { qty: e.target.value })} /></td>
+                    <td style={{ ...td, textAlign: "right" }}>{l.qty}</td>
                     <td style={td}>{l.unit}</td>
-                    <td style={td}><input style={inp({ textAlign: "right", height: 20 })} value={l.unitCost} onChange={(e) => updLine(l.key, { unitCost: e.target.value })} /></td>
-                    {isPO && <td style={td}><input style={inp({ textAlign: "right", height: 20 })} value={l.taxPerc} onChange={(e) => updLine(l.key, { taxPerc: e.target.value })} /></td>}
+                    <td style={n2(l.unitCost) > 0 ? { ...td, textAlign: "right" } : { ...td, textAlign: "right", color: C.red, fontWeight: 800 }}>{n2(l.unitCost) > 0 ? l.unitCost : "0"}</td>
+                    {isPO && <td style={{ ...td, textAlign: "right" }}>{l.taxPerc}</td>}
                     {isPO && <td style={td}>{fm(netVal)}</td>}
                     {isPO && <td style={td}>{fm(vatAmt)}</td>}
                     <td style={td}>{fm(netVal + vatAmt)}</td>
-                    <td style={td}><button type="button"style={btn("#fee2e2", C.red, { height: 20, padding: "0 6px" })} onClick={() => removeLine(l.key)}>✕</button></td>
+                    <td style={td}><button type="button"style={btn("#fee2e2", C.red, { height: 20, padding: "0 6px" })} onClick={(e) => { e.stopPropagation(); removeLine(l.key); }}>✕</button></td>
                   </tr>
                   );
                 })}
@@ -605,7 +676,10 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
           </div>
 
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <button type="button"style={btn()} onClick={backToList}>{L("তালিকা", "List")}</button>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button type="button"style={btn()} onClick={backToList}>{L("তালিকা", "List")}</button>
+              {canPrint && <button type="button"style={btn()} onClick={() => setPrintOptOpen(true)}>{L("প্রিন্ট অপশন", "Print Options")}</button>}
+            </div>
             <div style={{ display: "flex", gap: 14, alignItems: "center", fontWeight: 800, color: C.label }}>
               <span>{L("পণ্য", "Lines")}: {lines.length}</span>
               {isPO && <span>VAT: {fm(totals.tax)}</span>}
@@ -827,6 +901,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
         <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"onClick={backToList}>← {L("তালিকা", "List")}</button>
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}> {L("প্রিন্ট", "Print")}</button>}
+          {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => setPrintOptOpen(true)}> {L("প্রিন্ট অপশন", "Print Options")}</button>}
           {canPrint && r.status !== "cancelled" && <WhatsAppButton lang={lang} toast={toast} className="pm-btn-secondary" build={() => docWhatsApp(r)} />}
           {canBill && isPO && onMakeReceipt && <button type="button"className="pm-btn"onClick={() => onMakeReceipt({ ...r, docNo: noOf(r) }, forBill(remaining))}> {L("মাল গ্রহণ করুন", "Receive Goods")}</button>}
           {canBill && onMakePurchase && <button type="button"className="pm-btn pm-btn--primary"onClick={() => billFromOrder(r, remaining)}> {notGot.size ? L("ইনভয়েস + বাকি অর্ডার", "Invoice + leftover order") : L("পারচেজ বিল বানান", "Make Purchase Bill")}</button>}
