@@ -10,6 +10,7 @@ import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices
 import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "../inventory/stockRowsCache.js";
 import { itemBaseQty } from "../inventory/unitConversion";
 import { StockBadgeLabel } from "../inventory/StockBadge.jsx";
+import { lastPurchaseCostByProduct } from "../inventory/lastPurchaseCost.js";
 import { listShopRecords } from "../branch-transfer/branchTransferService";
 import { SiBranchStockRequest } from "../branch-transfer/SiBranchStockRequest.jsx";
 import GlobalSearchModal from "../product-master/modals/GlobalSearchModal";
@@ -241,6 +242,8 @@ export default function SalesInvoiceDesktopForm({
   const [codeOpenSignal, setCodeOpenSignal] = useState(0);
   const [branches, setBranches] = useState([]);
   const [stockMap, setStockMap] = useState(null);
+  // Latest purchase-bill cost per product on this bill (kept across reloads so it does not flicker).
+  const [lastBuyMap, setLastBuyMap] = useState({});
   const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
   const [showHistory, setShowHistory] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
@@ -280,6 +283,7 @@ export default function SalesInvoiceDesktopForm({
             ...extras,
             onlyProductIds,
           }));
+          setLastBuyMap(lastPurchaseCostByProduct(purchaseInvoices, onlyProductIds, shopId));
         }
       })
       .catch((err) => console.warn("[S4 SI] stock load failed", err));
@@ -675,17 +679,6 @@ export default function SalesInvoiceDesktopForm({
                 <button type="button"onClick={() => handlersRef.current.productSearch()} title={bn ? "প্রোডাক্ট সার্চ" : "Search Product"}
                   style={{ background: "none", border: "none", padding: 0, color: "#1d4ed8", fontWeight: 700, fontSize: 12, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>(F10)</button>
               </span>
-              {!isQuote && currentProduct && stockOf != null && (
-                <StockBadgeLabel
-                  stock={stockOf}
-                  extraQty={stockExtraQty}
-                  unit={currentProduct.unit}
-                  reorderMin={currentProduct.reorderMin}
-                  lang={lang}
-                  as="span"
-                  style={{ marginTop: 0, fontSize: 11 }}
-                />
-              )}
               {!isQuote && currentProduct && !editInvId && (
                 <button type="button" onClick={() => setBranchStockOpen(true)} title={bn ? "অন্য শাখার স্টক ও অনুরোধ" : "Other branches stock / request"}
                   style={{ background: "none", border: "none", padding: 0, color: "#0f766e", fontWeight: 700, fontSize: 11, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>
@@ -767,7 +760,19 @@ export default function SalesInvoiceDesktopForm({
                 ? <span> {bn ? "স্টক" : "Stock"}: …</span>
                 : <StockBadgeLabel stock={stockOf} extraQty={stockExtraQty} unit={currentProduct.unit} reorderMin={currentProduct.reorderMin} lang={lang} as="span"style={{ fontSize: 12.5 }} />}
               <span>MRP: <span style={{ color: "#1e3a8a" }}>{siFmt2(currentProduct.mrp)}</span></span>
-              {canSeeCost && <span>Lnd. Cost: <span style={{ color: "#1e3a8a" }}>{siFmt2(currentProduct.landingCost)}</span></span>}
+              {canSeeCost && (() => {
+                // Lnd. Cost = the latest purchase bill (after discount, VAT left out), with its date.
+                // Only a product never bought falls back to the cost saved on Product Master.
+                const lb = lastBuyMap[currentProduct.id];
+                const text = lb
+                  ? `${siFmt2(lb.cost)} (${fmtDate(lb.date)})`
+                  : siFmt2(currentProduct.landingCost);
+                return (
+                  <span title={bn ? "শেষ ক্রয় বিলের দাম (ছাড়ের পর, VAT ছাড়া) ও তারিখ; কেনা না থাকলে Product Master-এর দাম" : "Latest purchase bill cost (after discount, excl. VAT) and date; Product Master cost if never bought"}>
+                    Lnd. Cost: <span style={{ color: "#1e3a8a" }}>{text}</span>
+                  </span>
+                );
+              })()}
               {canSeeCost && <span>Avg. Cost: <span style={{ color: "#1e3a8a" }}>{siFmt2(currentProduct.averageCost || currentProduct.landingCost)}</span></span>}
               <span>Rack: {rack.rack || "—"}</span>
               <span>Floor: {rack.floor || "—"}</span>

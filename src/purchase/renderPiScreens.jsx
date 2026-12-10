@@ -1,5 +1,5 @@
 import AgainstInvoiceVoucherWindow from "../vouchers/AgainstInvoiceVoucherWindow.jsx";
-import { DocDateRange, DocKindSwitch, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
+import { DocDateRange, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
 import PendingBillsPanel from "../components/PendingBillsPanel.jsx";
 import { CURRENCIES } from "../reports/taxDomain.js";
 import ChequeHandoverModal from "../vouchers/ChequeHandoverModal.jsx";
@@ -173,7 +173,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
               <button type="button"className="pm-btn-secondary"onClick={()=>setChqWizard({ vendorId:null })}> {bnL?"ভেন্ডর চেক":"Vendor Cheque"}</button>
             )}
             <span className="si-toolbar-gap" />
-            {subTabs.length>1&&(
+            {(subTabs.length>1||listFilter?.kindSwitch)&&(
               <div className="si-pills">
                 {subTabs.map(tab=>(
                   <button key={tab.key} type="button"className={`pm-btn-secondary${piSubTab===tab.key?" is-active":""}`}
@@ -181,6 +181,12 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                     {tab.icon} {bnL?tab.bn:tab.en}
                   </button>
                 ))}
+                {listFilter?.kindSwitch&&(
+                  <button type="button"className="pm-btn-secondary"
+                    onClick={()=>listFilter.kindSwitch.onChange("goodsReceipt")}>
+                    {bnL?"মাল গ্রহণ (Delivery Note)":"Delivery Note Received"}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -298,9 +304,6 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
               <input className="pm-input"placeholder={t.pi_searchPh} value={piSearch} onChange={e=>setPiSearch(e.target.value)} />
               {piSearch&&<button type="button"aria-label="Clear"onClick={()=>setPiSearch("")}>✕</button>}
             </div>
-            {listFilter?.kindSwitch && (
-              <DocKindSwitch options={listFilter.kindSwitch.options} value={listFilter.kindSwitch.value} onChange={listFilter.kindSwitch.onChange} lang={lang} />
-            )}
             {listFilter&&(
               <button type="button" className={`pm-btn-secondary${listFilter.pending?" is-active":""}`} onClick={()=>listFilter.setPending(!listFilter.pending)} title={bnL?"বাকি বিল: দেওয়ার তারিখ ও কত দিন পেরিয়েছে":"Bills with money due, by due date"}>
                 {bnL?"বাকি বিল":"Pending bills"} ({listFilter.pendingCount})

@@ -6,6 +6,7 @@ import { batchReasons, nextBatchNo, rateOf } from "./purchaseOptions.js";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
 import { isBranchTransferBill } from "../branch-transfer/branchTransferDomain.js";
 import { isOpeningBill } from "../utils/openingBill.js";
+import { lastPurchaseCostByProduct } from "../inventory/lastPurchaseCost.js";
 import { piEmptyCurrent, piEmptyForm, piEmptyLine } from "./purchaseShared.js";
 import { rescaleForUnit } from "../inventory/unitConversion";
 import { useEffect, useRef, useState } from "react";
@@ -218,7 +219,9 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
 
   const piSelectProduct=(prod)=>{
     const fx = rateOf(piForm, piBaseCur);
-    const knownCost = prod.landingCost||prod.averageCost;
+    // Unit Cost starts from the latest purchase bill (same figure the strip shows as Lnd. Cost), not a hand-typed Product Master value.
+    const lastBuy = lastPurchaseCostByProduct((invoices||[]).filter(inv=>inv.id!==editInvoiceId), [prod.id], shopId)[prod.id];
+    const knownCost = lastBuy?.cost || prod.landingCost || prod.averageCost;
     setPiCurrent(p=>({ ...p, productId:prod.id, name:prod.name, code:prod.code||prod.barcode||"", brand:prod.brand||"", unit:prod.unit||"Pcs", unitCost:knownCost ? (fx!==1&&fx>0 ? String(parseFloat((Number(knownCost)/fx).toFixed(4))) : knownCost) : p.unitCost, salePrice:prod.vatInclusive||prod.mrp||prod.vatExclusive||p.salePrice, taxPerc:prod.purchaseVat||prod.salesVat||p.taxPerc||"5" }));
     setTimeout(()=>piQtyRef.current?.focus(), 100);
   };

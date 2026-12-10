@@ -4,6 +4,7 @@ import { C, inp, lbl, btn, th, td, splitRack, productBarcodeUnit, Modal, GridTab
 import { nsq } from "../utils/productSearch";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
 import { StockBadgeLabel } from "../inventory/StockBadge.jsx";
+import { lineNetCost } from "../inventory/lastPurchaseCost.js";
 import BillLocationPicker from "../inventory/BillLocationPicker.jsx";
 import { billLocationId, billLocationsOf } from "../inventory/billLocation.js";
 import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "../inventory/stockRowsCache.js";
@@ -232,7 +233,7 @@ export default function PurchaseInvoiceDesktopForm({
     if (!currentProduct) return null;
     let best = null;
     invoices.forEach((inv) => {
-      if (inv.status === "cancelled" || inv.id === editInvoiceId) return;
+      if (inv.status === "cancelled" || inv.status === "draft" || inv.id === editInvoiceId) return;
       (inv.items || []).forEach((it) => {
         if (!sameProductLine(it, currentProduct, currentProduct.name)) return;
         if (!best || String(inv.invoiceDate || "") > String(best.inv.invoiceDate || "")) best = { inv, it };
@@ -525,9 +526,6 @@ export default function PurchaseInvoiceDesktopForm({
                 <button type="button"onClick={() => handlersRef.current.productSearch()} title={bn ? "প্রোডাক্ট সার্চ" : "Search Product"}
                   style={{ background: "none", border: "none", padding: 0, color: "#1d4ed8", fontWeight: 700, fontSize: 12, cursor: "pointer", textDecoration: "underline", fontFamily: "inherit" }}>(F10)</button>
               </span>
-              {currentProduct && stockOf != null && (
-                <StockBadgeLabel stock={stockOf} unit={currentProduct.unit} reorderMin={currentProduct.reorderMin} lang={lang} as="span"style={{ marginTop: 0, fontSize: 11 }} />
-              )}
               <button type="button"onClick={() => handlersRef.current.newProduct()} style={{ background: "none", border: "none", padding: 0, color: "#1d4ed8", fontWeight: 700, fontSize: 11.5, cursor: "pointer", textDecoration: "underline", marginRight: 40 }}>
                 New Product [F9]
               </button>
@@ -610,9 +608,12 @@ export default function PurchaseInvoiceDesktopForm({
               {stockOf == null
                 ? <span> {bn ? "স্টক" : "Stock"}: …</span>
                 : <StockBadgeLabel stock={stockOf} unit={currentProduct.unit} reorderMin={currentProduct.reorderMin} lang={lang} as="span"style={{ fontSize: 12.5 }} />}
-              <span>Lnd. Cost: <span style={{ color: "#1e3a8a" }}>{piFmt2(currentProduct.landingCost)}</span></span>
+              <span title={bn ? "শেষ ক্রয় বিলের দাম (ছাড়ের পর, VAT ছাড়া) ও তারিখ; কেনা না থাকলে Product Master-এর দাম" : "Latest purchase bill cost (after discount, excl. VAT) and date; Product Master cost if never bought"}>
+                Lnd. Cost: <span style={{ color: "#1e3a8a" }}>{lastPurchase
+                  ? `${piFmt2(lineNetCost(lastPurchase.it))} (${fmtDate(lastPurchase.inv.invoiceDate)})`
+                  : piFmt2(currentProduct.landingCost)}</span>
+              </span>
               <span>Avg. Cost: <span style={{ color: "#1e3a8a" }}>{piFmt2(currentProduct.averageCost || currentProduct.landingCost)}</span></span>
-              <span>Last Cost: <span style={{ color: ACCENT }}>{lastPurchase ? `${piFmt2(lastPurchase.it.unitCost)} (${fmtDate(lastPurchase.inv.invoiceDate)})` : "—"}</span></span>
               <span>MRP: <span style={{ color: "#1e3a8a" }}>{piFmt2(currentProduct.mrp)}</span></span>
               <span>Rack: {rack.rack || "—"}</span>
               {currentProduct.brand && <span>Brand: {currentProduct.brand}</span>}
