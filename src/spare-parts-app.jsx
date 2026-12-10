@@ -773,6 +773,24 @@ export default function App() {
     setAuthScreen("login");
   };
 
+  // Email code already proved the address; the owner still signs in once with the new password
+  // (no silent auto-login after Create Account).
+  const handleSignupDone = async () => {
+    clearAllActiveBranches();
+    try { await logoutLocalAuth(); } catch {}
+    try { await signOut(auth); } catch {}
+    setUser(null);
+    setProfile(null);
+    setShop(null);
+    setProfileError(null);
+    setAuthScreen("login");
+    toast(
+      lang === "bn"
+        ? "অ্যাকাউন্ট তৈরি হয়েছে — এখন ইউজারনেম ও পাসওয়ার্ড দিয়ে লগইন করুন"
+        : "Account created - now sign in with your username and password"
+    );
+  };
+
   const handleEmailVerificationRequired = (fbUser) => {
     setUser({
       uid: fbUser.uid,
@@ -926,7 +944,7 @@ export default function App() {
           s={s}
           theme={theme}
           setTheme={setTheme}
-          onSignupSuccess={applyAuthResult}
+          onSignupSuccess={handleSignupDone}
           onEmailVerificationRequired={handleEmailVerificationRequired}
         />
       );

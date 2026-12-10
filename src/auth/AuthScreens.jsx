@@ -1,5 +1,5 @@
 import { _globalS, DEFAULT_PERMISSIONS, LOGO_URL, APP_NAME } from "../shared/appShared.jsx";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { auth, friendlyAuthError, COUNTRIES } from "../firebase-config";
 import { sendEmailVerification, requestSignupCode, sendPasswordResetEmail } from "../backend/auth";
 import { Header } from "../components/AppHeader.jsx";
@@ -140,6 +140,7 @@ export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, on
   const [pw,setPw]=useState("");
   const [busy,setBusy]=useState(false);
   const [showPw,setShowPw]=useState(false);
+  const pwRef = useRef(null);
   const compact = useAuthCompact();
 
   const refreshAccessState = async () => {
@@ -241,6 +242,7 @@ export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, on
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
                 autoCapitalize="none"
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); pwRef.current?.focus(); } }}
               />
               <input
                 style={{
@@ -256,6 +258,7 @@ export function LoginScreen({ t, lang, setLang, toast, s:sp, theme, setTheme, on
                 value={pw}
                 onChange={(e) => setPw(e.target.value)}
                 autoComplete="current-password"
+                ref={pwRef}
               />
               <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: compact ? 12 : 12, cursor: "pointer", userSelect: "none" }}>
                 <input
