@@ -24,8 +24,9 @@ import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from "../shared/creditControl.js";
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { belowCostAction, belowCostLines, stampSaleCosts } from "../reports/saleCost.js";
+import { shopOptionsOf } from "../settings/shopOptions.js";
 
-export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, canSellBelowCost = false, canSeeCost = false, warnBelowCost = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
+export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, canSellBelowCost = false, canSeeCost = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=async (status, invoiceNoOverride, extras={})=>{
     if (String(siCurrent.name||"").trim()) {
       toast(lang==="bn"?"উপরের ঘরে একটা আইটেম আছে যা বিলে যোগ হয়নি — Add চাপুন বা ঘরটা খালি করুন":"An item in the entry row is not added to the bill yet — press Add or clear it","err");
@@ -100,7 +101,7 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     const priorDoc = editInvId ? invoices.find(inv=>inv.id===editInvId) : null;
     // Options: warn selling below cost (invoice, quotation, sales order; not drafts or delivery notes). The price is the
     // bill's net without VAT in the shop currency, shared over the lines - the same figure the margin report uses.
-    if (warnBelowCost && !isDelivery && status!=="draft") {
+    if (shopOptionsOf(shop).warnBelowCost && !isDelivery && status!=="draft") {
       const below = belowCostLines(builtItems, siFindProduct, { billNet:(grand - vat) * fxK, priorItems:priorDoc?.items });
       const action = belowCostAction({ enabled:true, lines:below, canAllow:isOwner || canSellBelowCost });
       if (action !== "ok") {
@@ -606,5 +607,6 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     // Default print modal; Save & Print callers pass print:"direct".
     return siSaveRun("confirmed", t.si_confirmed, { print: true, ...extra });
   };
-  return { siConfirm, siSaveDraft };
+  // siBuild: the document a save would write, without saving (tests read it)
+  return { siConfirm, siSaveDraft, siBuild };
 }
