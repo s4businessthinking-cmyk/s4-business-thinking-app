@@ -87,6 +87,7 @@ test("select all turns every matrix key on without dropping extra defaults", () 
   assert.ok(matrixKeys().every((k) => none[k] === false));
   assert.equal(sales.permissions.manageSales, true);
   assert.equal(sales.permissions.giveDiscount, false);
+  assert.equal(sales.permissions.sellBelowCost, false);
 });
 
 test("new group draft is discarded by empty selId only when it is not a create", () => {

@@ -46,6 +46,8 @@ const SKIP_BRANCH = new Set([
   "messagetemplates", "overduereminders",
   // e-invoice ASP credentials in the owner-only secrets document (shared/shopSecrets.js)
   "einvoiceasp",
+  // owner switches (settings/shopOptions.js): values are booleans and system words, never typed text
+  "shopoptions",
 ]);
 
 const SKIP_KEY_END = /(?:id|uid|url|hash|token|html|css)$/i;

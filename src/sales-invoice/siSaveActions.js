@@ -23,9 +23,9 @@ import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditT
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from "../shared/creditControl.js";
 import { localIsoDate } from "../utils/localIsoDate.js";
-import { stampSaleCosts } from "../reports/saleCost.js";
+import { belowCostAction, belowCostLines, stampSaleCosts } from "../reports/saleCost.js";
 
-export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
+export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, canSellBelowCost = false, canSeeCost = false, warnBelowCost = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=async (status, invoiceNoOverride, extras={})=>{
     if (String(siCurrent.name||"").trim()) {
       toast(lang==="bn"?"উপরের ঘরে একটা আইটেম আছে যা বিলে যোগ হয়নি — Add চাপুন বা ঘরটা খালি করুন":"An item in the entry row is not added to the bill yet — press Add or clear it","err");
@@ -98,6 +98,25 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     }
     if (grand < -0.001) { toast(lang==="bn"?"সর্বমোট মাইনাস হতে পারে না — সমন্বয়/ছাড় ঠিক করুন":"Grand total cannot be negative — check adjustment/discount","err"); return null; }
     const priorDoc = editInvId ? invoices.find(inv=>inv.id===editInvId) : null;
+    // Options: warn selling below cost (invoice, quotation, sales order; not drafts or delivery notes). The price is the
+    // bill's net without VAT in the shop currency, shared over the lines - the same figure the margin report uses.
+    if (warnBelowCost && !isDelivery && status!=="draft") {
+      const below = belowCostLines(builtItems, siFindProduct, { billNet:(grand - vat) * fxK, priorItems:priorDoc?.items });
+      const action = belowCostAction({ enabled:true, lines:below, canAllow:isOwner || canSellBelowCost });
+      if (action !== "ok") {
+        const bn = lang==="bn";
+        const names = below.map((x) => `${x.name}${x.code ? ` (${x.code})` : ""}`);
+        if (action === "block") {
+          toast(bn?`কেনা দামের নিচে বিক্রি করার অনুমতি নেই — দাম ঠিক করুন বা মালিকের অনুমতি নিন: ${names.join(", ")}`
+            :`You are not allowed to sell below cost — fix the price or ask the owner: ${names.join(", ")}`,"err");
+          return null;
+        }
+        const list = below.slice(0, 8).map((x, i) => canSeeCost ? `${names[i]}: ${bn?"দাম":"price"} ${siFmt2(x.price)} / ${bn?"কেনা":"cost"} ${siFmt2(x.cost)}` : names[i]).join("\n")
+          + (below.length > 8 ? `\n+${below.length - 8}` : "");
+        if (!window.confirm(bn?`এই আইটেমগুলো কেনা দামের নিচে বিক্রি হচ্ছে (প্রতি বেস ইউনিট, VAT ছাড়া, বিলের ডিসকাউন্ট সহ):\n${list}\n\nতবুও সেভ করবেন?`
+          :`These items are sold below cost (per base unit, without VAT, bill discount included):\n${list}\n\nSave anyway?`)) return null;
+      }
+    }
     if (!canDiscount && !isDelivery) {
       const reduction = (d, adj) => siN2(d) + Math.max(0, -siN2(adj));
       const baseDoc = priorDoc || sourceQuote;

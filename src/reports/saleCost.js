@@ -41,6 +41,47 @@ export function stampSaleCosts(items, productOf, priorItems = []) {
   });
 }
 
+const r2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
+
+/**
+ * Lines of a bill being saved that sell a product below its cost (Options: warn selling below cost).
+ * The selling price is what the margin report counts: the bill's net without VAT (billNet, in the shop currency, so
+ * bill discount, adjustment and round off are included) shared over the lines by each line's net, per base unit.
+ * The cost is the line's saved costAtSale, else the product's cost now; a product with no known cost is never flagged.
+ * priorItems: the saved bill's lines on an edit - a product kept at the same or a higher rate was already accepted.
+ * -> [{ productId, name, code, price, cost }] (per base unit, shop currency)
+ */
+export function belowCostLines(lines, productOf, { billNet = null, priorItems = [] } = {}) {
+  const list = (lines || []).filter((it) => it?.productId && !it.isService);
+  const lineNet = (it) => Math.max(0, n(it.lineTotal) - n(it.vatAmt));
+  const weight = (lines || []).reduce((t, it) => t + lineNet(it), 0);
+  const accepted = new Map();
+  (priorItems || []).forEach((it) => {
+    if (!it?.productId) return;
+    const key = `${it.productId}|${it.unit || ""}`;
+    accepted.set(key, Math.min(accepted.get(key) ?? Infinity, n(it.unitPrice)));
+  });
+  const out = [];
+  list.forEach((it) => {
+    const product = productOf ? productOf(it.productId) : null;
+    const qty = itemBaseQty(it, product);
+    if (!(qty > 0)) return;
+    const was = accepted.get(`${it.productId}|${it.unit || ""}`);
+    if (was != null && n(it.unitPrice) >= was - 0.005) return;
+    const net = billNet != null && weight > 0 ? (n(billNet) * lineNet(it)) / weight : lineNet(it);
+    const price = net / qty;
+    const cost = n(it.costAtSale) > 0 ? n(it.costAtSale) : productUnitCost(product);
+    if (cost > 0 && price < cost - 0.005) out.push({ productId: it.productId, name: String(it.name || product?.name || ""), code: String(it.code || product?.code || ""), price: r2(price), cost: r2(cost) });
+  });
+  return out;
+}
+
+/** "ok" (nothing to warn or the switch is off), "confirm" (owner / allowed staff are asked) or "block". */
+export function belowCostAction({ enabled = false, lines = [], canAllow = false } = {}) {
+  if (!enabled || !(lines || []).length) return "ok";
+  return canAllow ? "confirm" : "block";
+}
+
 /** Fields a return line copies from the sold line: a sales return takes the goods back at the cost they were sold at. */
 export function soldCostFields(billLine) {
   const cost = n(billLine?.costAtSale);

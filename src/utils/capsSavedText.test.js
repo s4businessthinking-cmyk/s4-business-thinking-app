@@ -128,3 +128,10 @@ describe("reorder and approval fields", () => {
     assert.equal(fixed.name, "AIR FILTER");
   });
 });
+describe("shop options", () => {
+  it("leaves the owner switches on the shop record as they are", () => {
+    const out = capsSavedText({ companyName: "star parts", shopOptions: { warnBelowCost: true, roundRule: "nearest" } });
+    assert.equal(out.companyName, "STAR PARTS");
+    assert.deepEqual(out.shopOptions, { warnBelowCost: true, roundRule: "nearest" });
+  });
+});

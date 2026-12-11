@@ -107,6 +107,7 @@ export const DEFAULT_PERMISSIONS = {
   viewCustomerBalance: false,
   giveDiscount: false,
   overrideCreditLimit: false,
+  sellBelowCost: false,
   cancelInvoices: false,
   manageVendors: false,
   manageReturns: false,

@@ -12,6 +12,8 @@ import PermissionMatrix from "../team/PermissionMatrix.jsx";
 import UserDefaultsEditor from "../team/UserDefaultsEditor.jsx";
 import { SI_PAY } from "../sales-invoice/salesInvoiceShared.js";
 import PeriodLockPanel from "../accounts/PeriodLockPanel.jsx";
+import ShopOptionsPanel from "./ShopOptionsPanel.jsx";
+import { shopOptionsOf } from "./shopOptions.js";
 import { saveShopRecord } from "../offline/shopService";
 import UserGroupsPanel from "../team/UserGroupsPanel.jsx";
 import BackupPanel from "../backup/BackupPanel.jsx";
@@ -43,6 +45,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
           isOwner && cloudLicensed && itemOf("invite", { label:plain(t.inviteCodeTitle), sub:`${inviteCodes.filter(c=>!c.used).length} ${bnS?"টি active":"active"}` }),
           (isOwner || team.length>0) && itemOf("team", { label:plain(t.teamTitle), sub:`${team.length} ${bnS?"জন সদস্য":"members"}` }),
           isOwner && itemOf("groups", { label:bnS?"ইউজার গ্রুপ ও অনুমতি":"User groups & privileges", sub:`${userGroups.length} ${bnS?"টি গ্রুপ · দেখা / যোগ / এডিট / বাতিল / প্রিন্ট":"groups · view / add / edit / delete / print"}` }),
+          isOwner && localShop && itemOf("options", { label:bnS?"অপশন / সতর্কতা":"Options / warnings", sub:(()=>{ const on = Object.values(shopOptionsOf(localShop)).filter(Boolean).length; return bnS?`${on}টি চালু`:`${on} on`; })() }),
           isOwner && itemOf("orderModule", { label:bnS?"অর্ডার অপশন":"Order Option", sub:orderModuleEnabled?(bnS?"চালু আছে":"Enabled"):(bnS?"বন্ধ আছে":"Disabled") }),
           isOwner && itemOf("branchTransfer", { label:btCopy.title, sub:btCopy.subtitle }),
           canUseBranchTransfer && branchTransferSettings?.enabled && activeBranch && itemOf("branchSession", {
@@ -78,12 +81,12 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
         const settingGroups = [
           { key:"company", label:bnS?"অ্যাকাউন্ট ও দোকান":"Account & Company", ids:["profile","shop","pin","period","license"] },
           { key:"team", label:bnS?"টিম":"Team", ids:["team","groups","invite"] },
-          { key:"features", label:bnS?"ফিচার":"Features", ids:["orderModule","branchTransfer","wastyle"] },
+          { key:"features", label:bnS?"ফিচার":"Features", ids:["options","orderModule","branchTransfer","wastyle"] },
           { key:"display", label:bnS?"দেখা ও প্রিন্ট":"Display & Print", ids:["print","theme","language"] },
           { key:"data", label:bnS?"ডেটা ও সিস্টেম":"Data & System", ids:["backup","sync","update"] },
           { key:"help", label:bnS?"সাহায্য":"Help", ids:["help"] },
         ].map(g=>({ ...g, items:g.ids.map(id=>items.find(it=>it.id===id)).filter(Boolean) }))
-          .concat([{ key:"other", label:"", items:items.filter(it=>!["profile","shop","pin","period","license","team","groups","invite","positions","orderModule","branchTransfer","wastyle","print","theme","language","backup","sync","update","help"].includes(it.id)) }])
+          .concat([{ key:"other", label:"", items:items.filter(it=>!["profile","shop","pin","period","license","team","groups","invite","positions","options","orderModule","branchTransfer","wastyle","print","theme","language","backup","sync","update","help"].includes(it.id)) }])
           .filter(g=>g.items.length);
         const groupHead = (label, first) => label && (
           <div style={{ fontSize:11, fontWeight:900, letterSpacing:0.4, textTransform:"uppercase", color:th.txtMuted, padding:isDesktop?"10px 10px 4px":"4px 4px 6px", marginTop:first?0:(isDesktop?4:14), borderTop:!first&&isDesktop?`1px solid ${th.border}`:"none" }}>{label}</div>
@@ -432,6 +435,14 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
                 );
               })()}
             </>
+          )}
+
+          {stPage==="options"&&isOwner&&localShop&&(
+            <ShopOptionsPanel lang={lang} th={th} s={s} shop={localShop} toast={toast}
+              onSave={async (next)=>{
+                const updated = await saveShopRecord(shopId, { shopOptions: next }, { ownerUid: user?.uid, profile, user });
+                setLocalShop(prev=>mergeShopRecord(prev, updated || { shopOptions: next }));
+              }} />
           )}
 
           {stPage==="period"&&isOwner&&(
