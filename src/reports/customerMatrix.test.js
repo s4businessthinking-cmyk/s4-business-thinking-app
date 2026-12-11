@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildSalesAnalytics } from "./salesAnalytics.js";
-import { customerProductMatrix, OTHER_COLUMN } from "./customerMatrix.js";
+import { customerProductMatrix, employeeProductMatrix, OTHER_COLUMN } from "./customerMatrix.js";
 
 const S = "s1";
 const products = [
@@ -57,4 +57,18 @@ test("filters of the screen apply; empty data gives an empty matrix", () => {
   const none = customerProductMatrix(buildSalesAnalytics({ salesInvoices: [], salesReturns: [], products }, NOV));
   assert.deepEqual([none.columns, none.rows, none.totals.net, none.hidden], [[], [], 0, 0]);
   assert.deepEqual(customerProductMatrix(null).rows, []);
+});
+
+test("employee x product: each salesman's cells add up to their net; a returns-only row has no cells", () => {
+  const bills = salesInvoices.map((b, i) => ({ ...b, salesmanName: i % 2 ? "Karim" : "Rafiq" }));
+  const rets = [{ id: "r0", shopId: S, status: "confirmed", returnDate: "2026-11-09", partyName: "X", total: 5, totalVat: 0, items: [] }];
+  const an = buildSalesAnalytics({ salesInvoices: bills, salesReturns: rets, products }, NOV);
+  const m = employeeProductMatrix(an, { maxCols: 0 });
+  // bills a (Rafiq) and c (Rafiq) and b (Karim), d (Karim): Rafiq 70 + 100, Karim 90 + 10
+  assert.deepEqual(m.rows.map((r) => [r.name, r.net]), [["Rafiq", 170], ["Karim", 100]]);
+  m.rows.forEach((r) => assert.equal(r.net, an.bySalesman.find((s) => s.key === r.key).net, r.key));
+  assert.equal(m.totals.net, an.kpi.net);
+  const rafiq = m.rows.find((r) => r.name === "Rafiq");
+  assert.deepEqual(rafiq.cells.map((c) => [c.qty, c.net]), [[3, 150], [2, 20], [0, 0]]);
+  assert.equal(m.rows.some((r) => r.key === "-"), false);
 });

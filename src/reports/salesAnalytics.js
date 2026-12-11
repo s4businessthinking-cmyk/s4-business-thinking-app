@@ -86,6 +86,8 @@ export function buildSalesAnalytics(data, filters = {}) {
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
   // customer x product: the same line shares as the product view, so a customer's cells add up to their net
   const byCustomerProduct = new Map();
+  // employee (salesman) x product: the same line shares, so a salesman's cells add up to their net
+  const bySalesmanProduct = new Map();
   const invoices = [];
   let gross = 0, vat = 0, discount = 0, paid = 0, credit = 0, balance = 0, qty = 0, cost = 0, estimatedLines = 0, unknownLines = 0;
   const allReturns = liveReturnsOf(data?.salesReturns, shopId);
@@ -136,7 +138,8 @@ export function buildSalesAnalytics(data, filters = {}) {
       const b = brandOf(it) || "-", c = catOf(it) || "-";
       bump(byBrand, b, () => ({ key: b, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(byCategory, c, () => ({ key: c, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
-      bump(byCustomerProduct, `${custKey}\t${key}`, () => ({ customer: custKey, product: key, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
+      bump(byCustomerProduct, `${custKey}\t${key}`, () => ({ row: custKey, product: key, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
+      bump(bySalesmanProduct, `${sm}\t${key}`, () => ({ row: sm, product: key, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
     });
     qty += lineQty;
     cost += billCost;
@@ -211,5 +214,6 @@ export function buildSalesAnalytics(data, filters = {}) {
     byMethod: [...byMethod.values()].sort(byAmount),
     bySalesman: [...bySalesman.values()].sort(byAmount),
     byCustomerProduct: [...byCustomerProduct.values()],
+    bySalesmanProduct: [...bySalesmanProduct.values()],
   };
 }

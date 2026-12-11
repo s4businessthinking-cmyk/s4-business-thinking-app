@@ -1,7 +1,9 @@
-// Customer x product matrix for Sales Analytics: one row per customer, one column per product, each cell the base
-// quantity and net amount (without VAT, bill discount shared over the lines) that customer bought of that product.
-// Built from buildSalesAnalytics (byCustomer, byProduct, byCustomerProduct), so every filter of the screen applies and
-// the totals agree with the Customers and Products views. Returns are not in the cells (as in the Products view).
+// Party x product matrices for Sales Analytics: one row per customer (or per employee / salesman), one column per product,
+// each cell the base quantity and net amount (without VAT, bill discount shared over the lines) of that product on
+// that customer's (or salesman's) bills.
+// Built from buildSalesAnalytics (byCustomer / bySalesman, byProduct, byCustomerProduct / bySalesmanProduct), so every
+// filter of the screen applies and the totals agree with the Customers / Employee bills and Products views. Returns are
+// not in the cells (as in the Products view).
 import { r2 } from "./reportFilters.js";
 
 const q4 = (v) => Math.round((Number(v) || 0) * 10000) / 10000;
@@ -14,6 +16,16 @@ export const OTHER_COLUMN = "__other__";
  *      totals: { cells: [{ qty, net }], qty, net }, hidden: number of products folded into "other" }
  */
 export function customerProductMatrix(a, { maxCols = 12 } = {}) {
+  return productMatrix(a, { rows: a?.byCustomer, cells: a?.byCustomerProduct, maxCols });
+}
+
+/** Employee (salesman) x product: rows from bySalesman (a returns-only "-" row has no cells and drops out). */
+export function employeeProductMatrix(a, { maxCols = 12 } = {}) {
+  return productMatrix(a, { rows: a?.bySalesman, cells: a?.bySalesmanProduct, maxCols });
+}
+
+/** rows: [{ key, name? }]; cells: [{ row, product, qty, net }]; the product columns come from a.byProduct. */
+export function productMatrix(a, { rows: rowList = [], cells = [], maxCols = 12 } = {}) {
   const products = [...(a?.byProduct || [])].sort((x, y) => y.net - x.net || String(x.name).localeCompare(String(y.name)));
   const limit = maxCols > 0 && products.length > maxCols ? maxCols : products.length;
   const shown = products.slice(0, limit);
@@ -23,9 +35,9 @@ export function customerProductMatrix(a, { maxCols = 12 } = {}) {
   const blank = () => Array.from({ length: width }, () => ({ qty: 0, net: 0 }));
 
   const rowsByKey = new Map();
-  (a?.byCustomer || []).forEach((c) => rowsByKey.set(c.key, { key: c.key, name: c.name, cells: blank(), qty: 0, net: 0 }));
-  (a?.byCustomerProduct || []).forEach((cell) => {
-    const row = rowsByKey.get(cell.customer);
+  (rowList || []).forEach((c) => rowsByKey.set(c.key, { key: c.key, name: c.name ?? c.key, cells: blank(), qty: 0, net: 0 }));
+  (cells || []).forEach((cell) => {
+    const row = rowsByKey.get(cell.row);
     if (!row) return;
     const i = colIndex.has(cell.product) ? colIndex.get(cell.product) : hidden ? width - 1 : -1;
     if (i < 0) return;

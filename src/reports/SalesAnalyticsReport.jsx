@@ -13,7 +13,7 @@ import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
 import { SI_PAY } from "../sales-invoice/siPay.js";
 import { customerOptions, customerProductHistory } from "./customerHistory.js";
-import { customerProductMatrix, OTHER_COLUMN } from "./customerMatrix.js";
+import { customerProductMatrix, employeeProductMatrix, OTHER_COLUMN } from "./customerMatrix.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qf = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -35,10 +35,14 @@ const VIEWS = [
   { id: "productMargin", bn: "প্রোডাক্ট অনুযায়ী মার্জিন", en: "Product margin", cost: true },
   { id: "customerHistory", bn: "কাস্টমারের প্রোডাক্ট হিস্ট্রি", en: "Customer history" },
   { id: "customerProduct", bn: "কাস্টমার × প্রোডাক্ট", en: "Customer × product" },
+  { id: "employeeProduct", bn: "কর্মী × প্রোডাক্ট", en: "Employee × product" },
 ];
 // customer x product cells: amount, quantity or both; the screen and the print show the biggest products as columns
 const MATRIX_SHOW = [["net", "টাকা", "Amount"], ["qty", "পরিমাণ", "Qty"], ["both", "পরিমাণ ও টাকা", "Qty and amount"]];
 const MATRIX_COLS = 12;
+const isMatrixView = (v) => v === "customerProduct" || v === "employeeProduct";
+// the matrix of the open view: customers or employees (salesmen) by product
+const matrixOf = (v, a, opts) => (v === "employeeProduct" ? employeeProductMatrix(a, opts) : customerProductMatrix(a, opts));
 // "" keeps the built order: bills newest first, products by net sales
 const MARGIN_SORTS = [
   { id: "", bill: ["তারিখ", "Date"], product: ["বিক্রি বেশি আগে", "Highest sales first"] },
@@ -133,7 +137,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // rows of the open view in the order shown (the margin views can be re-sorted)
   // employees: the ones with bills first (by amount), a returns-only row ("-": returns without a live bill) last
   const employeeRows = () => [...a.bySalesman].sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
-  const viewList = () => (view === "employeeBills" ? employeeRows() : view === "customerProduct" ? customerProductMatrix(a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (customer history: last and average price per product)
@@ -141,8 +145,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const table = ({ full = false } = {}) => {
     const k = a.kpi;
     const amountCol = `${L("টাকা (VAT সহ)", "Amount (incl. VAT)")} (${cur})`, netCol = `${L("নিট (VAT ছাড়া)", "Net (excl. VAT)")} (${cur})`;
-    if (view === "customerProduct") {
-      const m = customerProductMatrix(a, { maxCols: full ? 0 : MATRIX_COLS });
+    if (isMatrixView(view)) {
+      const emp = view === "employeeProduct";
+      const m = matrixOf(view, a, { maxCols: full ? 0 : MATRIX_COLS });
       const head = (c) => (c.key === OTHER_COLUMN ? L(`অন্যান্য প্রোডাক্ট (${m.hidden}টি)`, `Other products (${m.hidden})`) : [c.code, c.name].filter(Boolean).join(" "));
       const show = full ? "pair" : matrixShow;
       const cell = (c) => (show === "qty" ? (c.qty ? qf(c.qty) : "") : show === "both" ? (c.qty || c.net ? `${qf(c.qty)} / ${money(c.net)}` : "") : c.net ? money(c.net) : "");
@@ -150,10 +155,10 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
       const colHeads = m.columns.flatMap((c) => (show === "pair" ? [`${head(c)} ${L("পরিমাণ", "Qty")}`, `${head(c)} (${cur})`] : [head(c)]));
       const totalHeads = show === "pair" ? [L("মোট পরিমাণ", "Total qty"), `${L("মোট", "Total")} (${cur})`] : [`${L("মোট", "Total")}${show === "qty" ? "" : ` (${cur})`}`];
       const totalCols = (r) => (show === "pair" ? [qf(r.qty), money(r.net)] : [cell(r)]);
-      const cols = [L("কাস্টমার", "Customer"), ...colHeads, ...totalHeads];
-      return { title: L("কাস্টমার × প্রোডাক্ট (নিট, VAT ছাড়া; পরিমাণ বেস ইউনিটে)", "CUSTOMER × PRODUCT (NET EXCL. VAT; QTY IN BASE UNITS)"),
+      const cols = [emp ? L("সেলসম্যান", "Salesman") : L("কাস্টমার", "Customer"), ...colHeads, ...totalHeads];
+      return { title: emp ? L("কর্মী × প্রোডাক্ট (নিট, VAT ছাড়া; পরিমাণ বেস ইউনিটে)", "EMPLOYEE × PRODUCT (NET EXCL. VAT; QTY IN BASE UNITS)") : L("কাস্টমার × প্রোডাক্ট (নিট, VAT ছাড়া; পরিমাণ বেস ইউনিটে)", "CUSTOMER × PRODUCT (NET EXCL. VAT; QTY IN BASE UNITS)"),
         cols, num: cols.map((_, i) => i).slice(1),
-        rows: m.rows.map((r) => [r.name, ...r.cells.flatMap(cellCols), ...totalCols(r)]),
+        rows: m.rows.map((r) => [emp && r.key === "-" ? L("(সেলসম্যান নেই)", "(no salesman)") : r.name, ...r.cells.flatMap(cellCols), ...totalCols(r)]),
         foot: [L("মোট", "Total"), ...m.totals.cells.flatMap(cellCols), ...totalCols(m.totals)] };
     }
     if (view === "customerHistory") {
@@ -314,7 +319,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     const maxOf = (list, key) => list.reduce((m, r) => Math.max(m, r[key] || 0), 0);
     const barCol = view === "period" ? maxOf(a.byPeriod, "amount") : view === "customer" ? maxOf(a.byCustomer, "amount") : view === "product" ? maxOf(a.byProduct, "net") : 0;
     const open = (view === "invoices" || view === "billMargin" || view === "customerHistory") && onOpenInvoice;
-    const drill = view === "employeeBills";
+    const drill = view === "employeeBills" || view === "employeeProduct";
+    const drillTo = view === "employeeProduct" ? "product" : "invoices";
     const list = viewList();
     return (
       <table className="sa-table">
@@ -323,10 +329,11 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
           {t.rows.map((r, ri) => {
             const src = list[ri] || null;
             const loss = isMarginView(view) && src && src.margin < 0;
+            const canDrill = drill && src && src.key !== "-" && (src.count > 0 || view === "employeeProduct");
             return (
-              <tr key={`${view}-${ri}`} className={[open || (drill && src && src.key !== "-" && src.count > 0) ? "is-link" : "", loss ? "is-loss" : ""].filter(Boolean).join(" ") || undefined}
-                onClick={open ? () => onOpenInvoice(src.invoiceId || src.id) : drill && src && src.key !== "-" && src.count > 0 ? () => { setSalesman(src.key); setView("invoices"); } : undefined}
-                title={open ? L("বিল খুলুন", "Open bill") : drill && src && src.key !== "-" && src.count > 0 ? L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills") : undefined}>
+              <tr key={`${view}-${ri}`} className={[open || canDrill ? "is-link" : "", loss ? "is-loss" : ""].filter(Boolean).join(" ") || undefined}
+                onClick={open ? () => onOpenInvoice(src.invoiceId || src.id) : canDrill ? () => { setSalesman(src.key); setView(drillTo); } : undefined}
+                title={open ? L("বিল খুলুন", "Open bill") : canDrill ? (view === "employeeProduct" ? L("এই সেলসম্যানের প্রোডাক্টগুলো দেখুন", "Show this salesman's products") : L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills")) : undefined}>
                 {r.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}
                 {barCol > 0 && !mobile && <td>{bar(view === "product" ? src.net : src.amount, barCol)}</td>}
               </tr>
@@ -398,7 +405,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
               {views.map((v) => (
                 <button key={v.id} type="button" className={`pm-btn-secondary${view === v.id ? " is-active" : ""}`} onClick={() => setView(v.id)}>{bn ? v.bn : v.en}</button>
               ))}
-              {view === "customerProduct" && (
+              {isMatrixView(view) && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={matrixShow} onChange={(e) => setMatrixShow(e.target.value)} aria-label={L("ঘরে দেখান", "Show in cells")}>
                   {MATRIX_SHOW.map(([id, b, e]) => <option key={id} value={id}>{L("দেখান: ", "Show: ")}{L(b, e)}</option>)}
                 </select>
@@ -438,6 +445,14 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                 {L(
                   "প্রতি সারি একজন সেলসম্যান (বিলে বাছা সেলসম্যান, না থাকলে যিনি বিল বানিয়েছেন)। রিটার্ন সেই সেলসম্যানের ঘরে যায় যার বিলের বিপরীতে রিটার্ন হয়েছে; বিল ছাড়া রিটার্ন আলাদা সারিতে। নিট বিক্রি = নিট − (রিটার্ন − রিটার্নের VAT), তাই সব সারির যোগফল উপরের নিট বিক্রির সমান। 'পাওয়া টাকা' শুধু আসল টাকা (নগদ, ব্যাংক, কার্ড, রিসিট); রিটার্নের ক্রেডিট বা অন্য বিলের অগ্রিম যা বিলের বাকি থেকে কাটা হয়েছে তা 'রিটার্ন ক্রেডিট' কলামে, তাই প্রতি সারিতে টাকা − রিটার্ন ক্রেডিট − পাওয়া টাকা = বাকি। সারিতে ক্লিক করলে সেই সেলসম্যানের বিল তালিকা খোলে (সেলসম্যান ফিল্টার বসে যায়; 'ফিল্টার সরান' চাপলে আবার সবাই)। 'বাকি' আজকের অবস্থা।",
                   "One row per salesman (the salesman picked on the bill, else who made the bill). A return goes to the salesman of the bill it was made against; returns without a bill are on their own row. Net sales = net − (returns − VAT on returns), so the rows add up to net sales above. 'Money received' is real money only (cash, bank, card, receipts); return credit or another bill's advance set off against the bill is in 'Return credit', so on every row amount − return credit − money received = due. Click a row to see that salesman's bills (the salesman filter is set; 'Clear filters' shows everyone again). 'Due' is as of today."
+                )}
+              </div>
+            )}
+            {view === "employeeProduct" && (
+              <div className="si-note">
+                {L(
+                  `প্রতি সারি একজন সেলসম্যান (বিলে বাছা সেলসম্যান, না থাকলে যিনি বিল বানিয়েছেন), প্রতি কলাম একটা প্রোডাক্ট। ঘরে সেই সেলসম্যানের বিলে সেই প্রোডাক্ট কত বিক্রি — পরিমাণ বেস ইউনিটে, টাকা নিট (VAT ছাড়া, বিলের ডিসকাউন্ট লাইনে ভাগ করে), তাই সারির যোগফল 'কর্মী অনুযায়ী বিল'-এর নিটের সাথে মেলে। রিটার্ন ঘরে ধরা নেই। উপরের সব ফিল্টার কাজ করে। স্ক্রিন আর প্রিন্টে সবচেয়ে বেশি বিক্রির ${MATRIX_COLS}টা প্রোডাক্ট আলাদা কলামে, বাকিগুলো 'অন্যান্য' কলামে; Excel-এ সব প্রোডাক্ট। সারিতে ক্লিক করলে সেই সেলসম্যানের প্রোডাক্ট তালিকা খোলে।`,
+                  `One row per salesman (the salesman picked on the bill, else who made the bill), one column per product. Each cell is how much of that product the salesman's bills sold — quantity in base units, amount net (without VAT, bill discount shared over the lines), so a row adds up to the net in 'Employee bills'. Returns are not in the cells. All filters above apply. The screen and the print show the ${MATRIX_COLS} best-selling products as their own columns and the rest in 'Other products'; Excel has every product. Click a row to see that salesman's products.`
                 )}
               </div>
             )}
