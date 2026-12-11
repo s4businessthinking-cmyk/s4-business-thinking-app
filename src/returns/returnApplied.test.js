@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sumApplied } from "./returnApplied.js";
+import { billMoney, sumApplied } from "./returnApplied.js";
 
 test("sumApplied prefers appliedAllocations over source invoiceId", () => {
   const rets = [
@@ -18,4 +18,12 @@ test("sumApplied falls back to appliedToInvoice on source bill", () => {
   const rets = [{ id: "sr1", invoiceId: "si1", appliedToInvoice: 25, appliedAllocations: [] }];
   assert.equal(sumApplied(rets, "si1"), 25);
   assert.equal(sumApplied(rets, "si2"), 0);
+});
+
+test("billMoney: a credit bill with a return taken off it has no money received", () => {
+  const inv = { id: "si2", amountPaid: 9, balanceDue: 36 };
+  assert.deepEqual(billMoney(inv, [{ invoiceId: "si2", appliedToInvoice: 9 }]), { paid: 0, credit: 9, balance: 36 });
+  // a receipt of 10 later: amountPaid 19 -> 10 money, 9 credit
+  assert.deepEqual(billMoney({ ...inv, amountPaid: 19, balanceDue: 26 }, [{ invoiceId: "si2", appliedToInvoice: 9 }]), { paid: 10, credit: 9, balance: 26 });
+  assert.deepEqual(billMoney({ id: "c", amountPaid: 30, balanceDue: 0 }, []), { paid: 30, credit: 0, balance: 0 });
 });

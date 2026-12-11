@@ -11,7 +11,9 @@ import { n, r2, dayOf, inRange, liveSalesOf, liveReturnsOf } from "./reportFilte
 import { periodUnit } from "./cashFlow.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
 import { lineCostOf } from "./saleCost.js";
-import { sumApplied } from "../returns/returnApplied.js";
+import { billMoney } from "../returns/returnApplied.js";
+
+export { billMoney };
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
@@ -20,17 +22,6 @@ const lineNet = (it) => Math.max(0, n(it.lineTotal) - n(it.vatAmt));
 /** Status as the user sees it on the bill list: paid, partial or unpaid. */
 export const payStatus = (inv) => (inv.status === "paid" ? "paid" : inv.status === "partial" ? "partial" : "unpaid");
 export const salesmanOf = (inv) => String(inv.salesmanName || inv.createdByName || "").trim();
-
-/**
- * Money on a bill split the way the books see it: amountPaid also holds return credit set off against the bill (own or
- * another bill's return, returnApplied.js sumApplied - the same rule as the ledger and the P&L) and an exchange
- * difference written off (fxSettledAed); neither is money received. -> { paid (real money), credit, balance }
- * so grandTotal = paid + credit + balance on a bill. returns: every live sales return of the shop (any date).
- */
-export function billMoney(inv, returns) {
-  const credit = r2(Math.min(n(inv?.amountPaid), sumApplied(returns, inv?.id) + Math.max(0, n(inv?.fxSettledAed))));
-  return { paid: r2(Math.max(0, n(inv?.amountPaid) - credit)), credit, balance: r2(Math.max(0, n(inv?.balanceDue))) };
-}
 
 /** { cost, margin, marginPct } of a net amount (excl. VAT) and its cost; marginPct is null when there is no net. */
 export function marginOf(net, cost) {

@@ -15,3 +15,16 @@ export function sumApplied(rets, id) {
     return r.invoiceId === id ? t + n(r.appliedToInvoice) : t;
   }, 0);
 }
+
+const r2 = (v) => Math.round((n(v) + Number.EPSILON) * 100) / 100;
+
+/**
+ * Money on a sales bill split the way the books see it: amountPaid also holds return credit set off against the bill
+ * (sumApplied - own or another bill's return, the advance a party used) and an exchange difference written off
+ * (fxSettledAed); neither is money received. -> { paid (real money), credit, balance }, so grandTotal = paid +
+ * credit + balance. rets: the shop's live sales returns (cancelled / deleted left out), any date.
+ */
+export function billMoney(inv, rets) {
+  const credit = r2(Math.min(n(inv?.amountPaid), sumApplied(rets, inv?.id) + Math.max(0, n(inv?.fxSettledAed))));
+  return { paid: r2(Math.max(0, n(inv?.amountPaid) - credit)), credit, balance: r2(Math.max(0, n(inv?.balanceDue))) };
+}

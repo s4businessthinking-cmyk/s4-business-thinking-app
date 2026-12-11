@@ -1,4 +1,5 @@
 import { rateApiOf } from "../reports/fxRates.js";
+import { billMoney } from "../returns/returnApplied.js";
 import { batchExpirySettingsOf } from "../inventory/batchExpiry.js";
 import { AutoTA, PI_VOUCHER_METHODS } from "../shared/appShared.jsx";
 import { DocDateRange, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
@@ -53,6 +54,8 @@ function SiHeldNotice({ t, bnL, onDiscard, onContinue, show, list }) {
 }
 
 export function renderSiScreens({ listFilter = null, onPrintOptions = null, siLocations = [], siLocStock = null, STATUSES, balance, billReturns, bnL, branchLocked = false, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv = false, canSeeCost, canViewAllInvoices = false, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, onStartReturn, products, profile, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siDiscardSuspended, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew, siOpenParty, siSuspendedResume, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty = null, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, wideDesktop }) {
+  // money received vs return credit on a bill (returns/returnApplied.js billMoney)
+  const liveReturns = (billReturns||[]).filter(r=>r && r.status!=="cancelled" && !r.isDeleted && !r.deleted);
   const siHeldInStorage = kind === "sales" && !isQuote && !isDN && !!loadSiSuspended(shopId, kind);
   // Form banner only while actively resumed — not on blank/convert while Hold sits in storage.
   const siFormHeldNotice = siView === "form" && !editInvId && !!siSuspendedResume && siHeldInStorage;
@@ -339,7 +342,7 @@ export function renderSiScreens({ listFilter = null, onPrintOptions = null, siLo
                               <>
                                 <td className="si-num">{inv.items?.length||0}</td>
                                 <td className="si-num si-strong">{siFmt2(inv.grandTotal)}</td>
-                                <td className="si-num">{siN2(inv.amountPaid)>0?siFmt2(inv.amountPaid):"-"}</td>
+                                <td className="si-num" title={kind==="sales"&&billMoney(inv, liveReturns).credit>0.009?(bnL?`রিটার্ন ক্রেডিট ${siFmt2(billMoney(inv, liveReturns).credit)} আলাদা`:`Return credit ${siFmt2(billMoney(inv, liveReturns).credit)} apart`):undefined}>{(()=>{ const paid = kind==="sales" ? billMoney(inv, liveReturns).paid : siN2(inv.amountPaid); return paid>0?siFmt2(paid):"-"; })()}</td>
                               </>
                             )}
                             <td className={`si-num${(isQuote||isDN)?" si-strong":due>0.01?" si-due":""}`}>
@@ -474,7 +477,10 @@ export function renderSiScreens({ listFilter = null, onPrintOptions = null, siLo
                     <div className="si-paid-box"><span> {siSettledPayLabel(inv.paymentMethod, lang)}</span><span>{t.cur} {siFmt2(inv.amountPaid||grand)}</span></div>
                   ) : !isInvDelivery && (
                     <>
-                      <div className="si-total-row"><span>{t.si_amountPaid}</span><b style={{ color:"#15803d" }}>{t.cur} {siFmt2(inv.amountPaid)}</b></div>
+                      {(()=>{ const m = billMoney(inv, liveReturns); return (<>
+                        <div className="si-total-row"><span>{t.si_amountPaid}</span><b style={{ color:"#15803d" }}>{t.cur} {siFmt2(m.paid)}</b></div>
+                        {m.credit>0.009&&<div className="si-total-row"><span>{bnL?"রিটার্ন ক্রেডিট (বাকি থেকে কাটা)":"Return credit (taken off the bill)"}</span><b>{t.cur} {siFmt2(m.credit)}</b></div>}
+                      </>); })()}
                       <div className={`si-paid-box${bal>0.01?" is-due":""}`}><span>{t.si_balanceDue}</span><span>{t.cur} {siFmt2(Math.max(0,bal))}</span></div>
                     </>
                   )}
