@@ -90,7 +90,7 @@ export function useNavigationState({ btInbox, branchSalesLinks = [], can, canUse
   // opened from an invoice closes back to that invoice. Returns true when it handled the back.
   const pmBackRef = useRef(null);
   pmBackRef.current = () => {
-    const pmVisible = tab === "products" || (pmOverSales && ["sales","quotation","delivery","purchase"].includes(tab));
+    const pmVisible = tab === "products" || (pmOverSales && ["sales","quotation","delivery","purchase","loosen","bundle"].includes(tab));
     if (!pmVisible) return false;
     if (!confirmPmDiscard()) return true;
     setPmShowAdd(false); setPmEditId(null); pmReset();

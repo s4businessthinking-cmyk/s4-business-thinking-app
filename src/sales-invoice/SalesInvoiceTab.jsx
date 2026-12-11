@@ -60,7 +60,7 @@ import { useBillLocationStock } from "../inventory/useBillLocationStock.js";
 import { billSnapshot, isDisplayOpen, showOnDisplay } from "../counter/customerDisplay.js";
 
 // ── SALES INVOICE TAB (main) ──
-export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, customers, products, shop, toast, isDesktop, siShowCode, siColorPrint, canManageCustomers=false, onCustomerCreated, syncRefreshKey=0, team=[], onOpenProductMaster, productFromMaster=null, wideDesktop=false, kind="sales", branchLocked=false, quoteToConvert=null, onConvertQuote, onConvertToDN, onQuoteConvertHandled, openNewRequest=0, openNewCustomer=null, onOpenNewHandled, openBranchSalesRequest=null, onOpenBranchSalesHandled, voucherRequest=0, onVoucherHandled, openInvoiceId=null, onOpenInvoiceHandled, onStartReturn, onOpenRelatedTab = null }) {
+export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, customers, products, shop, toast, isDesktop, siShowCode, siColorPrint, canManageCustomers=false, onCustomerCreated, syncRefreshKey=0, team=[], onOpenProductMaster, productFromMaster=null, customerFromMaster=null, wideDesktop=false, kind="sales", branchLocked=false, quoteToConvert=null, onConvertQuote, onConvertToDN, onQuoteConvertHandled, openNewRequest=0, openNewCustomer=null, onOpenNewHandled, openBranchSalesRequest=null, onOpenBranchSalesHandled, voucherRequest=0, onVoucherHandled, openInvoiceId=null, onOpenInvoiceHandled, onStartReturn, onOpenRelatedTab = null }) {
   const authSyncReady = useFirebaseAuthReady();
   const isOwner = profile?.role==="owner";
   const siPerm = (key) => isOwner || { ...DEFAULT_PERMISSIONS, ...(profile?.permissions||{}) }[key] === true;
@@ -159,6 +159,17 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   const { siAddCurrentItem, siAutoDisc, siChangeCurrentUnit, siDelLine, siFindProduct, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siUpd } = createSiLineActions({ canManageCustomers, customers, isDN, isOwner, isQuote, kind, lang, onCustomerCreated, products, setShowCustPicker, setSiBatchAsk, setSiCurrent, setSiEditLineId, setSiForm, setSiLines, shopId, siCurrent, siEditLineId, siEmptyCurrent, siForm, siLines, siNameRef, siCodeRef, siQtyRef, t, toast, user });
 
   const { customerPickerProps, siCanDeleteDoc, siCanEditDoc, siApplySuspended, siDiscardSuspended, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siOpenFromDesktop, siPickCustomers, siPrint, siDocHtml, siSuspendedResume, hasSiSuspended } = useSiLeaveGuard({ canCancelInv, canManageCustomers, customers, editInvId, invoices, isDN, isOwner, isQuote, kind, lang, productFromMaster, receipts, setEditInvId, setLedgerWin, setSelInv, setShowCustPicker, setSiCurrent, setSiForm, setSiInvoiceNo, setSiLines, setSiNavReturn, setSiOpenParty, setSiSearch, setSiView, setSourceQuote, shop, shopId, siColorPrint, siCurrent, siEmptyCurrent, siForm, siInvoiceNo, siLines, siMobile, siNavReturn, siOpenEdit, siOpenParty, siPerm, siQuickAddCustomer, siSelectCustomer, siSelectProduct, siShowCode, siSnapRef, siView, siWin, t, toast, user });
+
+  // A customer created in Customer Master (Ctrl+U) while this bill is open goes into the bill; an older pick is never replayed.
+  const customerPickHandled = useRef(customerFromMaster?.at || 0);
+  useEffect(() => {
+    const pick = customerFromMaster;
+    if (!pick?.party || pick.at === customerPickHandled.current || siView !== "form") return;
+    customerPickHandled.current = pick.at;
+    siSelectCustomer(pick.party);
+    setTimeout(() => (siCodeRef?.current || siNameRef.current)?.focus(), 80);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerFromMaster]);
 
   const siOpenNewWrapped = (customer = null, justSavedNo = "", branchOverride = null, opts = null) => {
     const forceBlank = opts === true || opts?.forceBlank;

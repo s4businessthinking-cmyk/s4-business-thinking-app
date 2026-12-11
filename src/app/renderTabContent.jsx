@@ -71,7 +71,7 @@ const ReorderReport = lazy(() => import("../reports/ReorderReport.jsx"));
 const SecurityChequeTab = lazy(() => import("../securityCheque/SecurityChequeTab.jsx"));
 const TaxReport = lazy(() => import("../reports/TaxReport.jsx"));
 
-export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItToInvoice, addProduct, applyGroupToMember, branchAdminShopId = "", branchLocked = false, branchTransferSettings, btInbox, calcMode, can, canManageProducts, canSeeProductCost, canStaffSupplierArea, canStaffVouchers, canUseBranchTransfer, cancelEdit, cancelEditOrder, chequeHandoverReq, chequePrefill, clearAllShopProducts, clearingProducts, closeTeamMember, cloudPullBusy, cloudUploadBusy, confirmPmDiscard, cos, createEmptyPmForm, createBranchCounterLogin, createMainCounterLogin, createStaffMember, currentItem, customers, delCo, delIt, deleteInviteCode, deleteProduct, editId, editNm, editPh, editProduct, editingOrderId, empFocus, employeeAlertList, exportProductsCsv, exportWeighingBarcodeCsv, fetchProducts, filterOrders, filterOrdersByStatusPage, filteredProducts, finance, finishProductReplacement, generateNewCode, getFilteredProducts, globalFocusCustomerId, globalFocusVendorId, globalOpenPurchaseInvoiceId, globalOpenReturnInvoiceId, globalOpenWarrantyClaimId, globalOpenSalesInvoiceId, globalSearchCan, grnIncoming, groupByDay, hErr, handleEnterAdd, handleGlobalSearchNavigate, handleLogout, homeShopId = "", importProductRecords, inviteCodes, isDesktop, isOrderManager, isOwner, items, lang, lastCloudPullAt, loadPmForm, localShop, secretsReady = false, makeShopNo, mergeShopRecord, nameRef, newNm, newPh, note, onSwitchBranch, openEmployeeAlert, orderModuleEnabled, orderSettingsSaving, orders, ownerLockedPanel, ownerUnlocked, partnerAlertList, patchProductInList, periodLock, piNewReq, piNewVendor, piVoucherReq, pinModal, pmCatFilter, pmEditId, pmForm, pmOverSales, pmPickForSales, pmReset, pmSearch, pmUpd, printProductBarcodes, productMaintenance, productReplacementActive, products, productsLoading, profile, purchaseSource, quoteToConvert, refreshSyncDashboard, reloadCustomersFromOffline, reloadVendorsFromOffline, removeBlankProducts, renderOrderPageTabs, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveEdit, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, savingProduct, searchQ, securityChequeAlertList, securityChequeFocusParty, selectProductToOrder, sendOrder, setBranchTransferSettings, setSecurityChequeFocusParty, setCalcMode, setChequeHandoverReq, setChequePrefill, setCustomers, setEditNm, setEditPh, setEmpFocus, setGlobalFocusCustomerId, setGlobalFocusVendorId, setGlobalOpenPurchaseInvoiceId, setGlobalOpenReturnInvoiceId, setGlobalOpenWarrantyClaimId, setGlobalOpenSalesInvoiceId, setGrnIncoming, setLang, setLocalShop, setMenuOpen, setNewNm, setNewPh, setNote, setOwnerUnlocked, setPiNewReq, setPiNewVendor, setPiVoucherReq, setPinModal, setPmCatFilter, setPmEditId, setPmOverSales, setPmSearch, setPmShowAdd, setPrintSettingsOpen, setPurchaseSource, setQuoteToConvert, setSearchQ, setSettingsPage, setShowAdd, setSiBranchSalesPrefill, setSiNewCustomer, setSiNewReq, setSiVoucherReq, setStaffForm, setStaffPwReset, setTab, setTabState, setTheme, setVendors, setWaStyle, settingsPage, shopId, showAdd, siBranchSalesPrefill, siColorPrint, siNewCustomer, siNewReq, siShowCode, siVoucherReq, stPage, staffForm, staffPwReset, staffQuickNavKeys, staffSaving, startEdit, startProductEdit, syncDashboard, syncRefreshKey, syncState, t, tab, tabRef, team, teamEmployees, th, theme, toast, unread, updCurrentItem, user, userGroups, vendors, waStyle, windowWidth }) {
+export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItToInvoice, addProduct, applyGroupToMember, branchAdminShopId = "", branchLocked = false, branchTransferSettings, btInbox, calcMode, can, canManageProducts, canSeeProductCost, canStaffSupplierArea, canStaffVouchers, canUseBranchTransfer, cancelEdit, cancelEditOrder, chequeHandoverReq, chequePrefill, clearAllShopProducts, clearingProducts, closeTeamMember, cloudPullBusy, cloudUploadBusy, confirmPmDiscard, cos, createEmptyPmForm, createBranchCounterLogin, createMainCounterLogin, createStaffMember, currentItem, customers, delCo, delIt, deleteInviteCode, deleteProduct, editId, editNm, editPh, editProduct, editingOrderId, empFocus, employeeAlertList, exportProductsCsv, exportWeighingBarcodeCsv, fetchProducts, filterOrders, filterOrdersByStatusPage, filteredProducts, finance, finishProductReplacement, generateNewCode, getFilteredProducts, globalFocusCustomerId, globalFocusVendorId, globalOpenPurchaseInvoiceId, globalOpenReturnInvoiceId, globalOpenWarrantyClaimId, globalOpenSalesInvoiceId, globalSearchCan, grnIncoming, groupByDay, hErr, handleEnterAdd, handleGlobalSearchNavigate, handleLogout, homeShopId = "", importProductRecords, inviteCodes, isDesktop, isOrderManager, isOwner, items, lang, lastCloudPullAt, loadPmForm, localShop, secretsReady = false, makeShopNo, mergeShopRecord, nameRef, newNm, newPh, note, onSwitchBranch, openEmployeeAlert, orderModuleEnabled, orderSettingsSaving, orders, ownerLockedPanel, ownerUnlocked, partnerAlertList, partyOver, partyPick, patchProductInList, periodLock, piNewReq, piNewVendor, piVoucherReq, pinModal, pmCatFilter, pmEditId, pmForm, pmOverSales, pmPickForSales, pmReset, pmSearch, pmUpd, printProductBarcodes, productMaintenance, productReplacementActive, products, productsLoading, profile, purchaseSource, quoteToConvert, refreshSyncDashboard, reloadCustomersFromOffline, reloadVendorsFromOffline, removeBlankProducts, renderOrderPageTabs, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveEdit, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, savingProduct, searchQ, securityChequeAlertList, securityChequeFocusParty, selectProductToOrder, sendOrder, setBranchTransferSettings, setSecurityChequeFocusParty, setCalcMode, setChequeHandoverReq, setChequePrefill, setCustomers, setEditNm, setEditPh, setEmpFocus, setGlobalFocusCustomerId, setGlobalFocusVendorId, setGlobalOpenPurchaseInvoiceId, setGlobalOpenReturnInvoiceId, setGlobalOpenWarrantyClaimId, setGlobalOpenSalesInvoiceId, setGrnIncoming, setLang, setLocalShop, setMenuOpen, setNewNm, setNewPh, setNote, setOwnerUnlocked, setPartyOver, setPartyPick, setPiNewReq, setPiNewVendor, setPiVoucherReq, setPinModal, setPmCatFilter, setPmEditId, setPmOverSales, setPmSearch, setPmShowAdd, setPrintSettingsOpen, setPurchaseSource, setQuoteToConvert, setSearchQ, setSettingsPage, setShowAdd, setSiBranchSalesPrefill, setSiNewCustomer, setSiNewReq, setSiVoucherReq, setStaffForm, setStaffPwReset, setTab, setTabState, setTheme, setVendors, setWaStyle, settingsPage, shopId, showAdd, siBranchSalesPrefill, siColorPrint, siNewCustomer, siNewReq, siShowCode, siVoucherReq, stPage, staffForm, staffPwReset, staffQuickNavKeys, staffSaving, startEdit, startProductEdit, syncDashboard, syncRefreshKey, syncState, t, tab, tabRef, team, teamEmployees, th, theme, toast, unread, updCurrentItem, user, userGroups, vendors, waStyle, windowWidth }) {
   // local numbers (05...) on WhatsApp get the shop's country code
   setShareCountryCode(countryCodeOf(localShop));
   const tabContent = (
@@ -123,7 +123,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
         <OwnerOrdersScreen {...{ OrderCard, filterOrders, filterOrdersByStatusPage, groupByDay, isDesktop, lang, orders, renderOrderPageTabs, s, searchQ, setSearchQ, t, th }} />
       )}
 
-      {(isOwner||can("viewProducts"))&&(tab==="products"||(pmOverSales&&["sales","quotation","delivery","purchase"].includes(tab)))&&(
+      {(isOwner||can("viewProducts"))&&(tab==="products"||(pmOverSales&&["sales","quotation","delivery","purchase","loosen","bundle"].includes(tab)))&&(
         <div data-si-modal-open={pmOverSales ? "" : undefined} style={{
           position:"fixed",
           inset:0,
@@ -181,6 +181,54 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
 
       {orderModuleEnabled&&(isOwner||can("manageCompanies"))&&tab==="companies"&&(
   <CompaniesScreen {...{ addCo, cancelEdit, cos, delCo, editId, editNm, editPh, isDesktop, isOwner, lang, newNm, newPh, s, saveEdit, setEditNm, setEditPh, setNewNm, setNewPh, setShowAdd, setTab, showAdd, startEdit, t, th, vendors, canDelete: isOwner||can("deleteCompanies"), canPrint: isOwner||can("printCompanies"), shopName: localShop?.companyName||"" }} />
+      )}
+
+      {/* Ctrl+U inside a sales-side bill: Customer Master over the bill; a customer created there is put into the bill. */}
+      {(isOwner||can("manageCustomers"))&&partyOver==="customer"&&["sales","quotation","delivery","salesOrder"].includes(tab)&&(
+        <div data-si-modal-open="customer-master" style={{ position:"fixed", inset:0, zIndex:2000, width:"100vw", height:"100dvh", margin:0, padding:0, overflow:"auto", background:"#adc3e3" }}>
+          <CustomerMasterScreen
+            t={t} lang={lang} cur={t.cur||"AED"}
+            shopId={shopId} user={user}
+            customers={customers} vendors={vendors} team={team} toast={toast}
+            canEdit={isOwner||can("manageCustomers")} canDelete={isOwner||can("deleteCustomers")} canPrint={isOwner||can("printCustomers")} canSales={false}
+            shopName={localShop?.companyName||""}
+            actorName={profile?.personName||""}
+            onPartySaved={(row, meta)=>{
+              setCustomers((prev)=>mergePartyRow(prev, row, "customerName"));
+              if (meta?.created) { setPartyPick({ kind:"customer", party:row, at:Date.now() }); setPartyOver(null); }
+            }}
+            onPartyRemoved={(id)=>setCustomers((prev)=>prev.filter((c)=>c.id!==id))}
+            onVendorSaved={(row)=>setVendors((prev)=>mergePartyRow(prev, row, "vendorName"))}
+            onVendorRemoved={(id)=>setVendors((prev)=>prev.filter((v)=>v.id!==id))}
+            onClose={()=>setPartyOver(null)}
+            nextCode={()=>nextPartyCode(shopId, "customers", customers)}
+            nextVendorCode={()=>nextPartyCode(shopId, "vendors", vendors)}
+          />
+        </div>
+      )}
+
+      {/* Ctrl+O inside the purchase bill: Vendor Master over the bill; a vendor created there is put into the bill. */}
+      {(isOwner || can("viewVendors") || can("manageVendors"))&&partyOver==="vendor"&&tab==="purchase"&&(
+        <div data-si-modal-open="vendor-master" style={{ position:"fixed", inset:0, zIndex:2000, width:"100vw", height:"100dvh", margin:0, padding:0, overflow:"auto", background:"#adc3e3" }}>
+          <VendorMasterScreen
+            t={t} lang={lang} cur={t.cur||"AED"}
+            shopId={shopId} user={user}
+            vendors={vendors} customers={customers} toast={toast} canDelete={isOwner||can("deleteVendors")} canPrint={isOwner||can("printVendors")} canEdit={isOwner||can("manageVendors")}
+            shopName={localShop?.companyName||""}
+            actorName={profile?.personName||""}
+            canPurchase={false}
+            onPartySaved={(row, meta)=>{
+              setVendors((prev)=>mergePartyRow(prev, row, "vendorName"));
+              if (meta?.created) { setPartyPick({ kind:"vendor", party:row, at:Date.now() }); setPartyOver(null); }
+            }}
+            onPartyRemoved={(id)=>setVendors((prev)=>prev.filter((v)=>v.id!==id))}
+            onCustomerSaved={(row)=>setCustomers((prev)=>mergePartyRow(prev, row, "customerName"))}
+            onCustomerRemoved={(id)=>setCustomers((prev)=>prev.filter((c)=>c.id!==id))}
+            onClose={()=>setPartyOver(null)}
+            nextCode={()=>nextPartyCode(shopId, "vendors", vendors)}
+            nextCustomerCode={()=>nextPartyCode(shopId, "customers", customers)}
+          />
+        </div>
       )}
 
       {(isOwner||can("manageCustomers"))&&tab==="customers"&&(
@@ -286,6 +334,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
             setPmEditId(null); setPmShowAdd(true); setPmOverSales(true);
           } : undefined}
           productFromMaster={pmPickForSales}
+          vendorFromMaster={partyPick?.kind==="vendor" ? partyPick : null}
           onOpenChequePrinter={(isOwner||can("printCheques")) ? (p)=>{ setChequePrefill({ ...p, at:Date.now() }); setTab("cheque"); } : undefined}
           chequeHandoverRequest={chequeHandoverReq}
           onChequeHandoverHandled={()=>setChequeHandoverReq(null)}
@@ -353,6 +402,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
             setPmEditId(null); setPmShowAdd(true); setPmOverSales(true);
           } : undefined}
           productFromMaster={pmPickForSales}
+          customerFromMaster={partyPick?.kind==="customer" ? partyPick : null}
           onCustomerCreated={(created) => setCustomers((prev) => mergePartyRow(prev, created, "customerName"))}
           onOpenRelatedTab={(tab==="sales"||tab==="delivery") ? ((k) => setTabState(k)) : undefined}
         />
@@ -473,7 +523,12 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {(tab==="loosen"||tab==="bundle")&&(isOwner||can("stockAdjust"))&&(
         <StockConvertTab key={tab} kind={tab} lang={lang} shopId={shopId} user={user} profile={profile} products={products}
           isOwner={isOwner} canManage={isOwner||can("stockAdjust")} canDelete={isOwner||can("deleteStock")} canPrint={isOwner||can("printStock")} toast={toast}
-          shopName={localShop?.companyName||""} makeNo={makeShopNo} leaveGuard={billLeaveGuard} />
+          shopName={localShop?.companyName||""} shop={localShop} makeNo={makeShopNo} leaveGuard={billLeaveGuard} wideDesktop={windowWidth >= 1100}
+          onOpenProductMaster={canManageProducts ? (name) => {
+            loadPmForm({ ...createEmptyPmForm(), ...(name ? { name } : {}) });
+            setPmEditId(null); setPmShowAdd(true); setPmOverSales(true);
+          } : undefined}
+          productFromMaster={pmPickForSales} />
       )}
       {tab==="productExchange"&&(isOwner||can("stockAdjust"))&&(
         <ProductExchangeTab lang={lang} shopId={shopId} user={user} profile={profile} products={products}

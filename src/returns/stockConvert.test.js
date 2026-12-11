@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildConvertItems, conversionPer, lastRecipe } from "./stockConvert.js";
+import { autoSourceQty, buildConvertItems, conversionPer, lastRecipe, previewConvertNo } from "./stockConvert.js";
 const box = { productId: "box", name: "Bulb Box", unit: "Box" };
 const pcs = { productId: "pcs", name: "Bulb", unit: "Pcs" };
 
@@ -65,4 +65,37 @@ test("per is read from a Selling Rates conversion on either product", () => {
   assert.equal(conversionPer(plainBox, pcsWithBox), 24);
   assert.equal(conversionPer(plainBox, pcsBase), null);
   assert.equal(conversionPer({ id: "a", unit: "Pcs" }, pcsWithBox), null);
+});
+
+test("a line total sets the quantity directly and per follows from it", () => {
+  const r = buildConvertItems("loosen", box, "2.5", [{ ...pcs, per: "10", total: "25" }], null);
+  assert.deepEqual(r.items.map((it) => [it.productId, it.qty]), [["box", 2.5], ["pcs", 25]]);
+  assert.equal(r.items[1].perUnit, 10);
+  const uneven = buildConvertItems("loosen", box, "3", [{ ...pcs, per: "10", total: "25" }], null);
+  assert.equal(uneven.items[1].qty, 25);
+  assert.equal(uneven.items[1].perUnit, 8.3333);
+  assert.equal(buildConvertItems("loosen", box, 1, [{ ...pcs, per: "10", total: "0" }], null).error, "lineQty");
+});
+
+test("lines without a total behave as before", () => {
+  const r = buildConvertItems("loosen", box, 2, [{ ...pcs, per: "10", total: "" }], null);
+  assert.equal(r.items[1].qty, 20);
+});
+
+test("the opened quantity is worked out from what is wanted", () => {
+  assert.deepEqual(autoSourceQty([{ per: 10, get: 25 }]), { singleQty: 2.5 });
+  assert.deepEqual(autoSourceQty([{ per: 10, get: 30 }, { per: 5, get: 15 }]), { singleQty: 3 });
+  assert.deepEqual(autoSourceQty([{ per: 10, get: 30 }, { per: 5, get: 20 }]), { singleQty: 4 });
+  assert.deepEqual(autoSourceQty([{ per: 10, get: "" }]), { singleQty: 0 });
+  assert.deepEqual(autoSourceQty([]), { singleQty: 0 });
+  const bad = autoSourceQty([{ per: "", get: 5, name: "Cap" }]);
+  assert.equal(bad.error, "lineQty");
+  assert.equal(bad.line.name, "Cap");
+});
+
+test("the next number follows the highest used and the shop counter", () => {
+  assert.equal(previewConvertNo("loosen", []), "PL-0001");
+  assert.equal(previewConvertNo("loosen", ["PL-0003", "PL-0007", "PB-0099", ""]), "PL-0008");
+  assert.equal(previewConvertNo("bundle", ["PB-0002-AB"], 5), "PB-0006");
+  assert.equal(previewConvertNo("nope", []), "");
 });

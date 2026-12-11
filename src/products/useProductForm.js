@@ -80,7 +80,7 @@ export function useProductForm({ isOwner, lang, setSelOrder, setSettingsPage, sh
   }, [isOwner, ownerUnlocked]);
   const [pinModal,setPinModal]=useState(null);   // null | "unlock" | "reset"
   const [chequeHandoverReq,setChequeHandoverReq]=useState(null);
-  useEffect(()=>{ if (!["sales","quotation","delivery","purchase"].includes(tab)) setPmOverSales(false); },[tab]);
+  useEffect(()=>{ if (!["sales","quotation","delivery","purchase","loosen","bundle"].includes(tab)) setPmOverSales(false); },[tab]);
   const [pmEditId,setPmEditId]=useState(null);
   const [pmForm,setPmForm]=useState(createEmptyPmForm);
   const [savingProduct,setSavingProduct]=useState(false);

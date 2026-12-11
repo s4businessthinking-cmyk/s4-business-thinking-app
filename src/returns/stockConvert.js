@@ -19,14 +19,17 @@ export function buildConvertItems(kind, single, singleQty, lines, stockMap, cost
   if (sq <= 0) return { error: "noQty" };
   const picked = (lines || []).filter((l) => l?.productId);
   if (!picked.length) return { error: "noLines" };
-  const noQty = picked.find((l) => n2(l.per) <= 0);
+  // A line may carry its own total (the quantity wanted when the opened quantity is worked out from it); else per x opened qty.
+  const hasTotal = (l) => l.total != null && l.total !== "";
+  const lineQty = (l) => (hasTotal(l) ? n2(l.total) : n2(l.per) * sq);
+  const noQty = picked.find((l) => lineQty(l) <= 0 || (!hasTotal(l) && n2(l.per) <= 0));
   if (noQty) return { error: "lineQty", line: noQty };
   const used = picked;
   if (used.some((l) => l.productId === single.productId)) return { error: "same" };
   const stockOf = (id) => (stockMap?.has?.(id) ? stockMap.get(id) : null);
   const otherDirection = meta.singleDirection === "out" ? "in" : "out";
   const singleCost = kind === "loosen" && costOf ? n2(costOf(single.productId)) : 0;
-  const pieces = used.reduce((t, l) => t + n2(l.per) * sq, 0);
+  const pieces = used.reduce((t, l) => t + lineQty(l), 0);
   const pieceCost = singleCost > 0 && pieces > 0 ? q4((singleCost * sq) / pieces) : null;
   const item = (l, role, direction, qty, per = null, unitCost = null) => ({
     productId: l.productId, name: l.name || "", code: l.code || "", unit: l.unit || "Pcs", unitFactor: 1,
@@ -36,9 +39,30 @@ export function buildConvertItems(kind, single, singleQty, lines, stockMap, cost
   return {
     items: [
       item(single, "single", meta.singleDirection, sq, null, pieceCost != null ? q4(singleCost) : null),
-      ...used.map((l) => item(l, "part", otherDirection, n2(l.per) * sq, n2(l.per), pieceCost)),
+      ...used.map((l) => item(l, "part", otherDirection, lineQty(l), lineQty(l) / sq, pieceCost)),
     ],
   };
+}
+
+// Opened quantity worked out from what is wanted: every line says how much of it is wanted (get) and how much one
+// opened unit gives (per); the opened quantity is the most any line needs, so no line is short.
+// lines: [{ per, get }] -> { singleQty } with the quantity, or { error: "lineQty", line } for a line that cannot be worked out.
+export function autoSourceQty(lines) {
+  const wanted = (lines || []).filter((l) => l && n2(l.get) > 0);
+  if (!wanted.length) return { singleQty: 0 };
+  const bad = wanted.find((l) => n2(l.per) <= 0);
+  if (bad) return { error: "lineQty", line: bad };
+  return { singleQty: q4(Math.max(...wanted.map((l) => n2(l.get) / n2(l.per)))) };
+}
+
+// The number the next conversion will get, shown before saving. The saved number is reserved on save and may differ
+// when another device saved one first.
+export function previewConvertNo(kind, existingNos = [], shopSerial = 0) {
+  const meta = CONVERT_KINDS[kind];
+  if (!meta) return "";
+  const re = new RegExp(`^${meta.prefix}-?(\\d+)(?:-[A-Z]{2})?$`, "i");
+  const top = (existingNos || []).reduce((mx, no) => { const m = String(no || "").match(re); return m ? Math.max(mx, Number(m[1])) : mx; }, Number(shopSerial) || 0);
+  return `${meta.prefix}-${String(top + 1).padStart(4, "0")}`;
 }
 
 // A loosening / bundling saved with its cost split: every item carries unitCost. Pieces come into stock (and into the

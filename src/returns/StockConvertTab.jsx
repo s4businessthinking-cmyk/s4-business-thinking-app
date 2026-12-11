@@ -1,7 +1,8 @@
-﻿import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
 import ProductPicker from "../components/ProductPicker.jsx";
+import ConvertEntryRow from "./ConvertEntryRow.jsx";
 import { offlineCreate, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { subscribeShopCollection } from "../offline/realtimeSync";
 import { computeStockMap, loadInvoiceRows } from "../inventory/stockFromInvoices";
@@ -9,9 +10,15 @@ import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "../inventory/sto
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
-import { useEscapeKey } from "../components/WindowChrome.jsx";
-import { buildConvertItems, conversionPer, lastRecipe, CONVERT_KINDS } from "./stockConvert.js";
+import { MinimizedChip, useEscapeKey, useWindowState, WindowButtons } from "../components/WindowChrome.jsx";
+import { C, btn, inp, lbl, td, th as thStyle } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
+import { docActionBar, docNoBox, docNoHead, docNoValue, docTitleBar, docTitleText, docWinFrameStyle, docWinTitleChrome } from "../sales-invoice/docDesktopLayout.js";
+import { autoSourceQty, buildConvertItems, conversionPer, lastRecipe, previewConvertNo, CONVERT_KINDS } from "./stockConvert.js";
 import { bomRecipeLines } from "../inventory/manufacturingBom.js";
+import { billLocationFields, billLocationsOf, hasGodowns } from "../inventory/billLocation.js";
+import { MAIN_LOCATION_ID, locationPath } from "../inventory/stockLocations.js";
+import { useBillLocationStock } from "../inventory/useBillLocationStock.js";
+import BarcodePrintModal from "../product-master/modals/BarcodePrintModal.jsx";
 import DateField from "../components/DateField.jsx";
 import { useFormSaveShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintSave } from "../utils/desktopFormShortcuts.js";
@@ -49,7 +56,7 @@ const TEXT = {
   },
 };
 
-export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], toast, shopName = "", makeNo, leaveGuard = null }) {
+export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], toast, shopName = "", shop = null, makeNo, leaveGuard = null, onOpenProductMaster, productFromMaster = null, wideDesktop = false }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const T = (key) => TEXT[kind][key][bn ? 0 : 1];
@@ -70,6 +77,17 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   const [single, setSingle] = useState(null);
   const [singleQty, setSingleQty] = useState("1");
   const [lines, setLines] = useState([]);
+  const [employees, setEmployees] = useState([]);
+  const [employeeId, setEmployeeId] = useState("");
+  const [locationId, setLocationId] = useState("");
+  const [autoQty, setAutoQty] = useState(false);
+  const [barcodeFor, setBarcodeFor] = useState(null);
+  const [selLineId, setSelLineId] = useState("");
+  // Products being looked at in the two entry rows: their stock is loaded too so the strip under the boxes can show it.
+  const [probeSrc, setProbeSrc] = useState("");
+  const [probeDst, setProbeDst] = useState("");
+  // Wide screens get the floating document window (as Sales / Purchase / Stock Adjustment); minimizing it shows the list behind.
+  const win = useWindowState({ maximized: true });
   const mobile = usePmMobile();
   const rootRef = useRef(null);
   const fitH = usePmFitHeight(rootRef, mobile, view);
@@ -79,15 +97,29 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
     const unsub = subscribeShopCollection({ collectionName: "stockAdjustments", shopId, onRows: (list) => setAllRows(list || []) });
     return () => { try { unsub?.(); } catch { /* ignore */ } };
   }, [shopId]);
+  useEffect(() => {
+    if (!shopId) return undefined;
+    const unsub = subscribeShopCollection({ collectionName: "employees", shopId, onRows: (list) => setEmployees(list || []) });
+    return () => { try { unsub?.(); } catch { /* ignore */ } };
+  }, [shopId]);
+  const staff = useMemo(() => (employees || []).filter((e) => e && !e.isDeleted && e.name && e.status !== "inactive").sort((a, b) => String(a.name).localeCompare(String(b.name))), [employees]);
   const rows = useMemo(() => allRows.filter((r) => r.kind === kind), [allRows, kind]);
+
+  // Godowns: only a shop with a godown besides the main one sees the picker, and then the stock shown is that godown's.
+  const locations = useMemo(() => billLocationsOf(shop), [shop]);
+  const godowns = hasGodowns(locations);
+  const locStock = useBillLocationStock({ shopId, products, locations, refreshKey: stockRev, enabled: isOwner });
+  const locId = godowns && locations.some((l) => l.id === locationId) ? locationId : MAIN_LOCATION_ID;
 
   // Only the opened/kit product and its part lines. Full-catalog stock maps freeze large shops.
   const stockProductIdsKey = useMemo(() => {
     const ids = new Set();
     if (single?.productId) ids.add(single.productId);
     (lines || []).forEach((l) => { if (l?.productId) ids.add(l.productId); });
+    if (probeSrc) ids.add(probeSrc);
+    if (probeDst) ids.add(probeDst);
     return [...ids].sort().join(",");
-  }, [single?.productId, lines]);
+  }, [single?.productId, lines, probeSrc, probeDst]);
   useEffect(() => {
     let cancelled = false;
     const onlyProductIds = new Set(stockProductIdsKey ? stockProductIdsKey.split(",") : []);
@@ -108,8 +140,17 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
       .catch((err) => console.warn("[S4 Convert] stock load failed", err));
     return () => { cancelled = true; };
   }, [products, shopId, stockRev, stockProductIdsKey]);
-  const stockOf = (id) => (stockMap?.has(id) ? stockMap.get(id) : null);
+  const useLocStock = godowns && locStock.ready;
+  // The godown's own quantity once picked; the whole shop's otherwise.
+  const stockOf = (id) => (useLocStock ? locStock.qtyAt(locId, id) : stockMap?.has(id) ? stockMap.get(id) : null);
+  const stockForSave = useLocStock ? { has: () => true, get: (id) => locStock.qtyAt(locId, id) } : stockMap;
   const productOf = (id) => products.find((p) => p.id === id);
+  const barcodeOf = (p) => p?.barcode || p?.ean || p?.code || "";
+  const mrpOf = (p) => p?.mrp || p?.vatInclusive || "";
+
+  // Products still free to add (the lookup boxes list only these); memoized so typing does not rebuild the name groups.
+  const usedIdsKey = [single?.productId, ...lines.map((l) => l.productId)].filter(Boolean).join(",");
+  const entryPool = useMemo(() => { const used = new Set(usedIdsKey ? usedIdsKey.split(",") : []); return products.filter((p) => !used.has(p.id)); }, [products, usedIdsKey]);
 
   const dirty = view === "form" && (single || lines.length);
   const leaveOk = () => !dirty || window.confirm(L("এটা সেভ হয়নি। তবুও চলে যাবেন?", "This is not saved. Leave anyway?"));
@@ -122,7 +163,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   });
   useEscapeKey(backToList, { enabled: view !== "list", level: view === "form" ? 2 : 1 });
 
-  const lineOf = (p, per = "") => ({ productId: p.id, name: p.name || "", code: p.code || "", unit: p.unit || "Pcs", per: String(per ?? "") });
+  const lineOf = (p, per = "") => ({ productId: p.id, name: p.name || "", code: p.code || "", unit: p.unit || "Pcs", per: String(per ?? ""), get: "" });
   // Loosening: "1 Box = 24 Pcs" from the products' Selling Rates fills an empty per; a typed per is never replaced.
   const perFromUnits = (singleProduct, part) => (kind === "loosen" ? conversionPer(singleProduct, part) : null);
   const pickSingle = (p) => {
@@ -135,22 +176,54 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
       setLines((ls) => ls.map((l) => (String(l.per).trim() === "" ? { ...l, per: String(perFromUnits(p, productOf(l.productId)) ?? "") } : l)));
     }
   };
-  const addLine = (p) => setLines((ls) => [...ls, lineOf(p, single ? perFromUnits(productOf(single.productId), p) : "")]);
+  // per / get typed in the entry row win over the unit-based guess (get is the wanted quantity in auto mode).
+  const addLine = (p, per, get) => setLines((ls) => [...ls, { ...lineOf(p, per || (single ? perFromUnits(productOf(single.productId), p) : "")), ...(get ? { get } : null) }]);
   const updLine = (id, per) => setLines((ls) => ls.map((l) => (l.productId === id ? { ...l, per } : l)));
+  const updGet = (id, get) => setLines((ls) => ls.map((l) => (l.productId === id ? { ...l, get } : l)));
   const removeLine = (id) => setLines((ls) => ls.filter((l) => l.productId !== id));
 
-  const openNew = () => { setDate(localDay()); setNote(""); setSingle(null); setSingleQty("1"); setLines([]); setView("form"); };
+  // Working the opened quantity out from what is wanted is for loosening only (a kit's quantity is the thing you want).
+  const auto = kind === "loosen" && autoQty;
+  const autoRes = auto ? autoSourceQty(lines.map((l) => ({ per: l.per, get: l.get, name: l.name }))) : null;
+  const effectiveQty = auto ? (autoRes.singleQty || 0) : n2(singleQty);
+  const toggleAuto = (on) => {
+    setAutoQty(on);
+    // Switching on keeps what is already entered: each line's wanted quantity starts as per x opened quantity.
+    if (on) setLines((ls) => ls.map((l) => (String(l.get ?? "").trim() === "" && n2(l.per) > 0 ? { ...l, get: fq(n2(l.per) * n2(singleQty)) } : l)));
+  };
+
+  const openNew = () => {
+    setDate(localDay()); setNote(""); setSingle(null); setSingleQty("1"); setLines([]); setEmployeeId(""); setLocationId(""); setAutoQty(false); setView("form");
+  };
+
+  // New loose item: Product Master opens over this screen and the saved product comes back into the list (as Sales / Purchase do).
+  const newItem = () => {
+    if (!onOpenProductMaster) return toast?.(L("Product Master খোলার permission নেই", "No permission to open Product Master"), "err");
+    onOpenProductMaster(kind === "loosen" && single?.name ? `${single.name} LOOSE` : "");
+  };
+  const handledPm = useRef(productFromMaster?.at || 0);
+  useEffect(() => {
+    const pm = productFromMaster;
+    if (!pm?.product || pm.at === handledPm.current || view !== "form") return;
+    handledPm.current = pm.at;
+    if (kind === "loosen") addLine(pm.product); else pickSingle(pm.product);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productFromMaster]);
 
   const save = async () => {
     if (saving) return;
     if (!date) return toast?.(L("তারিখ দিন", "Pick a date"), "err");
-    const built = buildConvertItems(kind, single, singleQty, lines, stockMap, (id) => costOf(productOf(id)));
+    if (auto && autoRes.error) return toast?.(L(`"${autoRes.line?.name || ""}": প্রতি ১টিতে কত লিখুন`, `"${autoRes.line?.name || ""}": enter how many one opened unit gives`), "err");
+    const buildLines = auto ? lines.map((l) => ({ ...l, total: String(n2(l.get) > 0 ? l.get : "0") })) : lines;
+    const built = buildConvertItems(kind, single, effectiveQty, buildLines, stockForSave, (id) => costOf(productOf(id)));
     if (built.error) {
       const msg = {
         noSingle: L("উপরের পণ্যটা বেছে নিন", "Pick the product at the top"),
-        noQty: L("কতটা লিখুন", "Enter how many"),
+        noQty: auto ? L("নিচের পণ্যে কতটা চান লিখুন", "Enter how many you want below") : L("কতটা লিখুন", "Enter how many"),
         noLines: L("নিচে অন্তত একটা পণ্য ও পরিমাণ দিন", "Add at least one product with a quantity below"),
-        lineQty: L(`"${built.line?.name || ""}": ${T("per")} লিখুন`, `"${built.line?.name || ""}": enter ${T("per").toLowerCase()}`),
+        lineQty: auto
+          ? L(`"${built.line?.name || ""}": কতটা চান লিখুন`, `"${built.line?.name || ""}": enter how many you want`)
+          : L(`"${built.line?.name || ""}": ${T("per")} লিখুন`, `"${built.line?.name || ""}": enter ${T("per").toLowerCase()}`),
         same: L("একই পণ্য দুই দিকে রাখা যাবে না", "The same product can't be on both sides"),
       }[built.error];
       return toast?.(msg, "err");
@@ -169,13 +242,15 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
       const nowIso = new Date().toISOString();
       const payload = {
         shopId, kind, adjustNo, adjustDate: date, reason: kind, note: note.trim(), status: "confirmed",
-        singleProductId: single.productId, singleQty: n2(singleQty),
+        singleProductId: single.productId, singleQty: n2(effectiveQty),
         items: built.items,
+        ...billLocationFields(locId, locations),
+        ...(employeeId ? { employeeId, employeeName: staff.find((e) => e.id === employeeId)?.name || "" } : {}),
         createdAt: nowIso, createdBy: user?.uid || "", createdByName: profile?.personName || "",
       };
       const res = await offlineCreate("stockAdjustments", payload);
       const created = { ...res.data, id: res.documentId };
-      logAudit({ shopId, user, profile, action: "create", collection: "stockAdjustments", docId: created.id, docNo: adjustNo, note: `${T("title")} · ${single.name} × ${fq(singleQty)}` });
+      logAudit({ shopId, user, profile, action: "create", collection: "stockAdjustments", docId: created.id, docNo: adjustNo, note: `${T("title")} · ${single.name} × ${fq(effectiveQty)}` });
       setAllRows((list) => [created, ...list.filter((r) => r.id !== created.id)]);
       toast?.(L(` ${adjustNo} সেভ হয়েছে`, ` ${adjustNo} saved`));
       if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
@@ -241,7 +316,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   const print = (r) => {
     const cols = [{ label: "#" }, { label: "Item" }, { label: "Out", align: "right" }, { label: "In", align: "right" }, { label: "Unit" }];
     const body = (r.items || []).map((it, i) => [String(i + 1), [it.name, it.code].filter(Boolean).join(" · "), it.direction === "out" ? fq(it.qty) : "", it.direction === "in" ? fq(it.qty) : "", it.unit || ""]);
-    const subtitle = [r.adjustNo, fmtDay(r.adjustDate), r.note, r.status === "cancelled" ? "CANCELLED" : ""].filter(Boolean).join(" · ");
+    const subtitle = [r.adjustNo, fmtDay(r.adjustDate), r.employeeName ? `Employee ${r.employeeName}` : "", r.locationName ? `Godown ${r.locationName}` : "", r.note, r.status === "cancelled" ? "CANCELLED" : ""].filter(Boolean).join(" · ");
     printWithSettings(generateStatementHTML({ shopName, title: TEXT[kind].print, subtitle, cols, rows: body }), { lang });
   };
   const badge = (r) => (
@@ -258,24 +333,230 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
     </div>
   );
 
-  if (view === "form") {
-    const sq = n2(singleQty);
+  if (view === "form" && !(wideDesktop && win.min)) {
     const singleOut = kind === "loosen";
+    const sq = effectiveQty;
     const sStock = single ? stockOf(single.productId) : null;
+    const sp = single ? productOf(single.productId) : null;
     const exclude = [single?.productId, ...lines.map((l) => l.productId)].filter(Boolean);
     const partsCost = lines.reduce((t, l) => t + n2(l.per) * costOf(productOf(l.productId)), 0);
     const totalPer = lines.reduce((t, l) => t + n2(l.per), 0);
     const singleCost = single ? costOf(productOf(single.productId)) : 0;
     const dirColor = (out) => (out ? "#b91c1c" : "#15803d");
     const dirLegendBg = (out) => (out ? "linear-gradient(180deg, #ef4444, #b91c1c)" : "linear-gradient(180deg, #22c55e, #15803d)");
+    const lineTotal = (l) => (auto ? n2(l.get) : n2(l.per) * sq);
+    const totalMoved = lines.reduce((t, l) => t + lineTotal(l), 0);
+    const nextNo = previewConvertNo(kind, rows.map((r) => r.adjustNo), shop?.[meta.serial]);
+    const where = godowns ? locationPath(locations, locId, bn) : "";
+    const stockLabel = `${L("এখন স্টক", "Stock now")}${where ? ` (${where})` : ""}`;
+    const cols = godowns ? "150px 150px minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr)" : "150px 150px minmax(0,1fr) minmax(0,1.6fr)";
+    const newItemBtn = onOpenProductMaster ? (
+      <button type="button" className="pm-btn-secondary" style={{ whiteSpace: "nowrap" }} onClick={newItem} title="Insert">
+        + {kind === "loosen" ? L("নতুন লুজ আইটেম", "New loose item") : L("নতুন কিট পণ্য", "New kit product")} <span className="si-muted">(Insert)</span>
+      </button>
+    ) : null;
+    const priceLine = (p) => (p ? `${L("রেট (VAT সহ)", "Rate (incl)")} ${fm(p.vatInclusive)} · MRP ${fm(p.mrp)}` : "");
+
+    // ══════ WIDE-DESKTOP WINDOWED FORM (same document window as Sales / Purchase / Stock Adjustment) ══════
+    if (wideDesktop) {
+      const money = (v) => (n2(v) > 0 ? fm(v) : "—");
+      const tdL = { ...td, textAlign: "left" };
+      const thL = { ...thStyle, textAlign: "left" };
+      const newDoc = () => { if (leaveOk()) openNew(); };
+      const bcLine = kind === "loosen" ? (lines.find((l) => l.productId === selLineId) || (lines.length === 1 ? lines[0] : null)) : single;
+      const bcProduct = bcLine ? productOf(bcLine.productId) : null;
+      const sourceColor = singleOut ? "#b91c1c" : "#15803d";
+      const targetColor = singleOut ? "#15803d" : "#b91c1c";
+      const section = (title, color, right, children, grow) => (
+        <div style={{ border: `1px solid ${C.border}`, borderRadius: 3, background: "#fffdf6", display: "flex", flexDirection: "column", minHeight: 0, ...(grow ? { flex: 1 } : null) }}>
+          <div style={{ background: color, color: "#fff", fontWeight: 800, fontSize: 12, padding: "2px 8px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <span>{title}</span>{right}
+          </div>
+          <div style={{ padding: 6, display: "flex", flexDirection: "column", gap: 4, minHeight: 0, ...(grow ? { flex: 1 } : null) }}>{children}</div>
+        </div>
+      );
+      const smallBtn = (label, onClick, extra = {}, props = {}) => <button type="button" style={btn("#fff", C.label, { height: 22, padding: "0 8px", fontSize: 11, ...extra })} onClick={onClick} {...props}>{label}</button>;
+      return (
+        <div style={docWinFrameStyle(win.max)} onKeyDown={(e) => { if (e.key === "Insert" && (kind === "loosen" || !single)) { e.preventDefault(); newItem(); } }}>
+          <style>{PM_CSS}</style>
+          <style>{SI_CSS}</style>
+          <div onDoubleClick={win.toggleMax} style={docWinTitleChrome(win.max)}>
+            <strong style={{ color: ACCENT }}>{TEXT[kind].print}</strong>
+            <WindowButtons win={win} lang={lang} light onClose={backToList} />
+          </div>
+          <div style={{ flex: 1, minHeight: 0, overflow: "auto", background: C.panel, border: `1px solid ${C.border}`, padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "130px 1fr 150px", gap: 8, alignItems: "stretch" }}>
+              <div style={docNoBox} title={L("সেভ করার সময় এই নম্বরই বসবে (অন্য ডিভাইসে আগে সেভ হলে বদলাতে পারে)", "This number is used on save (it can change if another device saved first)")}>
+                <div style={docNoHead}>{L("নম্বর", "REF. NO")}</div>
+                <div style={{ ...docNoValue, color: ACCENT }}>{nextNo}</div>
+              </div>
+              <div style={{ ...docTitleBar, flexDirection: "column", padding: "2px 8px" }}>
+                <span style={{ ...docTitleText, color: ACCENT }}>{T("title")}</span>
+                <span style={{ fontSize: 10.5, color: "#4b5f86", fontWeight: 600 }}>{T("hint")}</span>
+              </div>
+              <div><div style={lbl}>{L("তারিখ", "Date")} *</div><DateField style={inp()} value={date} onChange={(e) => setDate(e.target.value)} /></div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: godowns ? "1fr 1fr 2fr" : "1fr 2fr", gap: 8 }}>
+              <div><div style={lbl}>{L("কর্মচারী", "Employee")}</div>
+                <select style={inp()} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+                  <option value="">{L("— বাছা হয়নি —", "— Not set —")}</option>
+                  {staff.map((e) => <option key={e.id} value={e.id}>{e.name}{e.code ? ` · ${e.code}` : ""}</option>)}
+                </select></div>
+              {godowns && (
+                <div><div style={lbl}>{L("গুদাম / লোকেশন", "Godown / location")}</div>
+                  <select style={inp()} value={locId} onChange={(e) => setLocationId(e.target.value)}
+                    title={L("স্টক এই গুদামে হিসাব হবে - মোট স্টক একই থাকে", "The stock is counted at this location - the shop total does not change")}>
+                    {locations.map((l) => <option key={l.id} value={l.id}>{locationPath(locations, l.id, bn)}</option>)}
+                  </select></div>
+              )}
+              <div><div style={lbl}>{L("নোট", "Note")}</div><input style={inp()} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+            </div>
+
+            {section(`${singleOut ? "−" : "+"} ${T("single")}`, sourceColor,
+              kind === "bundle" ? newItemBtn : null,
+              <>
+                {!single && (
+                  <ConvertEntryRow products={entryPool} stockOf={stockOf} lang={lang} showCost={isOwner} autoFocus onProbe={setProbeSrc}
+                    qtyLabel={L("পরিমাণ", "Qty")} qtyDefault="1" addLabel={L("বাছুন", "Select")}
+                    onCommit={(p, q) => { pickSingle(p); setSingleQty(q || "1"); }} onError={(m) => toast?.(m, "err")} />
+                )}
+                <div style={{ border: `1px solid ${C.border}`, background: "#fff", overflow: "auto", maxHeight: 120 }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead><tr>
+                      <th style={thStyle}>#</th><th style={thL}>{L("পণ্য", "Product")}</th><th style={thL}>{L("কোড", "Code")}</th><th style={thL}>{L("বারকোড", "Barcode")}</th>
+                      <th style={thStyle}>{stockLabel}</th><th style={{ ...thStyle, width: 120 }}>{L("পরিমাণ", "Qty")}</th><th style={thL}>{L("একক", "Unit")}</th>
+                      <th style={thStyle}>{L("খরচ", "Cost")}</th><th style={thStyle}>{L("রেট (VAT সহ)", "Rate (incl)")}</th><th style={thStyle}>MRP</th><th style={thStyle}>{L("পরে", "After")}</th><th style={thStyle} />
+                    </tr></thead>
+                    <tbody>
+                      {single ? (
+                        <tr>
+                          <td style={td}>1</td>
+                          <td style={{ ...tdL, fontWeight: 700 }}>{single.name}</td>
+                          <td style={tdL}>{single.code || ""}</td>
+                          <td style={tdL}>{sp?.barcode || sp?.ean || ""}</td>
+                          <td style={td}>{sStock == null ? "…" : fq(sStock)}</td>
+                          <td style={td}>
+                            <input type="number" min="0" step="any" inputMode="decimal" style={inp({ textAlign: "right", height: 20, fontWeight: 700, ...(auto ? { background: "#eef2f7" } : null) })}
+                              value={auto ? fq(sq) : singleQty} readOnly={auto} onChange={(e) => setSingleQty(e.target.value)}
+                              title={auto ? L("নিচে যা চান তা থেকে হিসাব হয়েছে", "Worked out from what you want below") : undefined} />
+                          </td>
+                          <td style={tdL}>{single.unit}</td>
+                          <td style={td}>{money(singleCost)}</td>
+                          <td style={td}>{money(sp?.vatInclusive)}</td>
+                          <td style={td}>{money(sp?.mrp)}</td>
+                          <td style={{ ...td, fontWeight: 700, color: sStock != null && sStock + (singleOut ? -sq : sq) < 0 ? C.red : undefined }}>{sStock == null || !(sq > 0) ? "—" : fq(sStock + (singleOut ? -sq : sq))}</td>
+                          <td style={td}><button type="button" style={btn("#fee2e2", C.red, { height: 20, padding: "0 6px" })} onClick={() => setSingle(null)} title={L("বদলান", "Change")}>✕</button></td>
+                        </tr>
+                      ) : (
+                        <tr><td colSpan={12} style={{ ...td, textAlign: "center", color: "#64748b" }}>{L("উপরে খুঁজে পণ্য বাছুন", "Search above and pick the product")}</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 11.5, fontWeight: 700, color: C.label }}>
+                  <span>{L("মোট", "Total")}: <b>{single ? `${fq(sq)} ${single.unit}` : "—"}</b>{kind === "loosen" && singleCost > 0 && sq > 0 ? ` · ${L("মূল্য", "Value")} ${fm(singleCost * sq)}` : ""}</span>
+                  {kind === "loosen" && (
+                    <label style={{ display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }} title={L("চালু থাকলে নিচে কতটা চান লিখুন, কতটা খুলতে হবে নিজে হিসাব হবে", "When on, enter how many you want below and the quantity to open is worked out for you")}>
+                      <input type="checkbox" checked={autoQty} onChange={(e) => toggleAuto(e.target.checked)} /> {L("কতটা খুলতে হবে নিজে হিসাব করুন", "Work out the quantity to open from what I want")}
+                    </label>
+                  )}
+                </div>
+              </>)}
+
+            {section(`${singleOut ? "+" : "−"} ${T("multi")}`, targetColor,
+              kind === "loosen" ? newItemBtn : null,
+              <>
+                <ConvertEntryRow products={entryPool} stockOf={stockOf} lang={lang} showCost={isOwner} onProbe={setProbeDst} autoFocus={!!single && !lines.length}
+                  qtyLabel={auto ? L("কতটা চান", "Qty wanted") : T("per")} addLabel={L("যোগ", "Add")}
+                  suggestQty={(p) => (auto || !single ? "" : perFromUnits(productOf(single.productId), p) ?? "")}
+                  onCommit={(p, q) => (auto ? addLine(p, "", q) : addLine(p, q))} onError={(m) => toast?.(m, "err")} />
+                <div style={{ flex: 1, minHeight: 90, overflow: "auto", border: `1px solid ${C.border}`, background: "#fff" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                    <thead><tr>
+                      <th style={thStyle}>#</th><th style={thL}>{L("পণ্য", "Product")}</th><th style={thL}>{L("কোড", "Code")}</th><th style={thL}>{L("বারকোড", "Barcode")}</th>
+                      <th style={thStyle}>{stockLabel}</th><th style={thStyle}>{L("রেট (VAT সহ)", "Rate (incl)")}</th><th style={thStyle}>MRP</th>
+                      <th style={{ ...thStyle, width: 110 }}>{T("per")}</th>
+                      <th style={{ ...thStyle, width: 110 }}>{auto ? L("কতটা চান", "Qty wanted") : L("মোট", "Total")}</th>
+                      <th style={thL}>{L("একক", "Unit")}</th><th style={thStyle}>{L("পরে", "After")}</th><th style={thStyle} />
+                    </tr></thead>
+                    <tbody>
+                      {lines.map((l, i) => {
+                        const cur = stockOf(l.productId);
+                        const lp = productOf(l.productId);
+                        const total = lineTotal(l);
+                        const after = cur == null || !(total > 0) ? null : cur + (singleOut ? total : -total);
+                        const picked = (bcLine?.productId === l.productId);
+                        return (
+                          <tr key={l.productId} onClick={() => setSelLineId(l.productId)} style={{ background: picked ? C.sel : i % 2 ? C.rowAlt : "#fff", cursor: "pointer" }}>
+                            <td style={td}>{i + 1}</td>
+                            <td style={{ ...tdL, fontWeight: 700 }}>{l.name}</td>
+                            <td style={tdL}>{l.code || ""}</td>
+                            <td style={tdL}>{lp?.barcode || lp?.ean || ""}</td>
+                            <td style={td}>{cur == null ? "…" : fq(cur)}</td>
+                            <td style={td}>{money(lp?.vatInclusive)}</td>
+                            <td style={td}>{money(lp?.mrp)}</td>
+                            <td style={td}><input type="number" min="0" step="any" inputMode="decimal" style={inp({ textAlign: "right", height: 20 })} value={l.per} onChange={(e) => updLine(l.productId, e.target.value)} /></td>
+                            {auto ? (
+                              <td style={td}><input type="number" min="0" step="any" inputMode="decimal" style={inp({ textAlign: "right", height: 20, fontWeight: 700 })} value={l.get} onChange={(e) => updGet(l.productId, e.target.value)} /></td>
+                            ) : (
+                              <td style={{ ...td, fontWeight: 700, color: targetColor }}>{total > 0 ? `${singleOut ? "+" : "−"}${fq(total)}` : "—"}</td>
+                            )}
+                            <td style={tdL}>{l.unit}</td>
+                            <td style={{ ...td, color: after != null && after < 0 ? C.red : undefined, fontWeight: after != null && after < 0 ? 700 : 400 }}>{after == null ? "—" : fq(after)}</td>
+                            <td style={td}><button type="button" style={btn("#fee2e2", C.red, { height: 20, padding: "0 6px" })} onClick={(e) => { e.stopPropagation(); removeLine(l.productId); }}>✕</button></td>
+                          </tr>
+                        );
+                      })}
+                      {!lines.length && <tr><td colSpan={12} style={{ ...td, textAlign: "center", color: "#64748b" }}>{L("উপরে খুঁজে পণ্য যোগ করুন", "Search above and add products")}</td></tr>}
+                    </tbody>
+                  </table>
+                </div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap", fontSize: 11.5, fontWeight: 700, color: C.label }}>
+                  <span>
+                    {L("মোট", "Total")} {singleOut ? L("ঢুকবে", "in") : L("বের হবে", "out")}: <b>{fq(totalMoved)}</b>
+                    {kind === "loosen" && sq > 0 && totalMoved > 0 && singleCost > 0 ? ` · ${L("প্রতি পিসের খরচ", "Cost per piece")} ${fm((singleCost * sq) / totalMoved)}` : ""}
+                    {kind === "bundle" && partsCost > 0 ? ` · ${L("১টি কিটের পার্টসের খরচ", "Parts cost of 1 kit")} ${fm(partsCost)}${sq > 0 ? ` · ${L("মোট", "Total")} ${fm(partsCost * sq)}` : ""}` : ""}
+                  </span>
+                  {smallBtn(L("বারকোড প্রিন্ট", "Print Barcode"), () => setBarcodeFor(bcProduct), {}, { disabled: !bcProduct, title: bcProduct ? bcProduct.name : L("একটা লাইন বাছুন", "Pick a line") })}
+                </div>
+              </>, true)}
+          </div>
+          <div style={docActionBar}>
+            <div style={{ display: "flex", gap: 4 }}>
+              <button type="button" style={btn()} disabled={saving} onClick={backToList}>← {L("তালিকা", "List")}</button>
+              <button type="button" style={btn()} disabled={saving} onClick={newDoc}>{L("নতুন", "New")}</button>
+            </div>
+            <button type="button" title="Ctrl+S" disabled={saving || !single || !lines.length} style={btn("#15803d", "#fff")} onClick={save}>
+              {saving ? L("সেভ হচ্ছে…", "Saving…") : ` ${L("সেভ করুন", "Save")}${hintSave(saving)}`}
+            </button>
+          </div>
+          {barcodeFor && <BarcodePrintModal productName={barcodeFor.name} barcode={barcodeOf(barcodeFor)} mrp={mrpOf(barcodeFor)} onClose={() => setBarcodeFor(null)} notify={(m, k) => toast?.(m, k === "err" ? "err" : undefined)} />}
+        </div>
+      );
+    }
+
     return shell(T("newBtn"), T("title"), (
       <>
-        <div className="si-body">
+        <div className="si-body" onKeyDown={(e) => { if (e.key === "Insert" && (kind === "loosen" || !single)) { e.preventDefault(); newItem(); } }}>
           <div className="si-hint"style={{ padding: "2px 4px" }}> {T("hint")}</div>
           <fieldset className="pm-panel"style={{ margin: 0 }}>
             <legend className="pm-panel-legend">{L("তথ্য", "Details")}</legend>
-            <div className={mobile ? "si-panel-body" : "si-grid2"} style={mobile ? undefined : { gridTemplateColumns: "140px minmax(0,1fr)", paddingTop: 3 }}>
+            <div className={mobile ? "si-panel-body" : "si-grid2"} style={mobile ? undefined : { gridTemplateColumns: cols, paddingTop: 3 }}>
+              <div className="si-field"><span className="pm-label">{L("নম্বর", "Ref no")}</span>
+                <input className="pm-input"readOnly value={nextNo} title={L("সেভ করার সময় এই নম্বরই বসবে (অন্য ডিভাইসে আগে সেভ হলে বদলাতে পারে)", "This number is used on save (it can change if another device saved first)")} style={{ fontWeight: 800, color: ACCENT, background: "#f1f5f9" }} /></div>
               <div className="si-field"><span className="pm-label">{L("তারিখ", "Date")} *</span><DateField className="pm-input"value={date} onChange={(e) => setDate(e.target.value)} /></div>
+              <div className="si-field"><span className="pm-label">{L("কর্মচারী", "Employee")}</span>
+                <select className="pm-input"value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
+                  <option value="">{L("— বাছা হয়নি —", "— Not set —")}</option>
+                  {staff.map((e) => <option key={e.id} value={e.id}>{e.name}{e.code ? ` · ${e.code}` : ""}</option>)}
+                </select></div>
+              {godowns && (
+                <div className="si-field"><span className="pm-label">{L("গুদাম / লোকেশন", "Godown / location")}</span>
+                  <select className="pm-input"value={locId} onChange={(e) => setLocationId(e.target.value)}
+                    title={L("স্টক এই গুদামে হিসাব হবে - মোট স্টক একই থাকে", "The stock is counted at this location - the shop total does not change")}>
+                    {locations.map((l) => <option key={l.id} value={l.id}>{locationPath(locations, l.id, bn)}</option>)}
+                  </select></div>
+              )}
               <div className="si-field"><span className="pm-label">{L("নোট", "Note")}</span><input className="pm-input"value={note} onChange={(e) => setNote(e.target.value)} /></div>
             </div>
           </fieldset>
@@ -283,19 +564,36 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
           <fieldset className="pm-panel"style={{ margin: 0 }}>
             <legend className="pm-panel-legend"style={{ background: dirLegendBg(singleOut) }}>{singleOut ? "−" : "+"} {T("single")}</legend>
             <div className="si-panel-body">
-              {!single && <ProductPicker products={products} exclude={exclude} stockOf={stockOf} onPick={pickSingle} autoFocus={!mobile} mobile={mobile} lang={lang}
-                placeholder={L("নাম, কোড বা বারকোড লিখুন / স্ক্যান করুন…", "Type or scan name, code or barcode…")} />}
+              {!single && (
+                <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <ProductPicker products={products} exclude={exclude} stockOf={stockOf} onPick={pickSingle} autoFocus={!mobile} mobile={mobile} lang={lang}
+                      placeholder={L("নাম, কোড বা বারকোড লিখুন / স্ক্যান করুন…", "Type or scan name, code or barcode…")} />
+                  </div>
+                  {kind === "bundle" && newItemBtn}
+                </div>
+              )}
               {single && (
                 <div style={{ display: "grid", gridTemplateColumns: mobile ? "1fr" : "minmax(0,1fr) 130px 150px auto", gap: 6, alignItems: "center" }}>
                   <div><b>{single.name}</b>{single.code ? <span className="si-muted"> · {single.code}</span> : null}
-                    <div className="si-muted">{L("এখন স্টক", "Stock now")}: <b>{sStock == null ? "…" : fq(sStock)}</b> {single.unit}{singleCost > 0 ? ` · ${L("খরচ", "Cost")} ${fm(singleCost)}` : ""}</div>
+                    <div className="si-muted">{stockLabel}: <b>{sStock == null ? "…" : fq(sStock)}</b> {single.unit}{singleCost > 0 ? ` · ${L("খরচ", "Cost")} ${fm(singleCost)}` : ""}{sp ? ` · ${priceLine(sp)}` : ""}</div>
                   </div>
-                  <input type="number"min="0"step="any"inputMode="decimal"className="pm-input"style={{ textAlign: "right" }} value={singleQty} onChange={(e) => setSingleQty(e.target.value)} placeholder={L("কতটা", "How many")} />
+                  <input type="number"min="0"step="any"inputMode="decimal"className="pm-input"style={{ textAlign: "right", ...(auto ? { background: "#f1f5f9", fontWeight: 700 } : null) }}
+                    value={auto ? fq(sq) : singleQty} readOnly={auto} onChange={(e) => setSingleQty(e.target.value)} placeholder={L("কতটা", "How many")}
+                    title={auto ? L("নিচে যা চান তা থেকে হিসাব হয়েছে", "Worked out from what you want below") : undefined} />
                   <div style={{ fontWeight: 800, color: dirColor(singleOut) }}>{singleOut ? "−" : "+"}{fq(sq)} {single.unit}
                     {sStock != null && sq > 0 && <div className="si-muted"style={{ fontWeight: 400 }}>{L("পরে", "After")}: {fq(sStock + (singleOut ? -sq : sq))}</div>}
                   </div>
                   <button type="button"className="pm-btn-secondary pm-btn--danger"onClick={() => setSingle(null)}>✕ {L("বদলান", "Change")}</button>
                 </div>
+              )}
+              {kind === "loosen" && (
+                <label className="pm-check"style={{ marginTop: 2 }} title={L("চালু থাকলে নিচে কতটা চান লিখুন, কতটা খুলতে হবে নিজে হিসাব হবে", "When on, enter how many you want below and the quantity to open is worked out for you")}>
+                  <input type="checkbox"checked={autoQty} onChange={(e) => toggleAuto(e.target.checked)} /> {L("কতটা খুলতে হবে নিজে হিসাব করুন", "Work out the quantity to open from what I want")}
+                </label>
+              )}
+              {single && kind === "bundle" && (
+                <div><button type="button"className="pm-btn-secondary"onClick={() => setBarcodeFor(sp)} disabled={!sp}>{L("বারকোড প্রিন্ট", "Print barcode")}</button></div>
               )}
             </div>
           </fieldset>
@@ -303,8 +601,13 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
           <fieldset className="pm-panel"style={{ margin: 0, flex: mobile ? undefined : 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
             <legend className="pm-panel-legend"style={{ background: dirLegendBg(!singleOut) }}>{singleOut ? "+" : "−"} {T("multi")}</legend>
             <div className="si-panel-body"style={{ display: "flex", flexDirection: "column", gap: 4, minHeight: 0, flex: 1 }}>
-              <ProductPicker products={products} exclude={exclude} stockOf={stockOf} onPick={addLine} mobile={mobile} lang={lang}
-                placeholder={L("পণ্য যোগ করুন — নাম, কোড বা বারকোড…", "Add product — name, code or barcode…")} />
+              <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <ProductPicker products={products} exclude={exclude} stockOf={stockOf} onPick={addLine} mobile={mobile} lang={lang}
+                    placeholder={L("পণ্য যোগ করুন — নাম, কোড বা বারকোড…", "Add product — name, code or barcode…")} />
+                </div>
+                {kind === "loosen" && newItemBtn}
+              </div>
               <div className="si-box"style={{ flex: mobile ? undefined : 1, minHeight: 90 }}>
                 {!lines.length && <div className="si-empty">{L("উপরে খুঁজে পণ্য যোগ করুন", "Search above and add products")}</div>}
                 {lines.length > 0 && (
@@ -312,25 +615,36 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
                     <thead><tr>
                       <th style={{ width: 26 }} className="si-center">#</th>
                       <th>{L("পণ্য", "Item")}</th>
-                      {!mobile && <th style={{ width: 90 }} className="si-num">{L("এখন স্টক", "Stock now")}</th>}
-                      <th style={{ width: mobile ? 80 : 120 }} className="si-num">{T("per")}</th>
-                      <th style={{ width: mobile ? 70 : 100 }} className="si-num">{L("মোট", "Total")}</th>
-                      {!mobile && <th style={{ width: 90 }} className="si-num">{L("পরে", "After")}</th>}
+                      {!mobile && <th style={{ width: 84 }} className="si-num">{L("এখন স্টক", "Stock now")}</th>}
+                      {!mobile && <th style={{ width: 80 }} className="si-num">{L("রেট", "Rate")}</th>}
+                      {!mobile && <th style={{ width: 70 }} className="si-num">MRP</th>}
+                      <th style={{ width: mobile ? 80 : 110 }} className="si-num">{T("per")}</th>
+                      <th style={{ width: mobile ? 80 : 110 }} className="si-num">{auto ? L("কতটা চান", "Qty wanted") : L("মোট", "Total")}</th>
+                      {!mobile && <th style={{ width: 84 }} className="si-num">{L("পরে", "After")}</th>}
+                      {kind === "loosen" && <th style={{ width: 66 }} />}
                       <th style={{ width: 28 }} />
                     </tr></thead>
                     <tbody>
                       {lines.map((l, i) => {
                         const cur = stockOf(l.productId);
-                        const total = n2(l.per) * sq;
+                        const lp = productOf(l.productId);
+                        const total = lineTotal(l);
                         const after = cur == null ? null : cur + (singleOut ? total : -total);
                         return (
                           <tr key={l.productId}>
                             <td className="si-center">{i + 1}</td>
                             <td className="si-strong"title={l.name}>{l.name}{l.code ? <span className="si-muted"> · {l.code}</span> : null}</td>
                             {!mobile && <td className="si-num">{cur == null ? "…" : fq(cur)} {l.unit}</td>}
+                            {!mobile && <td className="si-num">{lp && n2(lp.vatInclusive) > 0 ? fm(lp.vatInclusive) : "—"}</td>}
+                            {!mobile && <td className="si-num">{lp && n2(lp.mrp) > 0 ? fm(lp.mrp) : "—"}</td>}
                             <td style={{ padding: "1px 2px" }}><input type="number"min="0"step="any"inputMode="decimal"className="pm-input"style={{ textAlign: "right" }} value={l.per} onChange={(e) => updLine(l.productId, e.target.value)} /></td>
-                            <td className="si-num si-strong"style={{ color: dirColor(!singleOut) }}>{total > 0 ? `${singleOut ? "+" : "−"}${fq(total)}` : "—"}</td>
+                            {auto ? (
+                              <td style={{ padding: "1px 2px" }}><input type="number"min="0"step="any"inputMode="decimal"className="pm-input"style={{ textAlign: "right", fontWeight: 700 }} value={l.get} onChange={(e) => updGet(l.productId, e.target.value)} /></td>
+                            ) : (
+                              <td className="si-num si-strong"style={{ color: dirColor(!singleOut) }}>{total > 0 ? `${singleOut ? "+" : "−"}${fq(total)}` : "—"}</td>
+                            )}
                             {!mobile && <td className="si-num"style={after != null && after < 0 ? { color: "#b91c1c", fontWeight: 700 } : undefined}>{after != null && total > 0 ? fq(after) : "—"}</td>}
+                            {kind === "loosen" && <td className="si-center"><button type="button"className="pm-btn-secondary"style={{ minHeight: 17, padding: "0 5px" }} disabled={!lp} onClick={() => setBarcodeFor(lp)}>{L("বারকোড", "Barcode")}</button></td>}
                             <td className="si-center"><button type="button"className="pm-btn-secondary pm-btn--danger"style={{ minHeight: 17, padding: "0 5px" }} onClick={() => removeLine(l.productId)}>✕</button></td>
                           </tr>
                         );
@@ -339,8 +653,15 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
                   </table>
                 )}
               </div>
+              {lines.length > 0 && (
+                <div className="si-muted"style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                  <span>{L("মোট", "Total")} {singleOut ? L("ঢুকবে", "in") : L("বের হবে", "out")}: <b>{fq(totalMoved)}</b></span>
+                  {kind === "loosen" && singleCost > 0 && sq > 0 && <span>{L("খোলা পণ্যের মূল্য", "Value of what is opened")}: <b>{fm(singleCost * sq)}</b></span>}
+                </div>
+              )}
               {kind === "bundle" && partsCost > 0 && <div className="si-muted">{L("১টি কিটের পার্টসের খরচ", "Parts cost of 1 kit")}: <b>{fm(partsCost)}</b>{sq > 0 ? ` · ${L("মোট", "Total")} ${fm(partsCost * sq)}` : ""}</div>}
-              {kind === "loosen" && singleCost > 0 && totalPer > 0 && <div className="si-muted">{L("খোলার পর প্রতি পিসের খরচ পড়বে", "Cost of each piece after opening")}: <b>{fm(singleCost / totalPer)}</b></div>}
+              {kind === "loosen" && !auto && singleCost > 0 && totalPer > 0 && <div className="si-muted">{L("খোলার পর প্রতি পিসের খরচ পড়বে", "Cost of each piece after opening")}: <b>{fm(singleCost / totalPer)}</b></div>}
+              {kind === "loosen" && auto && singleCost > 0 && totalMoved > 0 && sq > 0 && <div className="si-muted">{L("খোলার পর প্রতি পিসের খরচ পড়বে", "Cost of each piece after opening")}: <b>{fm((singleCost * sq) / totalMoved)}</b></div>}
             </div>
           </fieldset>
         </div>
@@ -351,12 +672,17 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
             {saving ? L("সেভ হচ্ছে…", "Saving…") : ` ${L("সেভ করুন", "Save")}${hintSave(saving)}`}
           </button>
         </div>
+        {barcodeFor && <BarcodePrintModal productName={barcodeFor.name} barcode={barcodeOf(barcodeFor)} mrp={mrpOf(barcodeFor)} onClose={() => setBarcodeFor(null)} notify={(m, k) => toast?.(m, k === "err" ? "err" : undefined)} />}
       </>
     ));
   }
 
   if (view === "detail" && sel) {
     const r = rows.find((x) => x.id === sel.id) || sel;
+    // Step through the documents the list is showing (newest first): "Previous" goes to the older one.
+    const at = filtered.findIndex((x) => x.id === r.id);
+    const older = at >= 0 ? filtered[at + 1] : null;
+    const newer = at > 0 ? filtered[at - 1] : null;
     return shell(<>{r.adjustNo} {badge(r)}</>, T("title"), (
       <>
         <div className="si-body">
@@ -364,6 +690,13 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
             <legend className="pm-panel-legend">{L("তথ্য", "Details")}</legend>
             <div className="si-panel-body"style={{ paddingTop: 3 }}>
               <div><b style={{ color: ACCENT }}>{r.adjustNo}</b> · {fmtDay(r.adjustDate)} · {r.createdByName || ""}</div>
+              {(r.employeeName || r.locationName) && (
+                <div className="si-muted">
+                  {r.employeeName ? `${L("কর্মচারী", "Employee")}: ${r.employeeName}` : ""}
+                  {r.employeeName && r.locationName ? " · " : ""}
+                  {r.locationName ? `${L("গুদাম", "Godown")}: ${r.locationName}` : ""}
+                </div>
+              )}
               {r.note && <div className="si-muted">{r.note}</div>}
               <div style={{ fontWeight: 700 }}>{summary(r)}</div>
               {r.status === "cancelled" && <div style={{ color: "#b91c1c" }}>{L("বাতিল", "Cancelled")} {fmtDay(r.cancelledAt)}</div>}
@@ -378,6 +711,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
                 <th style={{ width: 90 }} className="si-num">{L("বের হলো", "Out")}</th>
                 <th style={{ width: 90 }} className="si-num">{L("ঢুকলো", "In")}</th>
                 <th style={{ width: 60 }}>{L("একক", "Unit")}</th>
+                <th style={{ width: 70 }} />
               </tr></thead>
               <tbody>
                 {(r.items || []).map((it, i) => (
@@ -388,6 +722,8 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
                     <td className="si-num si-strong"style={{ color: "#b91c1c" }}>{it.direction === "out" ? `−${fq(it.qty)}` : ""}</td>
                     <td className="si-num si-strong"style={{ color: "#15803d" }}>{it.direction === "in" ? `+${fq(it.qty)}` : ""}</td>
                     <td>{it.unit || ""}</td>
+                    <td className="si-center">{it.direction === "in" && productOf(it.productId) && r.status !== "cancelled"
+                      ? <button type="button"className="pm-btn-secondary"style={{ minHeight: 17, padding: "0 5px" }} onClick={() => setBarcodeFor(productOf(it.productId))}>{L("বারকোড", "Barcode")}</button> : null}</td>
                   </tr>
                 ))}
               </tbody>
@@ -396,16 +732,19 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
         </div>
         <div className={`si-actions${mobile ? " si-sticky-actions" : ""}`}>
           <button type="button"className="pm-btn-secondary"onClick={backToList}>← {L("তালিকা", "List")}</button>
+          <button type="button"className="pm-btn-secondary"disabled={!older} onClick={() => setSel(older)} title={L("আগের (পুরনো) এন্ট্রি", "Previous (older) entry")}>‹ {L("আগের", "Prev")}</button>
+          <button type="button"className="pm-btn-secondary"disabled={!newer} onClick={() => setSel(newer)} title={L("পরের (নতুন) এন্ট্রি", "Next (newer) entry")}>{L("পরের", "Next")} ›</button>
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}> {L("প্রিন্ট", "Print")}</button>}
           <span className="si-toolbar-gap" />
           {canCancel(r) && <button type="button"className="pm-btn-secondary pm-btn--danger"onClick={() => cancelDoc(r)}> {L("বাতিল করুন", "Cancel")}</button>}
           {canDelete && r.status === "cancelled" && <button type="button"className="pm-btn-secondary pm-btn--danger"onClick={() => deleteDoc(r)}> {L("মুছুন", "Delete")}</button>}
         </div>
+        {barcodeFor && <BarcodePrintModal productName={barcodeFor.name} barcode={barcodeOf(barcodeFor)} mrp={mrpOf(barcodeFor)} onClose={() => setBarcodeFor(null)} notify={(m, k) => toast?.(m, k === "err" ? "err" : undefined)} />}
       </>
     ));
   }
 
-  return shell(T("title"), `${liveCount} ${L("টি", "entries")}`, (
+  return (<>{shell(T("title"), `${liveCount} ${L("টি", "entries")}`, (
     <>
       <div className="si-toolbar">
         {canManage && <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {T("newBtn")}</button>}
@@ -456,5 +795,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
         <span>{T("hint")}</span>
       </div>
     </>
-  ));
+  ))}
+  {view === "form" && wideDesktop && win.min && <MinimizedChip title={T("title")} onRestore={win.restore} onClose={backToList} lang={lang} />}
+  </>);
 }

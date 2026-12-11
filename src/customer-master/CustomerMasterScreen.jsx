@@ -324,7 +324,7 @@ export default function CustomerMasterScreen({
       if (link.other) onVendorSaved?.(link.other);
       if (link.removedId) onVendorRemoved?.(link.removedId);
       if (link.keptBecauseUsed) toast(L("ভেন্ডর বিল আছে, তাই ভেন্ডর মাস্টারে আলাদা রেকর্ড থেকে গেছে", "Vendor has bills, so it stays on Vendor Master as its own record"));
-      onPartySaved?.({ id: savedId, ...savedDoc });
+      onPartySaved?.({ id: savedId, ...savedDoc }, { created: creating });
       if (openingChanged || (creating && num(savedDoc.openingBalance) > 0)) {
         try { await syncOpening(savedId, savedDoc); }
         catch (err) { toast(err.message || String(err), "err"); }

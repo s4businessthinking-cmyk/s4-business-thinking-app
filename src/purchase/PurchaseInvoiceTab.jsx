@@ -53,7 +53,7 @@ import { usePiCheque } from "./usePiCheque.js";
 import { createPiNumbering } from "./piNumbering.js";
 import { usePiData } from "./usePiData.js";
 
-export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vendors, products, shop, toast, isDesktop, syncRefreshKey=0, wideDesktop=false, onOpenProductMaster, productFromMaster=null, onOpenChequePrinter, chequeHandoverRequest=null, onChequeHandoverHandled, openNewRequest=0, openNewVendor=null, onOpenNewHandled, voucherRequest=0, onVoucherHandled, onShopUpdated, purchaseSource=null, onPurchaseSourceHandled, openInvoiceId=null, onOpenInvoiceHandled, onProductPatched, onStartReturn, onOpenRelatedTab = null }) {
+export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vendors, products, shop, toast, isDesktop, syncRefreshKey=0, wideDesktop=false, onOpenProductMaster, productFromMaster=null, vendorFromMaster=null, onOpenChequePrinter, chequeHandoverRequest=null, onChequeHandoverHandled, openNewRequest=0, openNewVendor=null, onOpenNewHandled, voucherRequest=0, onVoucherHandled, onShopUpdated, purchaseSource=null, onPurchaseSourceHandled, openInvoiceId=null, onOpenInvoiceHandled, onProductPatched, onStartReturn, onOpenRelatedTab = null }) {
   const authSyncReady = useFirebaseAuthReady();
   const isOwner = profile?.role==="owner";
   const perms = { ...DEFAULT_PERMISSIONS, ...(profile?.permissions || {}) };
@@ -188,6 +188,16 @@ export function PurchaseInvoiceTab({ t, lang, th, s, shopId, user, profile, vend
   const piDupWarnRef = useRef("");
   useEffect(() => { piDupWarnRef.current = ""; }, [piView, editInvoiceId]);
   const { piCancelInv, piConfirm, piDelete, piEarlyDuplicateCheck, piGoToMakePayment, piSaveDraft, refreshAverageCosts } = createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, canManagePurchase, canVendorPayments, editInvoiceId, invoices, isOwner, lang, onOpenProductMaster, onProductPatched, payments, piBaseCur, piCurrent, piDiscardSuspended, piForm, piInvoiceNo, piLines, piDupWarnRef, piMoneyInvoices, piOpenNew, piSaveLockRef, piSource, piVendorRecord, products, profile, reservePiInvoiceNo, setInvoices, setPiSaving, setPiSource, setPiSubTab, setPiView, setPmtPrefillInvoiceId, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, shop, shopId, t, toast, user });
+  // A vendor created in Vendor Master (Ctrl+O) while this bill is open goes into the bill; an older pick is never replayed.
+  const vendorPickHandled = useRef(vendorFromMaster?.at || 0);
+  useEffect(() => {
+    const pick = vendorFromMaster;
+    if (!pick?.party || pick.at === vendorPickHandled.current || piView !== "form") return;
+    vendorPickHandled.current = pick.at;
+    piPickVendor(pick.party);
+    piEarlyDuplicateCheck({ vendorId: pick.party.id, vendorName: pick.party.vendorName });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vendorFromMaster]);
   // One-time catch-up per shop and device: Avg. Cost of products saved before it followed the purchases.
   useEffect(() => {
     if (!shopId || piLoading || !invoices.length || !products.length) return;

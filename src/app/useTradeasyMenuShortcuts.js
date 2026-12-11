@@ -17,6 +17,7 @@ export function useTradeasyMenuShortcuts({
   billLeaveGuard,
   onNewPurchase,
   onNewSales,
+  onOpenPartyOver,
 }) {
   useEffect(() => {
     const onKey = (event) => {
@@ -32,6 +33,14 @@ export function useTradeasyMenuShortcuts({
 
       event.preventDefault();
       if (hit.booksMode) writeBooksHubMode(hit.booksMode);
+
+      // Inside an open bill: Customer / Vendor Master opens over the bill, so the bill stays as typed and
+      // the party saved there comes straight back into it (instead of leaving the bill and losing it).
+      const partyKind = partyOverKind(hit.id, tabRef?.current);
+      if (partyKind && onOpenPartyOver && billLeaveGuard?.current) {
+        onOpenPartyOver(partyKind);
+        return;
+      }
 
       const go = () => {
         if (hit.newBill === "purchase") {
@@ -67,5 +76,14 @@ export function useTradeasyMenuShortcuts({
 
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [allowedTabs, setTab, setTabState, tabRef, billLeaveGuard, onNewPurchase, onNewSales]);
+  }, [allowedTabs, setTab, setTabState, tabRef, billLeaveGuard, onNewPurchase, onNewSales, onOpenPartyOver]);
+}
+
+const SALES_BILL_TABS = ["sales", "quotation", "delivery", "salesOrder"];
+
+/** "customer" for Ctrl+U on a sales-side bill, "vendor" for Ctrl+O on the purchase bill, else null. */
+export function partyOverKind(shortcutId, tab) {
+  if (shortcutId === "customers" && SALES_BILL_TABS.includes(tab)) return "customer";
+  if (shortcutId === "vendors" && tab === "purchase") return "vendor";
+  return null;
 }
