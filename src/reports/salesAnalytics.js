@@ -11,6 +11,7 @@ import { n, r2, dayOf, inRange, liveSalesOf, liveReturnsOf } from "./reportFilte
 import { periodUnit } from "./cashFlow.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
 import { lineCostOf } from "./saleCost.js";
+import { sumApplied } from "../returns/returnApplied.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
@@ -19,6 +20,17 @@ const lineNet = (it) => Math.max(0, n(it.lineTotal) - n(it.vatAmt));
 /** Status as the user sees it on the bill list: paid, partial or unpaid. */
 export const payStatus = (inv) => (inv.status === "paid" ? "paid" : inv.status === "partial" ? "partial" : "unpaid");
 export const salesmanOf = (inv) => String(inv.salesmanName || inv.createdByName || "").trim();
+
+/**
+ * Money on a bill split the way the books see it: amountPaid also holds return credit set off against the bill (own or
+ * another bill's return, returnApplied.js sumApplied - the same rule as the ledger and the P&L) and an exchange
+ * difference written off (fxSettledAed); neither is money received. -> { paid (real money), credit, balance }
+ * so grandTotal = paid + credit + balance on a bill. returns: every live sales return of the shop (any date).
+ */
+export function billMoney(inv, returns) {
+  const credit = r2(Math.min(n(inv?.amountPaid), sumApplied(returns, inv?.id) + Math.max(0, n(inv?.fxSettledAed))));
+  return { paid: r2(Math.max(0, n(inv?.amountPaid) - credit)), credit, balance: r2(Math.max(0, n(inv?.balanceDue))) };
+}
 
 /** { cost, margin, marginPct } of a net amount (excl. VAT) and its cost; marginPct is null when there is no net. */
 export function marginOf(net, cost) {
@@ -79,12 +91,13 @@ export function buildSalesAnalytics(data, filters = {}) {
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netSales: 0 });
   // employee (salesman) rows: their bills, plus the returns made against their bills (credited to the bill's salesman)
-  const salesmanRow = (key) => () => ({ key, count: 0, amount: 0, net: 0, vat: 0, discount: 0, paid: 0, balance: 0, returns: 0, returnsVat: 0, returnsCount: 0, netSales: 0, avgBill: 0 });
+  const salesmanRow = (key) => () => ({ key, count: 0, amount: 0, net: 0, vat: 0, discount: 0, paid: 0, credit: 0, balance: 0, returns: 0, returnsVat: 0, returnsCount: 0, netSales: 0, avgBill: 0 });
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
   // customer x product: the same line shares as the product view, so a customer's cells add up to their net
   const byCustomerProduct = new Map();
   const invoices = [];
-  let gross = 0, vat = 0, discount = 0, paid = 0, balance = 0, qty = 0, cost = 0, estimatedLines = 0, unknownLines = 0;
+  let gross = 0, vat = 0, discount = 0, paid = 0, credit = 0, balance = 0, qty = 0, cost = 0, estimatedLines = 0, unknownLines = 0;
+  const allReturns = liveReturnsOf(data?.salesReturns, shopId);
   const firstDate = sales.reduce((d, inv) => (!d || dayOf(inv.invoiceDate) < d ? dayOf(inv.invoiceDate) : d), "");
   const unit = periodUnit(from, to || today, firstDate);
 
@@ -99,7 +112,8 @@ export function buildSalesAnalytics(data, filters = {}) {
     const part = lineFilter ? matched.reduce((t, it) => t + shareOf(it), 0) : 1;
     const amount = r2(n(inv.grandTotal) * part), tax = r2(n(inv.totalVat) * part), net = r2(amount - tax);
     gross += amount; vat += tax;
-    if (!lineFilter) { discount += n(inv.totalDiscount); paid += n(inv.amountPaid); balance += Math.max(0, n(inv.balanceDue)); }
+    const money = billMoney(inv, allReturns);
+    if (!lineFilter) { discount += n(inv.totalDiscount); paid += money.paid; credit += money.credit; balance += money.balance; }
 
     const cust = String(inv.customerName || "").trim() || "Walk-in";
     const custKey = inv.customerId || `n:${lc(cust)}`;
@@ -110,7 +124,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     bump(bySalesman, sm, salesmanRow(sm), (row) => {
       count(row);
       row.vat = r2(row.vat + tax);
-      if (!lineFilter) { row.discount = r2(row.discount + n(inv.totalDiscount)); row.paid = r2(row.paid + n(inv.amountPaid)); row.balance = r2(row.balance + Math.max(0, n(inv.balanceDue))); }
+      if (!lineFilter) { row.discount = r2(row.discount + n(inv.totalDiscount)); row.paid = r2(row.paid + money.paid); row.credit = r2(row.credit + money.credit); row.balance = r2(row.balance + money.balance); }
     });
     const d = dayOf(inv.invoiceDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { count(row); row.vat = r2(row.vat + tax); });
@@ -137,7 +151,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     cost += billCost;
     invoices.push({
       id: inv.id, no: inv.invoiceNo || "", date: d, customer: cust, salesman: salesmanOf(inv), method: inv.paymentMethod || "", type: inv.invoiceType || "",
-      status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : r2(n(inv.amountPaid)), balance: lineFilter ? null : r2(Math.max(0, n(inv.balanceDue))), qty: q4(lineQty),
+      status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : money.paid, credit: lineFilter ? null : money.credit, balance: lineFilter ? null : money.balance, qty: q4(lineQty),
       ...marginOf(net, billCost), estimated: billEstimated, unknown: billUnknown,
     });
   });
@@ -179,14 +193,14 @@ export function buildSalesAnalytics(data, filters = {}) {
   bySalesman.forEach((row) => {
     row.netSales = r2(row.net - (row.returns - row.returnsVat));
     row.avgBill = row.count ? r2(row.amount / row.count) : 0;
-    if (lineFilter) { row.discount = null; row.paid = null; row.balance = null; }
+    if (lineFilter) { row.discount = null; row.paid = null; row.credit = null; row.balance = null; }
   });
   // net sales of each period, the P&L way (the period rows then add up to the KPI)
   byPeriod.forEach((row) => { row.netSales = r2(row.net - (row.returns - row.returnsVat)); });
 
   const kpi = {
     count: invoices.length, gross: r2(gross), vat: r2(vat), net: r2(gross - vat), discount: lineFilter ? null : r2(discount),
-    avgBill: invoices.length ? r2(gross / invoices.length) : 0, paid: lineFilter ? null : r2(paid), balance: lineFilter ? null : r2(balance), qty: q4(qty),
+    avgBill: invoices.length ? r2(gross / invoices.length) : 0, paid: lineFilter ? null : r2(paid), credit: lineFilter ? null : r2(credit), balance: lineFilter ? null : r2(balance), qty: q4(qty),
     returnsTotal: r2(returnsTotal), returnsVat: r2(returnsVat), returnsCount, netSales: r2(gross - returnsTotal - (vat - returnsVat)),
     salesCost: r2(cost), returnsCost: r2(returnsCost), estimatedLines, unknownLines,
   };

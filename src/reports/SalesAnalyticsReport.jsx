@@ -199,12 +199,13 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
       const bill = !a.lineFilter;
       return { title: L("কর্মী (সেলসম্যান) অনুযায়ী বিল", "BILLS BY EMPLOYEE (SALESMAN)"),
         cols: [L("সেলসম্যান", "Salesman"), L("বিল", "Bills"), amountCol, "VAT", netCol, ...(bill ? [L("ডিসকাউন্ট", "Discount")] : []), `${L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)")} (${cur})`,
-          `${L("নিট বিক্রি (রিটার্নের পরে)", "Net sales (after returns)")} (${cur})`, L("গড় বিল", "Average bill"), ...(bill ? [L("পাওয়া", "Paid"), L("বাকি", "Due")] : []), L("ভাগ", "Share")],
-        num: bill ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] : [1, 2, 3, 4, 5, 6, 7, 8],
+          `${L("নিট বিক্রি (রিটার্নের পরে)", "Net sales (after returns)")} (${cur})`, L("গড় বিল", "Average bill"),
+          ...(bill ? [L("পাওয়া টাকা", "Money received"), L("রিটার্ন ক্রেডিট", "Return credit"), L("বাকি", "Due")] : []), L("ভাগ", "Share")],
+        num: bill ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [1, 2, 3, 4, 5, 6, 7, 8],
         rows: list.map((r) => [r.key === "-" ? L("(সেলসম্যান নেই / বিল ছাড়া রিটার্ন)", "(no salesman / returns without a bill)") : r.key, String(r.count), money(r.amount), money(r.vat), money(r.net),
-          ...(bill ? [money(r.discount)] : []), r.returns ? money(-r.returns) : "", money(r.netSales), r.count ? money(r.avgBill) : "", ...(bill ? [money(r.paid), money(r.balance)] : []), pct(r.netSales, k.netSales)]),
+          ...(bill ? [money(r.discount)] : []), r.returns ? money(-r.returns) : "", money(r.netSales), r.count ? money(r.avgBill) : "", ...(bill ? [money(r.paid), r.credit ? money(r.credit) : "", money(r.balance)] : []), pct(r.netSales, k.netSales)]),
         foot: [L("মোট", "Total"), String(k.count), money(k.gross), money(k.vat), money(k.net), ...(bill ? [money(k.discount)] : []), k.returnsTotal ? money(-k.returnsTotal) : "", money(k.netSales), money(k.avgBill),
-          ...(bill ? [money(k.paid), money(k.balance)] : []), ""] };
+          ...(bill ? [money(k.paid), k.credit ? money(k.credit) : "", money(k.balance)] : []), ""] };
     }
     if (view === "payment") {
       const rowsOut = [
@@ -230,9 +231,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
         foot: [L("মোট", "Total"), `${list.length}`, "", "", qf(k.qty), money(net), money(costSum), money(net - costSum), net ? marginPct(((net - costSum) / net) * 100) : "", ""] };
     }
     return { title: L("বিক্রির বিল", "SALES BILLS"),
-      cols: [L("তারিখ", "Date"), L("নং", "No"), L("কাস্টমার", "Customer"), L("সেলসম্যান", "Salesman"), L("পেমেন্ট", "Payment"), L("অবস্থা", "Status"), amountCol, "VAT", ...(a.lineFilter ? [] : [L("পাওয়া", "Paid"), L("বাকি", "Due")])], num: [6, 7, 8, 9],
-      rows: a.invoices.map((r) => [fmtDay(r.date), r.no, r.customer, r.salesman || "-", methodName(r.method), statusName(r.status), money(r.amount), money(r.vat), ...(a.lineFilter ? [] : [money(r.paid), money(r.balance)])]),
-      foot: ["", `${a.invoices.length}`, "", "", "", "", money(k.gross), money(k.vat), ...(a.lineFilter ? [] : [money(k.paid), money(k.balance)])] };
+      cols: [L("তারিখ", "Date"), L("নং", "No"), L("কাস্টমার", "Customer"), L("সেলসম্যান", "Salesman"), L("পেমেন্ট", "Payment"), L("অবস্থা", "Status"), amountCol, "VAT", ...(a.lineFilter ? [] : [L("পাওয়া টাকা", "Money received"), L("রিটার্ন ক্রেডিট", "Return credit"), L("বাকি", "Due")])], num: [6, 7, 8, 9, 10],
+      rows: a.invoices.map((r) => [fmtDay(r.date), r.no, r.customer, r.salesman || "-", methodName(r.method), statusName(r.status), money(r.amount), money(r.vat), ...(a.lineFilter ? [] : [money(r.paid), r.credit ? money(r.credit) : "", money(r.balance)])]),
+      foot: ["", `${a.invoices.length}`, "", "", "", "", money(k.gross), money(k.vat), ...(a.lineFilter ? [] : [money(k.paid), k.credit ? money(k.credit) : "", money(k.balance)])] };
   };
 
   // margin on net sales after returns, at the cost saved on each bill (salesAnalytics.js); cost users only
@@ -435,8 +436,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
             {view === "employeeBills" && (
               <div className="si-note">
                 {L(
-                  "প্রতি সারি একজন সেলসম্যান (বিলে বাছা সেলসম্যান, না থাকলে যিনি বিল বানিয়েছেন)। রিটার্ন সেই সেলসম্যানের ঘরে যায় যার বিলের বিপরীতে রিটার্ন হয়েছে; বিল ছাড়া রিটার্ন আলাদা সারিতে। নিট বিক্রি = নিট − (রিটার্ন − রিটার্নের VAT), তাই সব সারির যোগফল উপরের নিট বিক্রির সমান। সারিতে ক্লিক করলে সেই সেলসম্যানের বিল তালিকা খোলে (সেলসম্যান ফিল্টার বসে যায়; 'ফিল্টার সরান' চাপলে আবার সবাই)। 'বাকি' আজকের অবস্থা।",
-                  "One row per salesman (the salesman picked on the bill, else who made the bill). A return goes to the salesman of the bill it was made against; returns without a bill are on their own row. Net sales = net − (returns − VAT on returns), so the rows add up to net sales above. Click a row to see that salesman's bills (the salesman filter is set; 'Clear filters' shows everyone again). 'Due' is as of today."
+                  "প্রতি সারি একজন সেলসম্যান (বিলে বাছা সেলসম্যান, না থাকলে যিনি বিল বানিয়েছেন)। রিটার্ন সেই সেলসম্যানের ঘরে যায় যার বিলের বিপরীতে রিটার্ন হয়েছে; বিল ছাড়া রিটার্ন আলাদা সারিতে। নিট বিক্রি = নিট − (রিটার্ন − রিটার্নের VAT), তাই সব সারির যোগফল উপরের নিট বিক্রির সমান। 'পাওয়া টাকা' শুধু আসল টাকা (নগদ, ব্যাংক, কার্ড, রিসিট); রিটার্নের ক্রেডিট বা অন্য বিলের অগ্রিম যা বিলের বাকি থেকে কাটা হয়েছে তা 'রিটার্ন ক্রেডিট' কলামে, তাই প্রতি সারিতে টাকা − রিটার্ন ক্রেডিট − পাওয়া টাকা = বাকি। সারিতে ক্লিক করলে সেই সেলসম্যানের বিল তালিকা খোলে (সেলসম্যান ফিল্টার বসে যায়; 'ফিল্টার সরান' চাপলে আবার সবাই)। 'বাকি' আজকের অবস্থা।",
+                  "One row per salesman (the salesman picked on the bill, else who made the bill). A return goes to the salesman of the bill it was made against; returns without a bill are on their own row. Net sales = net − (returns − VAT on returns), so the rows add up to net sales above. 'Money received' is real money only (cash, bank, card, receipts); return credit or another bill's advance set off against the bill is in 'Return credit', so on every row amount − return credit − money received = due. Click a row to see that salesman's bills (the salesman filter is set; 'Clear filters' shows everyone again). 'Due' is as of today."
                 )}
               </div>
             )}

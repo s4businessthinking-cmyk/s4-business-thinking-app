@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSalesAnalytics, marginOf, payStatus, sortMarginRows } from "./salesAnalytics.js";
+import { billMoney, buildSalesAnalytics, marginOf, payStatus, sortMarginRows } from "./salesAnalytics.js";
+import { r2 } from "./reportFilters.js";
 
 const S = "s1";
 const products = [
@@ -246,4 +247,29 @@ test("employee rows: bills, VAT, discount, paid, due, returns on their bills, ne
   // under a product filter the bill money (discount, paid, due) is not shown
   const trw = buildSalesAnalytics({ ...data, salesReturns: [...salesReturns, r3] }, { ...NOV, brand: "TRW" }).bySalesman.find((s) => s.key === "Rafiq");
   assert.deepEqual([trw.discount, trw.paid, trw.balance, trw.amount, trw.returns], [null, null, null, 42, 21]);
+});
+
+test("paid is real money: return credit and FX write-off set against a bill are not cash; amount - credit - paid = due", () => {
+  const bills = [
+    // Rahim: 45 on credit, then 9 came back and was taken off the bill (amountPaid 9 is that credit, not cash)
+    { id: "r1", shopId: S, status: "partial", invoiceNo: "SI-2", invoiceDate: "2026-11-11", salesmanName: "Rahim", customerName: "C", paymentMethod: "credit", grandTotal: 45, totalVat: 0, amountPaid: 9, balanceDue: 36, items: [{ productId: "p1", qty: 5, lineTotal: 45, vatAmt: 0 }] },
+    { id: "o1", shopId: S, status: "paid", invoiceNo: "SI-1", invoiceDate: "2026-11-11", salesmanName: "Owner", customerName: "W", paymentMethod: "cash", grandTotal: 30, totalVat: 0, amountPaid: 30, balanceDue: 0, items: [{ productId: "p1", qty: 3, lineTotal: 30, vatAmt: 0 }] },
+  ];
+  const rets = [{ id: "sr1", shopId: S, status: "confirmed", returnDate: "2026-11-11", invoiceId: "r1", partyName: "C", total: 9, totalVat: 0, appliedToInvoice: 9, items: [{ productId: "p1", qty: 1, amount: 9, vatAmt: 0 }] }];
+  const a = buildSalesAnalytics({ salesInvoices: bills, salesReturns: rets, products }, NOV);
+  const row = (k) => a.bySalesman.find((r) => r.key === k);
+  assert.deepEqual([row("Rahim").paid, row("Rahim").credit, row("Rahim").balance, row("Rahim").netSales], [0, 9, 36, 36]);
+  assert.deepEqual([row("Owner").paid, row("Owner").credit, row("Owner").balance], [30, 0, 0]);
+  assert.deepEqual([a.kpi.paid, a.kpi.credit, a.kpi.balance, a.kpi.netSales], [30, 9, 36, 66]);
+  const si2 = a.invoices.find((i) => i.no === "SI-2");
+  assert.deepEqual([si2.paid, si2.credit, si2.balance], [0, 9, 36]);
+  a.bySalesman.filter((r) => r.count).forEach((r) => assert.equal(r2(r.amount - r.credit - r.paid), r.balance, r.key));
+});
+
+test("billMoney: credit from another bill's return (advance), FX write-off, never more than paid", () => {
+  const inv = { id: "b", amountPaid: 50, balanceDue: 10, fxSettledAed: 2 };
+  const advance = [{ id: "x", invoiceId: "other", appliedAllocations: [{ invoiceId: "b", amount: 15 }, { invoiceId: "c", amount: 5 }] }];
+  assert.deepEqual(billMoney(inv, advance), { paid: 33, credit: 17, balance: 10 });
+  assert.deepEqual(billMoney({ id: "b", amountPaid: 4, balanceDue: 0 }, [{ invoiceId: "b", appliedToInvoice: 9 }]), { paid: 0, credit: 4, balance: 0 });
+  assert.deepEqual(billMoney({ id: "b", amountPaid: 20, balanceDue: 5 }, []), { paid: 20, credit: 0, balance: 5 });
 });
