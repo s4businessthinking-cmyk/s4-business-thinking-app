@@ -12,6 +12,7 @@ import { buildSalesAnalytics, sortMarginRows } from "./salesAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
 import { SI_PAY } from "../sales-invoice/siPay.js";
+import { customerOptions, customerProductHistory } from "./customerHistory.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qf = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -30,6 +31,7 @@ const VIEWS = [
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "billMargin", bn: "বিল অনুযায়ী মার্জিন", en: "Bill margin", cost: true },
   { id: "productMargin", bn: "প্রোডাক্ট অনুযায়ী মার্জিন", en: "Product margin", cost: true },
+  { id: "customerHistory", bn: "কাস্টমারের প্রোডাক্ট হিস্ট্রি", en: "Customer history" },
 ];
 // "" keeps the built order: bills newest first, products by net sales
 const MARGIN_SORTS = [
@@ -64,6 +66,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const [to, setTo] = useState(() => localDay());
   const [view, setView] = useState("period");
   const [marginSort, setMarginSort] = useState("");
+  const [histCustomer, setHistCustomer] = useState("");
   const [customer, setCustomer] = useState("");
   const [item, setItem] = useState("");
   const [brand, setBrand] = useState("");
@@ -100,6 +103,12 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const filters = { shopId, from, to, today, customer, item, brand, category, method, salesman, type, status };
   const a = useMemo(() => (rows && !badRange ? buildSalesAnalytics({ salesInvoices: rows.salesInvoices, salesReturns: rows.extras?.salesReturns || [], products }, filters) : null),
     [rows, products, badRange, shopId, from, to, today, customer, item, brand, category, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Customer history: the customer picked here (not the text filter), the product text filter and the dates
+  const custOpts = useMemo(() => (rows ? customerOptions(rows.salesInvoices, shopId) : []), [rows, shopId]);
+  const histCust = custOpts.find((o) => o.key === histCustomer) || null;
+  const hist = useMemo(() => (rows && histCust && view === "customerHistory" && !badRange
+    ? customerProductHistory({ salesInvoices: rows.salesInvoices, products }, { shopId, customerId: histCust.customerId, customerName: histCust.name, product: item, from, to })
+    : null), [rows, products, histCust, view, badRange, shopId, item, from, to]);
   const anyFilter = !!(customer || item || brand || category || method || salesman || type || status);
   const clearFilters = () => { setCustomer(""); setItem(""); setBrand(""); setCategory(""); setMethod(""); setSalesman(""); setType(""); setStatus(""); };
 
@@ -115,12 +124,26 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const marginPct = (v) => (v == null ? "" : `${v.toFixed(2)}%`);
   const costBasis = (r) => (r.unknown ? L("খরচ জানা নেই", "Cost unknown") : r.estimated ? L("আনুমানিক", "Estimated") : L("বিক্রির দিনের", "At sale"));
   // rows of the open view in the order shown (the margin views can be re-sorted)
-  const viewList = () => (view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
-  // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot }
+  // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
+  // extra: a second table (customer history: last and average price per product)
   const table = () => {
     const k = a.kpi;
     const amountCol = `${L("টাকা (VAT সহ)", "Amount (incl. VAT)")} (${cur})`, netCol = `${L("নিট (VAT ছাড়া)", "Net (excl. VAT)")} (${cur})`;
+    if (view === "customerHistory") {
+      const h = hist || { rows: [], products: [], totals: { lines: 0, bills: 0, net: 0 } };
+      const perBase = L("প্রতি বেস ইউনিট", "per base unit");
+      return { title: `${L("কাস্টমারের প্রোডাক্ট হিস্ট্রি", "CUSTOMER PRODUCT HISTORY")}${histCust ? ` — ${histCust.name}` : ""}`,
+        cols: [L("তারিখ", "Date"), L("বিল নং", "Bill No"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ", "Qty"), L("ইউনিট", "Unit"), L("রেট", "Rate"), L("ডিসকাউন্ট", "Discount"), netCol,
+          `${L("দাম", "Price")} (${perBase})`, `${L("শেষ দাম", "Last price")} (${perBase})`, `${L("গড় দাম", "Average price")} (${perBase})`], num: [4, 6, 7, 8, 9, 10, 11],
+        rows: h.rows.map((r) => [fmtDay(r.date), r.billNo, r.code, r.name, qf(r.qty), r.unit, money(r.rate), r.discount ? money(r.discount) : "", money(r.net), money(r.basePrice), money(r.lastBasePrice), money(r.avgBasePrice)]),
+        foot: ["", L(`${h.totals.bills}টি বিল`, `${h.totals.bills} bills`), "", L(`${h.totals.lines}টি লাইন`, `${h.totals.lines} lines`), "", "", "", "", money(h.totals.net), "", "", ""],
+        extra: { title: L("প্রোডাক্ট অনুযায়ী শেষ ও গড় দাম", "LAST AND AVERAGE PRICE BY PRODUCT"),
+          cols: [L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ (বেস ইউনিট)", "Qty (base unit)"), L("শেষ রেট", "Last rate"), L("শেষ বিল", "Last bill"), L("শেষ তারিখ", "Last date"),
+            `${L("শেষ দাম", "Last price")} (${perBase})`, `${L("গড় দাম", "Average price")} (${perBase})`, netCol], num: [2, 3, 6, 7, 8],
+          rows: h.products.map((p) => [p.code, p.name, `${qf(p.qty)} ${p.unit}`.trim(), `${money(p.lastRate)} / ${p.lastUnit}`, p.lastBill, fmtDay(p.lastDate), money(p.lastBasePrice), money(p.avgBasePrice), money(p.net)]) } };
+    }
     if (view === "period") {
       return { title: a.unit === "day" ? L("দিন অনুযায়ী বিক্রি", "SALES BY DAY") : L("মাস অনুযায়ী বিক্রি", "SALES BY MONTH"),
         cols: [a.unit === "day" ? L("দিন", "Day") : L("মাস", "Month"), L("বিল", "Bills"), amountCol, "VAT", netCol, `${L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)")} (${cur})`, `${L("নিট বিক্রি (রিটার্নের পরে)", "Net sales (after returns)")} (${cur})`], num: [1, 2, 3, 4, 5, 6],
@@ -187,6 +210,10 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
 
   const summaryRows = () => {
     const k = a.kpi;
+    if (view === "customerHistory") {
+      const tt = hist?.totals || { lines: 0, bills: 0, net: 0 };
+      return [[L("কাস্টমার", "Customer"), histCust?.name || "-"], [L("বিল", "Bills"), String(tt.bills)], [L("লাইন", "Lines"), String(tt.lines)], [L("নিট (VAT ছাড়া)", "Net (excl. VAT)"), money(tt.net)]];
+    }
     return [
       [L("বিল", "Bills"), String(k.count)], [L("মোট বিক্রি (VAT সহ)", "Gross sales (incl. VAT)"), money(k.gross)], [L("বিক্রির VAT", "VAT on sales"), money(k.vat)],
       ...(k.discount != null ? [[L("ডিসকাউন্ট", "Discount given"), money(k.discount)]] : []),
@@ -196,20 +223,31 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     ];
   };
 
+  // the second table printed under the first, padded to its columns: a gap, its title, its column names, its rows
+  const extraRows = (t) => {
+    if (!t.extra || !t.extra.rows.length) return [];
+    const pad = (r) => [...r, ...t.cols.map(() => "")].slice(0, Math.max(t.cols.length, r.length));
+    return [t.cols.map(() => ""), pad([t.extra.title]), pad(t.extra.cols), ...t.extra.rows.map(pad)];
+  };
+
   const print = () => {
     if (!a) return;
     const t = table();
     const head = summaryRows().map(([label, v]) => [label, ...t.cols.slice(1).map((_, i) => (i === t.cols.length - 2 ? v : ""))]);
+    // with a second table the first one's totals print right under it, not at the very end
+    const more = extraRows(t);
     printWithSettings(generateStatementHTML({
       shopName, title: `${L("সেলস অ্যানালিটিক্স", "SALES ANALYTICS")} — ${t.title}`, subtitle: period, partyLine: filterLine,
-      cols: t.cols.map((label, i) => ({ label, align: t.num.includes(i) ? "right" : undefined })), rows: [...head, t.cols.map(() => ""), ...t.rows], ...(t.foot ? { foot: t.foot } : {}),
+      cols: t.cols.map((label, i) => ({ label, align: t.num.includes(i) ? "right" : undefined })),
+      rows: [...head, t.cols.map(() => ""), ...t.rows, ...(t.foot && more.length ? [t.foot] : []), ...more], ...(t.foot && !more.length ? { foot: t.foot } : {}),
     }), { lang });
   };
 
   const exportCsv = async () => {
     if (!a) return;
     const t = table();
-    const out = [[L("সেলস অ্যানালিটিক্স", "Sales Analytics"), period], ...(filterLine ? [[L("ফিল্টার", "Filters"), filterLine]] : []), ...summaryRows(), [], [t.title], t.cols, ...t.rows, ...(t.foot ? [t.foot] : [])];
+    const out = [[L("সেলস অ্যানালিটিক্স", "Sales Analytics"), period], ...(filterLine ? [[L("ফিল্টার", "Filters"), filterLine]] : []), ...summaryRows(), [], [t.title], t.cols, ...t.rows, ...(t.foot ? [t.foot] : []),
+      ...(t.extra && t.extra.rows.length ? [[], [t.extra.title], t.extra.cols, ...t.extra.rows] : [])];
     const text = "\uFEFF" + out.map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
     try { await saveTextFile(`sales-${view}-${from || "start"}_${to || "today"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
   };
@@ -237,7 +275,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     const t = table();
     const maxOf = (list, key) => list.reduce((m, r) => Math.max(m, r[key] || 0), 0);
     const barCol = view === "period" ? maxOf(a.byPeriod, "amount") : view === "customer" ? maxOf(a.byCustomer, "amount") : view === "product" ? maxOf(a.byProduct, "net") : 0;
-    const open = (view === "invoices" || view === "billMargin") && onOpenInvoice;
+    const open = (view === "invoices" || view === "billMargin" || view === "customerHistory") && onOpenInvoice;
     const list = viewList();
     return (
       <table className="sa-table">
@@ -247,13 +285,13 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
             const src = list[ri] || null;
             const loss = isMarginView(view) && src && src.margin < 0;
             return (
-              <tr key={`${view}-${ri}`} className={[open ? "is-link" : "", loss ? "is-loss" : ""].filter(Boolean).join(" ") || undefined} onClick={open ? () => onOpenInvoice(src.id) : undefined} title={open ? L("বিল খুলুন", "Open bill") : undefined}>
+              <tr key={`${view}-${ri}`} className={[open ? "is-link" : "", loss ? "is-loss" : ""].filter(Boolean).join(" ") || undefined} onClick={open ? () => onOpenInvoice(src.invoiceId || src.id) : undefined} title={open ? L("বিল খুলুন", "Open bill") : undefined}>
                 {r.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}
                 {barCol > 0 && !mobile && <td>{bar(view === "product" ? src.net : src.amount, barCol)}</td>}
               </tr>
             );
           })}
-          {!t.rows.length && <tr><td colSpan={t.cols.length + 1} className="si-empty">{anyFilter ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : L("এই সময়ে কোনো বিক্রি নেই", "No sales in this period")}</td></tr>}
+          {!t.rows.length && <tr><td colSpan={t.cols.length + 1} className="si-empty">{view === "customerHistory" && !histCust ? L("উপরে একজন কাস্টমার বাছুন", "Pick a customer above") : anyFilter ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : L("এই সময়ে কোনো বিক্রি নেই", "No sales in this period")}</td></tr>}
         </tbody>
         {t.foot && t.rows.length > 0 && <tfoot><tr>{t.foot.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}{barCol > 0 && !mobile && <td />}</tr></tfoot>}
       </table>
@@ -319,6 +357,12 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
               {views.map((v) => (
                 <button key={v.id} type="button" className={`pm-btn-secondary${view === v.id ? " is-active" : ""}`} onClick={() => setView(v.id)}>{bn ? v.bn : v.en}</button>
               ))}
+              {view === "customerHistory" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 240 }} value={histCustomer} onChange={(e) => setHistCustomer(e.target.value)} aria-label={L("কাস্টমার", "Customer")}>
+                  <option value="">{L("কাস্টমার বাছুন…", "Pick a customer…")}</option>
+                  {custOpts.map((o) => <option key={o.key} value={o.key}>{o.name || "-"}{o.customerId ? "" : L(" (নাম দিয়ে)", " (by name)")} · {o.bills}</option>)}
+                </select>
+              )}
               {isMarginView(view) && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={marginSort} onChange={(e) => setMarginSort(e.target.value)} aria-label={L("সাজান", "Sort")}>
                   {MARGIN_SORTS.map((o) => { const lab = view === "billMargin" ? o.bill : o.product; return <option key={o.id} value={o.id}>{L("সাজান: ", "Sort: ")}{L(lab[0], lab[1])}</option>; })}
@@ -329,6 +373,28 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
               <legend className="pm-panel-legend">{table().title}</legend>
               <div className="si-panel-body" style={tableBox}>{renderTable()}</div>
             </fieldset>
+            {view === "customerHistory" && hist && hist.products.length > 0 && (() => {
+              const x = table().extra;
+              return (
+                <fieldset className="pm-panel" style={{ margin: "4px 0 0" }}>
+                  <legend className="pm-panel-legend">{x.title}</legend>
+                  <div className="si-panel-body" style={tableBox}>
+                    <table className="sa-table">
+                      <thead><tr>{x.cols.map((c, i) => <th key={c} className={x.num.includes(i) ? "num" : undefined}>{c}</th>)}</tr></thead>
+                      <tbody>{x.rows.map((r, ri) => <tr key={ri}>{r.map((c, i) => <td key={i} className={x.num.includes(i) ? "num" : undefined}>{c}</td>)}</tr>)}</tbody>
+                    </table>
+                  </div>
+                </fieldset>
+              );
+            })()}
+            {view === "customerHistory" && (
+              <div className="si-note">
+                {L(
+                  "কাস্টমারের সব confirmed / আংশিক / পরিশোধিত বিলের প্রতিটা লাইন (draft, বাতিল, কোটেশন, ডেলিভারি নোট বাদ)। রেট = বিলে লেখা দাম (লাইনের ইউনিটে)। নিট = লাইনের ডিসকাউন্টের পরে, VAT ছাড়া। দাম প্রতি বেস ইউনিট = নিট ÷ বেস ইউনিটে পরিমাণ, তাই বক্স আর পিস মেলানো যায়। শেষ দাম = সবচেয়ে নতুন বিলের দাম; গড় দাম = মোট নিট ÷ মোট পরিমাণ। উপরের প্রোডাক্ট ঘরে লিখে একটা প্রোডাক্ট বাছা যায়; তারিখ উপরের মতোই। সারিতে ক্লিক করলে বিল খুলবে। বিল ফর্মে প্রোডাক্ট বাছাই করে F8 চাপলেও এই কাস্টমারের আগের দাম দেখা যায়।",
+                  "Every line of the customer's confirmed / partial / paid bills (no drafts, cancelled bills, quotations or delivery notes). Rate = the price on the bill (in the line's unit). Net = after the line discount, without VAT. Price per base unit = net ÷ quantity in base units, so boxes and pieces compare. Last price = the newest bill's price; average price = total net ÷ total quantity. Type in the product box above to pick one product; the dates above apply. Click a row to open the bill. On the bill form, pick a product and press F8 to see what this customer paid before."
+                )}
+              </div>
+            )}
             {isMarginView(view) && (
               <div className="si-note">
                 {L(

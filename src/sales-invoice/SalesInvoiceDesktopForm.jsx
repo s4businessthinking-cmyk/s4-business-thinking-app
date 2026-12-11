@@ -28,6 +28,7 @@ import InvoiceBankSelect from "../ledger/InvoiceBankSelect.jsx";
 import { isInvoiceBankPayMethod } from "../ledger/invoiceBankPay.js";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
 import { runDesktopBillShortcuts } from "../utils/desktopFormShortcuts.js";
+import { customerProductHistory } from "../reports/customerHistory.js";
 import {
   docActionBar,
   docEntryGrid,
@@ -1101,7 +1102,7 @@ export default function SalesInvoiceDesktopForm({
 
       {showHistory && (
         <div data-si-modal-open="">
-          <ProductHistoryModal lang={lang} kind={kind} bills={customerBills} customerName={form.customerName}
+          <ProductHistoryModal lang={lang} kind={kind} bills={customerBills} customerName={form.customerName} customerId={form.customerId} products={products} shopId={shopId}
             product={currentProduct} productName={current.name} siCalcLine={siCalcLine} siFmt2={siFmt2} siN2={siN2}
             onClose={() => setShowHistory(false)}
             onOpen={(inv) => { setShowHistory(false); onOpenInvoice(inv); }} />
@@ -1233,7 +1234,7 @@ export const sameProductLine = (it, product, wantName) => {
   return codeHit || (!!name && normKey(it.name) === name);
 };
 
-function ProductHistoryModal({ lang, kind = "sales", bills, customerName, product, productName, siCalcLine, siFmt2, siN2, onClose, onOpen }) {
+function ProductHistoryModal({ lang, kind = "sales", bills, customerName, customerId = "", products = [], shopId = "", product, productName, siCalcLine, siFmt2, siN2, onClose, onOpen }) {
   const bn = lang === "bn";
   const docWord = kind === "quotation" ? "QUOTATION" : kind === "delivery" ? "DELIVERY" : "SALES";
   const verb = kind === "quotation" ? "QUOTED TO" : kind === "delivery" ? "DELIVERED TO" : "SOLD TO";
@@ -1258,6 +1259,14 @@ function ProductHistoryModal({ lang, kind = "sales", bills, customerName, produc
     });
     return out.sort((a, b) => String(b.inv.invoiceDate || "").localeCompare(String(a.inv.invoiceDate || "")) || String(b.inv.invoiceNo).localeCompare(String(a.inv.invoiceNo)));
   }, [bills, billNo, extended, byProduct, product, wantName, siCalcLine, siN2]);
+
+  // What this customer paid for this product before: last and average price per base unit, from their live bills
+  // (reports/customerHistory.js - the same figures as Sales Analytics > Customer history).
+  const paid = useMemo(() => {
+    if (kind !== "sales" || !byProduct || allCustomers) return null;
+    const h = customerProductHistory({ salesInvoices: bills, products }, { shopId, customerId: customerId || "", customerName, product: product?.id || wantName });
+    return h.products[0] || null;
+  }, [kind, byProduct, allCustomers, bills, products, shopId, customerId, customerName, product, wantName]);
 
   const totalQty = rows.reduce((a, r) => a + r.qty, 0);
   const totalUnit = byProduct ? (rows[0]?.unit || product?.unit || "") : "";
@@ -1298,14 +1307,20 @@ function ProductHistoryModal({ lang, kind = "sales", bills, customerName, produc
                 : (bn ? "এই কাস্টমারকে এই পণ্য আগে বিক্রি হয়নি" : "This product was never sold to this customer"))
             : (bn ? "এই কাস্টমারের আগের কোনো বিল নেই" : "No previous bills for this customer")} />
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 8 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", columnGap: 14, rowGap: 6, marginTop: 8 }}>
         <span style={lbl}>Bill No</span>
         <input style={inp({ width: 110 })} value={billNo} onChange={(e) => setBillNo(e.target.value)} />
         <label style={{ ...lbl, fontWeight: 600, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
           <input type="checkbox"checked={extended} onChange={(e) => setExtended(e.target.checked)} /> Extended Search
         </label>
         {byProduct && <span style={{ ...lbl, marginLeft: 20 }}>Total: <span style={{ color: C.green }}>{parseFloat(totalQty.toFixed(3))} {totalUnit}</span></span>}
-        <span style={{ fontSize: 11.5, color: "#4b5f86", marginLeft: "auto" }}>{bn ? "Invoice খুলতে row-তে double click করুন" : "Double click a row to open the invoice"}</span>
+        {paid && (
+          <span style={{ ...lbl, marginLeft: 12 }} title={bn ? "দাম প্রতি বেস ইউনিট, লাইনের ডিসকাউন্টের পরে, VAT ছাড়া; draft বাদ" : "Price per base unit, after line discount, without VAT; drafts left out"}>
+            {bn ? "শেষ দাম" : "Last price"}: <span style={{ color: C.green }}>{siFmt2(paid.lastBasePrice)}</span> ({paid.lastBill}, {fmtDate(paid.lastDate)})
+            {" · "}{bn ? "গড় দাম" : "Average"}: <span style={{ color: C.green }}>{siFmt2(paid.avgBasePrice)}</span> / {paid.unit || totalUnit}
+          </span>
+        )}
+        <span style={{ fontSize: 11.5, color: "#4b5f86", marginLeft: "auto", whiteSpace: "nowrap" }}>{bn ? "Invoice খুলতে row-তে double click করুন" : "Double click a row to open the invoice"}</span>
         <button type="button"onClick={printList} disabled={!rows.length} style={btn()}>Print</button>
         <button type="button"onClick={onClose} style={btn()}>CLOSE</button>
       </div>
