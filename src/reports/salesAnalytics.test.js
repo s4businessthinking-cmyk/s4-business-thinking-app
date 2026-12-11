@@ -213,3 +213,20 @@ test("product margin: brand / category filters keep their products only, sort or
   assert.deepEqual(rows.map((r) => r.id), [1, 2, 3]);
   assert.deepEqual(sortMarginRows(null, "high"), []);
 });
+
+test("margin KPIs tie to the bill rows: cost = bills' cost - returns' cost, margin = net sales - cost, under any filter", () => {
+  const prods = [{ id: "p1", brand: "Bosch", unit: "Pcs", averageCost: 4 }, { id: "p2", brand: "TRW", unit: "Pcs", landingCost: 15 }];
+  const L = (productId, qty, lineTotal, vatAmt, extra = {}) => ({ productId, qty, lineTotal, vatAmt, brand: prods.find((p) => p.id === productId).brand, ...extra });
+  const bills = [
+    { id: "t1", shopId: S, status: "paid", invoiceNo: "T-1", invoiceDate: "2026-11-03", customerName: "A", salesmanName: "Rafiq", paymentMethod: "cash", grandTotal: 105, totalVat: 5, items: [L("p1", 3, 63, 3, { costAtSale: 5 }), L("p2", 1, 42, 2)] },
+    { id: "t2", shopId: S, status: "confirmed", invoiceNo: "T-2", invoiceDate: "2026-11-09", customerName: "B", salesmanName: "Karim", paymentMethod: "credit", grandTotal: 42, totalVat: 2, items: [L("p2", 2, 42, 2, { costAtSale: 16 })] },
+  ];
+  const rets = [{ id: "tr", shopId: S, status: "confirmed", returnDate: "2026-11-10", invoiceId: "t2", partyName: "B", total: 21, totalVat: 1, items: [{ productId: "p2", brand: "TRW", qty: 1, unitFactor: 1, amount: 21, vatAmt: 1, costAtSale: 16 }] }];
+  [NOV, { ...NOV, brand: "TRW" }, { ...NOV, salesman: "Karim" }, { ...NOV, method: "cash" }].forEach((f) => {
+    const a = buildSalesAnalytics({ salesInvoices: bills, salesReturns: rets, products: prods }, f);
+    const billsCost = a.invoices.reduce((t, r) => t + r.cost, 0);
+    assert.equal(a.kpi.salesCost.toFixed(2), billsCost.toFixed(2), JSON.stringify(f));
+    assert.equal(a.kpi.cost.toFixed(2), (billsCost - a.kpi.returnsCost).toFixed(2), JSON.stringify(f));
+    assert.equal(a.kpi.margin.toFixed(2), (a.kpi.netSales - a.kpi.cost).toFixed(2), JSON.stringify(f));
+  });
+});

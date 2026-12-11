@@ -174,6 +174,16 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
       foot: ["", `${a.invoices.length}`, "", "", "", money(k.gross), money(k.vat), ...(a.lineFilter ? [] : [money(k.paid), money(k.balance)])] };
   };
 
+  // margin on net sales after returns, at the cost saved on each bill (salesAnalytics.js); cost users only
+  const estimatedNote = (k) => (k.estimatedLines || k.unknownLines
+    ? L(` (আনুমানিক ${k.estimatedLines}টি লাইন${k.unknownLines ? `, খরচ জানা নেই ${k.unknownLines}টি` : ""})`, ` (${k.estimatedLines} lines estimated${k.unknownLines ? `, ${k.unknownLines} without cost` : ""})`)
+    : "");
+  const marginRows = (k) => [
+    [L("বিক্রির খরচ (রিটার্নের পরে)", "Cost of sales (after returns)"), money(k.cost)],
+    [`${L("মার্জিন", "Margin")}${estimatedNote(k)}`, money(k.margin)],
+    [L("মার্জিন %", "Margin %"), marginPct(k.marginPct)],
+  ];
+
   const summaryRows = () => {
     const k = a.kpi;
     return [
@@ -181,6 +191,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
       ...(k.discount != null ? [[L("ডিসকাউন্ট", "Discount given"), money(k.discount)]] : []),
       [L(`সেলস রিটার্ন (${k.returnsCount}টি)`, `Sales returns (${k.returnsCount})`), money(k.returnsTotal)], [L("নিট বিক্রি (VAT ও রিটার্ন বাদে)", "Net sales (excl. VAT, after returns)"), money(k.netSales)],
       [L("গড় বিল", "Average bill"), money(k.avgBill)],
+      ...(canSeeCost ? marginRows(k) : []),
     ];
   };
 
@@ -291,6 +302,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
           {a.kpi.discount != null && kpi(L("ডিসকাউন্ট", "Discount given"), money(a.kpi.discount), "#b45309")}
           {kpi(L(`সেলস রিটার্ন (${a.kpi.returnsCount})`, `Sales returns (${a.kpi.returnsCount})`), money(a.kpi.returnsTotal), a.kpi.returnsTotal ? "#b91c1c" : undefined)}
           {a.kpi.balance != null && kpi(L("এই বিলগুলোতে বাকি", "Still due on these bills"), money(a.kpi.balance), a.kpi.balance ? "#b91c1c" : undefined)}
+          {canSeeCost && kpi(L("বিক্রির খরচ (রিটার্নের পরে)", "Cost of sales (after returns)"), money(a.kpi.cost))}
+          {canSeeCost && kpi(`${L("মার্জিন", "Margin")}${estimatedNote(a.kpi)}`, `${cur} ${money(a.kpi.margin)}`, a.kpi.margin < 0 ? "#b91c1c" : "#15803d")}
+          {canSeeCost && kpi(L("মার্জিন %", "Margin %"), marginPct(a.kpi.marginPct) || "-", a.kpi.margin < 0 ? "#b91c1c" : undefined)}
         </div>
       )}
 
