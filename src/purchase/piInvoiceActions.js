@@ -6,7 +6,8 @@ import { isOpeningBill } from "../utils/openingBill.js";
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { logAudit } from "../utils/auditLog.js";
 import { offlineCreate, offlineGetById, offlineList, offlinePatch, offlineRemove } from "../offline/offlineRepository";
-import { applyBackorderToOrder, backorderItemsFromShortage, docTotals, mergeOrderItems, orderProgress, shortageAfterBill } from "./purchaseDocs.js";
+import { applyBackorderToOrder, backorderItemsFromShortage, differenceLines, docTotals, mergeOrderItems, orderDifferences, orderProgress, shortageAfterBill } from "./purchaseDocs.js";
+import { orderIsReleased, releaseBlockReason } from "./poApproval.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { piCalcLine, piCalcTotals } from "./purchaseShared.js";
 import { pricingPatchFromLanding } from "../product-master/pricingFromLanding.js";
@@ -478,6 +479,24 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     return window.confirm(msg + (bn ? "\nতবুও সেভ করবেন?" : "\nSave anyway?"));
   };
 
+  // A bill made straight from a purchase order: the order must be approved, and whatever differs from it is shown before saving.
+  // (A bill made from a goods received note was already checked when that note was saved.)
+  const piOrderCheckOk = async (payload, status) => {
+    if (status === "draft" || !payload.purchaseOrderId || payload.goodsReceiptId) return true;
+    const bn = lang === "bn";
+    let order = null;
+    try { order = recDoc(await offlineGetById("purchaseOrders", payload.purchaseOrderId)); } catch { return true; }
+    if (!order) return true;
+    if (!orderIsReleased(order)) { toast(releaseBlockReason(order, bn), "err"); return false; }
+    const [grnRes, piRes] = await Promise.all([offlineList("goodsReceipts").catch(() => null), offlineList("purchaseInvoices").catch(() => null)]);
+    const diffs = orderDifferences(order, payload.items, { purchaseInvoices: shopDocs(piRes, shopId), goodsReceipts: shopDocs(grnRes, shopId), excludeBillId: editInvoiceId || "" });
+    const warn = diffs.filter((d) => d.level === "warn");
+    if (!warn.length) return true;
+    const info = diffs.filter((d) => d.level === "info");
+    const text = [...differenceLines(warn, bn), ...(info.length ? ["", bn ? "তথ্য:" : "For information:", ...differenceLines(info, bn)] : [])].join("\n");
+    return window.confirm(bn ? `${order.orderNo}-এর সাথে এই বিল মিলছে না:\n\n${text}\n\nতবুও সেভ করবেন?` : `This bill does not match order ${order.orderNo}:\n\n${text}\n\nSave anyway?`);
+  };
+
   const piSaveRun = async (status, successMsg) => {
     if (piSaveLockRef.current) return;
     piSaveLockRef.current = true;
@@ -504,6 +523,7 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
         onOpenProductMaster?.(unmatched[0]);
         return;
       }
+      if (!(await piOrderCheckOk(payload, status))) return;
       if (!piVendorTermsOk(payload, status)) return;
       if (!piSupplierInvoiceDuplicateOk(payload, await piInvoicesForDuplicateCheck())) return;
       // Same as sales: keep the preview number — do not block Confirm on Firebase serial reserve.

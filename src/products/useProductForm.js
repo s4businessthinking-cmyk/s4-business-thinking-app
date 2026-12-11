@@ -44,7 +44,7 @@ export function useProductForm({ isOwner, lang, setSelOrder, setSettingsPage, sh
     vatExclusive:"", vatInclusive:"", vatOnMrp:false, mrp:"", averageCost:"",
     openingStock:"", openingRate:"", openingWarehouse:"", unit:"Pcs", customUnits:[], unitDefinitions:[],
     customerTypes:[], unitPrices:[], multiCustomerRatesEnabled:true,
-    defaultDiscount:"", reorderMin:"", reorderMax:"", reorderQty:"", rackLocation:"",
+    defaultDiscount:"", reorderMin:"", reorderMax:"", reorderQty:"", reorderMode:"manual", leadTimeDays:"", safetyDays:"", preferredVendorId:"", preferredVendorName:"", rackLocation:"",
     specificationText:"", specShowInSales:false, photoUrl:"", description:"",
     manufacturingBom: [],
   });

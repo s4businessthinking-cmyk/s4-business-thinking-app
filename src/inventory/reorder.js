@@ -1,41 +1,40 @@
-// Reorder / low-stock list: products whose stock on hand (computeStockMap - the same count as the Stock Hub and the
-// product screen) is at or below their reorder level (product master: reorderMin; Reorder Level window). Products
-// without a level are never listed. Suggested buy = the product's reorder quantity when set, else up to its maximum
-// level, else back up to the reorder level; never below 0.
-const num = (v) => { const x = parseFloat(String(v ?? "").replace(/,/g, "")); return Number.isFinite(x) ? x : 0; };
-const r4 = (v) => Math.round((Number(v) || 0) * 10000) / 10000;
+// Reorder / low-stock list. The rules live in replenish.js (reorder point, stock on order, sales rate, suppliers); this file
+// keeps the plain list for callers that only have a stock map, and the print / Excel / copy-text layouts.
+import { replenishRows, reorderLevels, watchedProducts } from "./replenish.js";
 
-/** The product's levels: { min, max, qty } (0 when not set). */
-export const reorderLevels = (p) => ({ min: Math.max(0, num(p?.reorderMin)), max: Math.max(0, num(p?.reorderMax)), qty: Math.max(0, num(p?.reorderQty)) });
-/** Products that have a reorder level (the only ones worth counting stock for). */
-export const watchedProducts = (products) => (products || []).filter((p) => p?.id && !p.isDeleted && !p.deleted && reorderLevels(p).min > 0);
+export { reorderLevels, watchedProducts };
 
 /**
- * stockMap: Map(productId -> base quantity on hand). -> rows at or below the reorder level, most short first:
- * [{ id, code, name, brand, category, rack, unit, stock, min, max, reorderQty, short, suggest, out }]
+ * stockMap: Map(productId -> base quantity on hand). -> rows at or below the reorder level, most urgent first (see
+ * replenish.js for the row fields). Without sales or order data the level is the typed Min Stock Level.
  */
-export function lowStockRows(products, stockMap) {
-  return watchedProducts(products).map((p) => {
-    const { min, max, qty } = reorderLevels(p);
-    const stock = r4(num(stockMap?.get(p.id)));
-    if (stock > min) return null;
-    const suggest = r4(Math.max(0, qty > 0 ? qty : max > 0 ? max - stock : min - stock));
-    return {
-      id: p.id, code: p.code || p.barcode || "", name: p.name || p.id, brand: p.brand || p.company || "", category: String(p.category || "").trim(),
-      rack: p.rackLocation || "", unit: p.unit || "Pcs", stock, min, max, reorderQty: qty, short: r4(min - stock), suggest, out: stock <= 0,
-    };
-  }).filter(Boolean).sort((a, b) => b.short - a.short || a.name.localeCompare(b.name));
-}
+export const lowStockRows = (products, stockMap) => replenishRows(products, { stockMap }).rows;
 
-export const REORDER_COLS = ["Code", "Product", "Brand", "Category", "Rack", "Unit", "In stock", "Reorder level", "Max level", "Reorder qty", "Suggested buy"];
-export const reorderRows = (rows) => [
+export const REORDER_COLS = ["Code", "Product", "Brand", "Category", "Rack", "Unit", "In stock", "On order", "Reorder level", "Max level", "Reorder qty", "Days left", "Supplier", "Suggested buy"];
+const qtyText = (v) => String(Math.round((Number(v) || 0) * 10000) / 10000);
+
+/**
+ * pick(row) may return { qty, supplier } the way the screen has them (typed buy quantity, chosen supplier);
+ * without it the row's own suggestion and supplier are used.
+ */
+export const reorderRows = (rows, pick = null) => [
   REORDER_COLS,
-  ...rows.map((r) => [r.code, r.name, r.brand, r.category, r.rack, r.unit, String(r.stock), String(r.min), r.max ? String(r.max) : "", r.reorderQty ? String(r.reorderQty) : "", String(r.suggest)]),
+  ...rows.map((r) => {
+    const x = pick ? pick(r) || {} : {};
+    const qty = x.qty != null && x.qty !== "" ? x.qty : r.suggest;
+    const supplier = x.supplier != null ? x.supplier : r.vendorName;
+    return [r.code, r.name, r.brand, r.category, r.rack, r.unit, qtyText(r.stock), r.onOrder ? qtyText(r.onOrder) : "", qtyText(r.min), r.max ? qtyText(r.max) : "", r.reorderQty ? qtyText(r.reorderQty) : "",
+      r.daysLeft == null ? "" : String(Math.floor(r.daysLeft)), supplier || "", qtyText(qty)];
+  }),
 ];
 export const reorderFileName = (day) => `low-stock-${day || "today"}.csv`;
 
-/** Plain-text list for copying into a message or a supplier order (no prices). */
-export const reorderText = (rows, { shopName = "", day = "", bn = false } = {}) => [
+/** Plain-text list for copying into a message or a supplier order (no prices). pick as for reorderRows. */
+export const reorderText = (rows, { shopName = "", day = "", bn = false, pick = null } = {}) => [
   `${shopName ? `${shopName} - ` : ""}${bn ? "স্টক কম / অর্ডার করতে হবে" : "Low stock / to reorder"}${day ? ` (${day})` : ""}`,
-  ...rows.map((r, i) => `${i + 1}. ${r.name}${r.code ? ` [${r.code}]` : ""} - ${bn ? "স্টক" : "stock"} ${r.stock} ${r.unit}, ${bn ? "কিনুন" : "buy"} ${r.suggest}`),
+  ...rows.map((r, i) => {
+    const x = pick ? pick(r) || {} : {};
+    const qty = x.qty != null && x.qty !== "" ? x.qty : r.suggest;
+    return `${i + 1}. ${r.name}${r.code ? ` [${r.code}]` : ""} - ${bn ? "স্টক" : "stock"} ${qtyText(r.stock)} ${r.unit}, ${bn ? "কিনুন" : "buy"} ${qtyText(qty)}`;
+  }),
 ].join("\n");

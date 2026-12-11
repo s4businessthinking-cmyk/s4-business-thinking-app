@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { orderLines, orderProgress, billOfReceipt, docTotals, shortageAfterBill, applyBackorderToOrder, pendingProductCount } from "./purchaseDocs.js";
+import { orderLines, orderProgress, billOfReceipt, docTotals, shortageAfterBill, applyBackorderToOrder, pendingProductCount, orderDifferences, differenceLines } from "./purchaseDocs.js";
 
 const po = { id: "po1", status: "open", items: [{ productId: "a", unit: "Pcs", qty: 10, unitCost: 5 }, { productId: "b", unit: "Box", qty: 2, unitCost: 100 }] };
 
@@ -49,4 +49,34 @@ test("a received note knows its bill; totals add VAT", () => {
   assert.equal(billOfReceipt({ id: "g1" }, pis).invoiceNo, "PI-9");
   assert.equal(billOfReceipt({ id: "g2" }, pis), null);
   assert.deepEqual(docTotals([{ qty: 2, unitCost: 50, taxPerc: 5 }]), { sub: 100, tax: 5, grand: 105 });
+});
+test("differences from the order: more than due, not ordered, other rate or unit, and a normal part-delivery", () => {
+  const earlier = [{ id: "g0", purchaseOrderId: "po1", status: "confirmed", items: [{ productId: "a", unit: "Pcs", qty: 4 }] }]; // 6 of a still due
+  const incoming = [
+    { productId: "a", unit: "Pcs", qty: 9, unitCost: 5 }, // 3 more than the 6 still due
+    { productId: "b", unit: "Box", qty: 1, unitCost: 112 }, // 1 of 2 (short, info) at +12%
+    { productId: "z", unit: "Pcs", qty: 2, name: "Gasket", unitCost: 1 }, // not on the order
+  ];
+  const d = orderDifferences(po, incoming, { goodsReceipts: earlier });
+  const by = (k) => d.filter((x) => x.kind === k);
+  assert.deepEqual([by("over")[0].excess, by("over")[0].remaining], [3, 6]);
+  assert.deepEqual([by("short")[0].name, by("short")[0].missing, by("short")[0].level], [undefined, 1, "info"]);
+  assert.deepEqual([by("price")[0].pct, by("price")[0].orderedRate], [12, 100]);
+  assert.equal(by("extra")[0].name, "Gasket");
+  assert.equal(differenceLines(d, false).length, d.length);
+});
+
+test("differences: an exact receipt, or the document being checked itself, is clean", () => {
+  assert.deepEqual(orderDifferences(po, [{ productId: "a", unit: "Pcs", qty: 10, unitCost: 5 }, { productId: "b", unit: "Box", qty: 2, unitCost: 100 }], {}), []);
+  // the saved note is already counted in the order's progress: leave it out and it compares like a new one
+  const saved = { id: "g9", purchaseOrderId: "po1", status: "confirmed", items: [{ productId: "a", unit: "Pcs", qty: 10 }, { productId: "b", unit: "Box", qty: 2 }] };
+  assert.deepEqual(orderDifferences(po, saved.items, { goodsReceipts: [saved], excludeGrnId: "g9" }), []);
+  assert.equal(orderDifferences(po, saved.items, { goodsReceipts: [saved] }).some((x) => x.kind === "over"), true, "counted twice if not excluded");
+  assert.deepEqual(orderDifferences(null, [{ productId: "a", qty: 1 }]), []);
+});
+
+test("differences: the same product in another unit is its own warning", () => {
+  const d = orderDifferences(po, [{ productId: "b", unit: "Pcs", qty: 24, name: "Brake Pad", unitCost: 8 }]);
+  const u = d.find((x) => x.kind === "unit");
+  assert.deepEqual([u.orderedUnit, u.unit, u.level], ["Box", "Pcs", "warn"]);
 });

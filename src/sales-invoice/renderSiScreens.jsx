@@ -735,7 +735,7 @@ export function renderSiScreens({ listFilter = null, onPrintOptions = null, siLo
             {siCurrent.productId && !isQuote && (()=>{
               const prod = siFindProduct(siCurrent.productId);
               const inBill = [...siLines.filter(it=>it.productId===siCurrent.productId && it.id!==siEditLineId), siCurrent].reduce((sum,it)=>sum+itemBaseQty(it, prod),0);
-              return <StockBadge product={prod} products={products} shopId={shopId} refreshKey={invoices.length} lang={lang} extraQty={editInvId ? 0 : inBill} />;
+              return <StockBadge product={prod} products={products} shopId={shopId} shop={shop} refreshKey={invoices.length} lang={lang} extraQty={editInvId ? 0 : inBill} />;
             })()}
             {siCurrent.productId && (
               <ProductInvoiceEntryInfo

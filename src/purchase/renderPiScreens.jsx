@@ -775,7 +775,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
               ))}
               {fField(t.pi_brand, <input className="pm-input"value={piCurrent.brand} onChange={e=>setPiCurrent(p=>({...p,brand:e.target.value}))} />)}
             </div>
-            {piCurrent.productId && <StockBadge product={products.find(pr=>pr.id===piCurrent.productId)} products={products} shopId={shopId} refreshKey={invoices.length} lang={lang} />}
+            {piCurrent.productId && <StockBadge product={products.find(pr=>pr.id===piCurrent.productId)} products={products} shopId={shopId} shop={shop} refreshKey={invoices.length} lang={lang} />}
             {piCurrent.productId && (
               <ProductInvoiceEntryInfo
                 product={products.find((pr) => pr.id === piCurrent.productId)}

@@ -99,3 +99,56 @@ export function docTotals(items = [], withTax = true) {
   });
   return { sub: q4(sub), tax: q4(tax), grand: q4(sub + tax) };
 }
+// ---- Close the loop: what a received note or bill says against the order it was made from -------------------------------
+// Each difference: { kind, level, name, unit, ... }. level "warn" = needs a look (more than ordered, not ordered, other unit,
+// other rate); level "info" = a normal part-delivery (less than still due). The order's own earlier receipts are counted:
+// excludeGrnId / excludeBillId leave out the document being checked, so a saved one compares the same as one still being typed.
+const RATE_TOLERANCE = 0.005;
+export function orderDifferences(order, items, { purchaseInvoices = [], goodsReceipts = [], excludeBillId = "", excludeGrnId = "" } = {}) {
+  if (!order) return [];
+  const before = orderLines(order,
+    purchaseInvoices.filter((p) => p?.id !== excludeBillId), goodsReceipts.filter((g) => g?.id !== excludeGrnId));
+  const got = new Map();
+  (items || []).forEach((it) => {
+    if (!(n2(it.qty) > 0)) return;
+    const k = lineKey(it);
+    const cur = got.get(k) || { ...it, qty: 0, cost: 0 };
+    cur.cost += n2(it.qty) * n2(it.unitCost);
+    cur.qty = q4(cur.qty + n2(it.qty));
+    got.set(k, cur);
+  });
+  const out = [];
+  const seen = new Set();
+  before.forEach((l) => {
+    const k = lineKey(l);
+    seen.add(k);
+    const g = got.get(k);
+    const gotQty = g ? g.qty : 0;
+    if (gotQty > l.remaining + 1e-9) out.push({ kind: "over", level: "warn", name: l.name, unit: l.unit, ordered: q4(n2(l.qty)), remaining: l.remaining, got: gotQty, excess: q4(gotQty - l.remaining) });
+    else if (l.remaining > 1e-9 && gotQty + 1e-9 < l.remaining) out.push({ kind: "short", level: "info", name: l.name, unit: l.unit, ordered: q4(n2(l.qty)), remaining: l.remaining, got: gotQty, missing: q4(l.remaining - gotQty) });
+    if (g && n2(l.unitCost) > 0 && g.cost > 0 && Math.abs(g.cost / g.qty - n2(l.unitCost)) / n2(l.unitCost) > RATE_TOLERANCE) {
+      const rate = g.cost / g.qty;
+      out.push({ kind: "price", level: "warn", name: l.name, unit: l.unit, orderedRate: n2(l.unitCost), gotRate: q4(rate), pct: Math.round(((rate - n2(l.unitCost)) / n2(l.unitCost)) * 1000) / 10 });
+    }
+  });
+  got.forEach((g, k) => {
+    if (seen.has(k)) return;
+    const sameProduct = g.productId && before.some((l) => l.productId === g.productId);
+    out.push(sameProduct
+      ? { kind: "unit", level: "warn", name: g.name, unit: g.unit, orderedUnit: before.filter((l) => l.productId === g.productId).map((l) => l.unit).join(", "), got: g.qty }
+      : { kind: "extra", level: "warn", name: g.name, unit: g.unit, got: g.qty });
+  });
+  return out;
+}
+
+/** The differences as plain sentences. */
+export function differenceLines(diffs, bn = false) {
+  const f = (v) => String(q4(v));
+  return (diffs || []).map((d) => {
+    if (d.kind === "over") return bn ? `${d.name}: অর্ডারে বাকি ${f(d.remaining)} ${d.unit}, এসেছে ${f(d.got)} - ${f(d.excess)} বেশি` : `${d.name}: ${f(d.remaining)} ${d.unit} still due, ${f(d.got)} came - ${f(d.excess)} more than ordered`;
+    if (d.kind === "short") return bn ? `${d.name}: অর্ডারে বাকি ${f(d.remaining)} ${d.unit}, এসেছে ${f(d.got)} - ${f(d.missing)} কম (বাকি থাকবে)` : `${d.name}: ${f(d.remaining)} ${d.unit} still due, ${f(d.got)} came - ${f(d.missing)} short (stays open)`;
+    if (d.kind === "price") return bn ? `${d.name}: অর্ডারের রেট ${f(d.orderedRate)}, এবার ${f(d.gotRate)} (${d.pct > 0 ? "+" : ""}${d.pct}%)` : `${d.name}: ordered at ${f(d.orderedRate)}, now ${f(d.gotRate)} (${d.pct > 0 ? "+" : ""}${d.pct}%)`;
+    if (d.kind === "unit") return bn ? `${d.name}: অর্ডারে একক ${d.orderedUnit}, এবার ${d.unit}` : `${d.name}: ordered in ${d.orderedUnit}, now in ${d.unit}`;
+    return bn ? `${d.name}: অর্ডারে ছিল না, ${f(d.got)} ${d.unit} এসেছে` : `${d.name}: not on the order, ${f(d.got)} ${d.unit} came`;
+  });
+}

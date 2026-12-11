@@ -15,6 +15,8 @@ export const AUDIT_ACTIONS = {
   presented: { bn: "প্রেজেন্ট", en: "Presented", color: "#0f766e" },
   yearEnd: { bn: "বছর শেষ", en: "Year end", color: "#6d28d9" },
   yearReopen: { bn: "বছর খোলা", en: "Year reopen", color: "#9333ea" },
+  approved: { bn: "অনুমোদিত", en: "Approved", color: "#15803d" },
+  rejected: { bn: "অনুমোদন হয়নি", en: "Rejected", color: "#b91c1c" },
 };
 
 export const AUDIT_COLLECTION_LABELS = {

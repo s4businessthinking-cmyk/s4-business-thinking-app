@@ -19,20 +19,24 @@ import GodownsPanel from "../inventory/GodownsPanel.jsx";
 import BatchExpiryPanel from "../inventory/BatchExpiryPanel.jsx";
 import { stockDocsUpTo } from "./balanceSheet.js";
 import { batchStockByProduct } from "../inventory/batchStock.js";
-import { livePurchasesOf, liveReturnsOf, r2 } from "./reportFilters.js";
-import { branchStock, itemLedger, movementByProduct, onHandAt, productMatches, stockMovements, valuation } from "./stockHub.js";
+import { r2 } from "./reportFilters.js";
+import { branchStock, itemLedger, movementByProduct, movingItems, MOVING_FAST_DAYS, MOVING_SLOW_DAYS, onHandAt, productMatches, stockMovements, valuation } from "./stockHub.js";
 import DateField from "../components/DateField.jsx";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qf = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toLocaleString("en-US", { maximumFractionDigits: 3 });
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const monthStart = () => { const d = new Date(); return localDay(new Date(d.getFullYear(), d.getMonth(), 1)); };
+const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return localDay(d); };
+// a quantity this large is almost always a typing slip in the opening stock; it is shown, never hidden
+const HUGE_QTY = 10000000;
 const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
 const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 const TABS = [
-  { id: "onhand", bn: "হাতে স্টক", en: "On hand" },
-  { id: "movement", bn: "মুভিং আইটেম (স্টক ইন-আউট)", en: "Moving Item (stock in-out)" },
+  { id: "onhand", bn: "হাতে স্টক", en: "Stock on hand" },
+  { id: "moving", bn: "মুভিং আইটেম", en: "Moving Item" },
+  { id: "movement", bn: "স্টক ইন-আউট", en: "Stock in-out" },
   { id: "ledger", bn: "পণ্যের স্টক খাতা", en: "Item stock ledger" },
   { id: "valuation", bn: "স্টকের দাম", en: "Stock value" },
   { id: "locations", bn: "র‍্যাক / ব্রাঞ্চ", en: "Rack / branch" },
@@ -48,6 +52,36 @@ const KIND_LABEL = {
   adjustment: ["স্টক সমন্বয়", "Stock adjustment"], warranty: ["ওয়ারেন্টি রিপ্লেস", "Warranty replacement"],
 };
 const CLOSED_TRANSFER = new Set([BRANCH_TRANSFER_STATUSES.RECEIVED, BRANCH_TRANSFER_STATUSES.CANCELLED]);
+// One plain sentence per tab so nobody has to guess what a screen is for.
+const TAB_HELP = {
+  onhand: ["এই তারিখ পর্যন্ত প্রতিটি প্রোডাক্ট এখন কতটা হাতে আছে। লাল সারি = স্টক মাইনাস (বিক্রি বা ইস্যু বেশি হয়ে গেছে)। সারিতে ক্লিক করলে ওই প্রোডাক্টের খাতা খোলে।",
+    "How much of each product you hold as at the date. A red row means stock is below zero (more went out than came in). Click a row to open that product's ledger."],
+  moving: ["কোন প্রোডাক্ট দ্রুত বিক্রি হচ্ছে, কোনটা ধীরে, আর কোনটা একেবারেই বিক্রি হচ্ছে না (পড়ে থাকা মাল) - বেছে নেওয়া সময়ের বিক্রির হিসাবে। হাতের মাল বিক্রির হারে কত দিন চলবে সেটাই 'দিন চলবে'।",
+    "Which products sell fast, which sell slowly and which do not sell at all (dead stock) in the chosen period. 'Lasts' is how many days the stock on hand lasts at the period's sales rate."],
+  movement: ["বেছে নেওয়া সময়ে প্রতিটি প্রোডাক্টের মোট কত ঢুকেছে আর কত বেরিয়েছে (ক্রয়, বিক্রয়, রিটার্ন, সমন্বয় সব মিলিয়ে)। 'প্রতিটি ডকুমেন্ট' দিলে বিল ধরে ধরে দেখায়।",
+    "Total quantity in and out per product in the chosen period (purchases, sales, returns, adjustments together). Tick 'Each document' to see it bill by bill."],
+  ledger: ["একটি প্রোডাক্টের শুরু থেকে শেষ পর্যন্ত প্রতিটি ঢোকা-বেরোনো, চলতি ব্যালেন্সসহ। প্রোডাক্ট বাছুন বা অন্য ট্যাবের সারিতে ক্লিক করুন।",
+    "Every movement of one product with a running balance. Choose a product, or click a row on another tab."],
+  valuation: ["হাতে থাকা মালের টাকার মূল্য = পরিমাণ × খরচ দাম। মাইনাস স্টকের মূল্য ধরা হয় না।",
+    "Money value of the stock on hand = quantity x cost price. Negative stock is not valued."],
+  locations: ["ব্রাঞ্চে কত মাল আছে, পথে থাকা ট্রান্সফার, আর র‍্যাক অনুযায়ী মালের জায়গা।",
+    "Stock at branches, transfers still on the way, and where goods sit by rack."],
+  godowns: ["প্রতিটি গোডাউনে কত মাল আছে এবং গোডাউন থেকে গোডাউনে মাল সরানো।", "Stock in each godown, and moving goods from one godown to another."],
+  expiry: ["ব্যাচ অনুযায়ী মেয়াদ - কোন ব্যাচের মেয়াদ শেষ বা শেষ হতে চলেছে।", "Batches by expiry date - which are expired or about to expire."],
+};
+const TAB_HEAD = {
+  onhand: ["হাতে স্টক - প্রতিটি প্রোডাক্ট কতটা আছে", "Stock on hand - how much of every product"],
+  moving: ["মুভিং আইটেম - কোনটা দ্রুত, কোনটা ধীর, কোনটা বিক্রি নেই", "Moving Item - fast, slow and not-moving products"],
+  movement: ["স্টক ইন-আউট - কী ঢুকেছে, কী বেরিয়েছে", "Stock in-out - what came in and what went out"],
+  ledger: ["পণ্যের স্টক খাতা - একটি প্রোডাক্ট, বিল ধরে ধরে", "Item stock ledger - one product, bill by bill"],
+  valuation: ["স্টকের দাম - মালে আটকে থাকা টাকা", "Stock value - money tied up in stock"],
+  locations: ["র‍্যাক / ব্রাঞ্চ - মাল কোথায় আছে", "Rack / branch - where the stock sits"],
+  godowns: ["ওয়্যারহাউস / গোডাউন - গোডাউন অনুযায়ী স্টক", "Warehouse / godown - stock in each godown"],
+  expiry: ["ব্যাচের মেয়াদ", "Batch expiry"],
+};
+const MOVING_STATUS = {
+  fast: ["দ্রুত", "Fast", "fast"], medium: ["মাঝারি", "Medium", "medium"], slow: ["ধীর", "Slow", "slow"], dead: ["বিক্রি নেই", "Not moving", "dead"],
+};
 // Summary figures wrap instead of being cut off with an ellipsis.
 const SH_CSS = `
 .sh-kpis { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
@@ -58,6 +92,15 @@ const SH_CSS = `
 .sh-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sh-table tfoot td { font-weight: 700; border-top: 1px solid #7d94b7; background: #f8fafc; }
 .sh-table tr.is-neg td { background: #fef2f2; color: #991b1b; }
+.sh-badge { display: inline-block; min-width: 64px; text-align: center; padding: 1px 8px; border-radius: 10px; font-size: 10.5px; font-weight: 700; }
+.sh-badge.fast { background: #dcfce7; color: #166534; }
+.sh-badge.medium { background: #dbeafe; color: #1e40af; }
+.sh-badge.slow { background: #fef3c7; color: #92400e; }
+.sh-badge.dead { background: #fee2e2; color: #991b1b; }
+.sh-kpis .si-kpi.is-click { cursor: pointer; }
+.sh-kpis .si-kpi.is-on { outline: 2px solid #2f5fa7; outline-offset: -2px; }
+.sh-lbl { font-size: 11px; color: #475569; white-space: nowrap; }
+.sh-help { margin: 2px 6px; padding: 4px 8px; background: #f1f6fd; border: 1px solid #c5d5ea; border-radius: 3px; font-size: 11.5px; color: #1e293b; }
 .sh-table tr.is-link { cursor: pointer; }
 .sh-table tr.is-link:hover td { background: #eef4ff; }
 `;
@@ -75,7 +118,9 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
     if (!isOwner && OWNER_ONLY_TABS.has(tab)) setTab("onhand");
   }, [isOwner, tab]);
   const [asOf, setAsOf] = useState(() => localDay());
-  const [from, setFrom] = useState(monthStart);
+  const [from, setFrom] = useState(() => daysAgo(89));
+  const [movingFilter, setMovingFilter] = useState("");
+  const [sortBy, setSortBy] = useState("name");
   const [to, setTo] = useState(() => localDay());
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -164,9 +209,19 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const codeOf = (id) => productById.get(id)?.code || productById.get(id)?.barcode || "";
 
   // On hand
-  const onHandRows = useMemo(() => (qtyAt ? listed.map((p) => ({ p, qty: qtyAt.get(p.id) || 0 }))
-    .filter((r) => (onlyNegative ? r.qty < 0 : showZero || Math.abs(r.qty) > 1e-9))
-    .sort((a, b) => (b.qty < 0) - (a.qty < 0) || String(a.p.name || "").localeCompare(String(b.p.name || ""))) : []), [qtyAt, listed, onlyNegative, showZero]);
+  const onHandRows = useMemo(() => {
+    if (!qtyAt) return [];
+    const byName = (a, b) => String(a.p.name || "").localeCompare(String(b.p.name || ""));
+    const valueOf = (r) => (r.qty > 0 ? r.qty * (avgCost.get(r.p.id) || 0) : 0);
+    const sorter = sortBy === "neg" ? (a, b) => (b.qty < 0) - (a.qty < 0) || byName(a, b)
+      : sortBy === "qtyDesc" ? (a, b) => b.qty - a.qty || byName(a, b)
+        : sortBy === "valueDesc" ? (a, b) => valueOf(b) - valueOf(a) || byName(a, b)
+          : byName;
+    return listed.map((p) => ({ p, qty: qtyAt.get(p.id) || 0 }))
+      .filter((r) => (onlyNegative ? r.qty < 0 : showZero || Math.abs(r.qty) > 1e-9))
+      .sort(sorter);
+  }, [qtyAt, listed, onlyNegative, showZero, sortBy, avgCost]);
+  const hugeRows = useMemo(() => (qtyAt ? listed.filter((p) => Math.abs(qtyAt.get(p.id) || 0) >= HUGE_QTY) : []), [qtyAt, listed]);
   const negativeCount = useMemo(() => (qtyAt ? listed.filter((p) => (qtyAt.get(p.id) || 0) < 0).length : 0), [qtyAt, listed]);
 
   // Movement
@@ -175,6 +230,18 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const movingRows = useMemo(() => [...byProduct.entries()].map(([id, r]) => ({ id, ...r })).sort((a, b) => b.out - a.out || b.in - a.in), [byProduct]);
   const movementLines = useMemo(() => movementIn.filter((m) => (!from || m.date >= from) && (!to || m.date <= to)), [movementIn, from, to]);
   const badRange = !!(from && to && from > to);
+
+  // Moving Item: judged on every listed product (not only the ones that moved), stock counted as at the end of the period
+  const moveEnd = to || localDay();
+  const movingCost = useMemo(() => (tab === "moving" && data && canSeeCost ? unitCostsAt(method, products, data.rows, { shopId, upTo: moveEnd }) : new Map()), [tab, data, products, shopId, moveEnd, canSeeCost, method]);
+  const moving = useMemo(() => {
+    if (!movements || tab !== "moving" || badRange) return null;
+    const res = movingItems(listed, movements, onHandAt(products, movements, moveEnd), { from, to: moveEnd, cost: canSeeCost ? movingCost : null });
+    const rank = { fast: 0, medium: 1, slow: 2, dead: 3 };
+    const rows = res.rows.filter((r) => !movingFilter || r.status === movingFilter)
+      .sort((a, b) => rank[a.status] - rank[b.status] || (a.status === "dead" ? b.value - a.value || b.onHand - a.onHand : b.sold - a.sold));
+    return { ...res, shown: rows };
+  }, [movements, tab, badRange, listed, products, moveEnd, from, canSeeCost, movingCost, movingFilter]);
 
   // Item ledger
   const ledgerChoices = useMemo(() => listed.slice(0, 300), [listed]);
@@ -206,6 +273,12 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
       const cols = [codeCol, prodCol, L("ব্র্যান্ড", "Brand"), L("ক্যাটাগরি", "Category"), L("র‍্যাক", "Rack"), L("ইউনিট", "Unit"), qtyCol, ...(canSeeCost ? [`${L("মূল্য", "Value")} (${cur})`] : [])];
       const rows = onHandRows.map(({ p, qty }) => [p.code || p.barcode || "", p.name, p.brand || "", p.category || "", p.rackLocation || "", p.unit || "", qf(qty), ...(canSeeCost ? [qty > 0 ? money(qty * (avgCost.get(p.id) || 0)) : ""] : [])]);
       return { title: `${L("হাতে স্টক", "STOCK ON HAND")} — ${fmtDay(day)}`, cols, rows, num: [6, 7], foot: ["", `${onHandRows.length} ${L("টি প্রোডাক্ট", "products")}`, "", "", "", "", qf(onHandRows.reduce((t, r) => t + r.qty, 0)), ...(canSeeCost ? [money(onHandRows.reduce((t, r) => t + (r.qty > 0 ? r.qty * (avgCost.get(r.p.id) || 0) : 0), 0))] : [])] };
+    }
+    if (tab === "moving") {
+      const list = moving?.shown || [];
+      const cols = [codeCol, prodCol, L("অবস্থা", "Status"), L("বিক্রি", "Sold"), L("কেনা", "Bought"), L("হাতে", "On hand"), L("দিন চলবে", "Lasts (days)"), L("শেষ বিক্রি", "Last sold"), L("কত দিন বিক্রি নেই", "Days since sale"), ...(canSeeCost ? [`${L("মূল্য", "Value")} (${cur})`] : [])];
+      const rows = list.map((r) => [codeOf(r.id), nameOf(r.id), L(MOVING_STATUS[r.status][0], MOVING_STATUS[r.status][1]), qf(r.sold), qf(r.bought), qf(r.onHand), r.cover == null ? "" : String(Math.round(r.cover)), fmtDay(r.lastSold), r.idleDays == null ? "" : String(r.idleDays), ...(canSeeCost ? [money(r.value)] : [])]);
+      return { title: `${L("মুভিং আইটেম", "MOVING ITEMS")} — ${fmtDay(from)} - ${fmtDay(moveEnd)}`, cols, rows, num: [3, 4, 5, 6, 8, ...(canSeeCost ? [9] : [])], foot: ["", `${list.length}`, "", qf(list.reduce((t, r) => t + r.sold, 0)), "", "", "", "", "", ...(canSeeCost ? [money(list.reduce((t, r) => t + r.value, 0))] : [])] };
     }
     if (tab === "movement" && !moveDetail) {
       const cols = [codeCol, prodCol, L("ঢুকেছে", "In"), L("বেরিয়েছে", "Out"), L("নিট", "Net"), L("ডকুমেন্ট", "Docs"), L("শেষ মুভমেন্ট", "Last moved"), L("এখন হাতে", "On hand now")];
@@ -248,11 +321,13 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   };
 
   const openLedger = (id) => { setLedgerId(id); setTab("ledger"); };
-  const kpi = (label, value, color) => (
-    <div className="si-kpi" title={`${label}: ${value}`}><span>{label}</span><b style={{ color }}>{value}</b></div>
+  const kpi = (label, value, color, onClick = null, active = false) => (
+    <div className={`si-kpi${onClick ? " is-click" : ""}${active ? " is-on" : ""}`} title={`${label}: ${value}`} onClick={onClick || undefined}><span>{label}</span><b style={{ color }}>{value}</b></div>
   );
   const usesAsOf = tab === "onhand" || tab === "valuation" || tab === "godowns" || tab === "expiry";
-  const usesRange = tab === "movement" || tab === "ledger";
+  const usesRange = tab === "movement" || tab === "ledger" || tab === "moving";
+  const tabTitle = (() => { const x = TABS.find((t) => t.id === tab); return x ? (bn ? x.bn : x.en) : ""; })();
+  const showMethod = canSeeCost && (tab === "onhand" || tab === "moving" || tab === "valuation" || tab === "godowns");
   const ready = !!movements;
   // batches with their expiry (batchStock.js), only for the products that have batches
   const batchMap = useMemo(() => (data?.rows ? batchStockByProduct(products, stockDocsUpTo(data.rows, day), shopId, new Map()) : new Map()), [data, products, shopId, day]);
@@ -266,9 +341,10 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
       <style>{SI_CSS}</style>
       <style>{SH_CSS}</style>
       <div className="pm-reference-title">
-        <strong> {L("স্টক হাব (মুভিং আইটেম / ওয়্যারহাউস)", "Stock Hub (Moving Item / Warehouse)")}</strong>
+        <strong> {TAB_HEAD[tab] ? L(TAB_HEAD[tab][0], TAB_HEAD[tab][1]) : tabTitle}</strong>
         <span>{usesAsOf ? `${L("পর্যন্ত", "As at")} ${fmtDay(day)}` : usesRange ? `${fmtDay(from) || L("শুরু", "Start")} — ${fmtDay(to) || L("আজ", "Today")}` : L("এখন", "Now")}</span>
       </div>
+      {TAB_HELP[tab] && <div className="sh-help">{L(TAB_HELP[tab][0], TAB_HELP[tab][1])}</div>}
       <div className="si-toolbar">
         <div className="si-pills">
           {visibleTabs.filter((t) => t.id !== "expiry" || hasExpiry || tab === "expiry").map((t) => (
@@ -279,12 +355,15 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
         {canPrint && tab !== "godowns" && tab !== "expiry" && (tab !== "valuation" || canSeeCost) && <button type="button" className="pm-btn pm-btn--primary" onClick={print} disabled={!ready || (tab === "ledger" && !ledger)}> {L("প্রিন্ট", "Print")}</button>}
         {canPrint && tab !== "godowns" && tab !== "expiry" && (tab !== "valuation" || canSeeCost) && <button type="button" className="pm-btn-secondary" onClick={exportCsv} disabled={!ready || (tab === "ledger" && !ledger)}> Excel</button>}
         <button type="button" className="pm-btn-secondary" onClick={() => setTick((v) => v + 1)}> {L("রিফ্রেশ", "Refresh")}</button>
-        {canSeeCost && (
-          <select className="pm-input" style={{ width: 170 }} value={method} disabled={!isOwner || savingMethod} onChange={(e) => setMethod(e.target.value)}
-            title={isOwner ? L("স্টক মূল্যায়ন পদ্ধতি (মালিক)", "Stock valuation method (owner)") : L("স্টক মূল্যায়ন পদ্ধতি - শুধু মালিক বদলাতে পারেন", "Stock valuation method - only the owner can change it")}>
-            <option value="average">{L("মূল্য: গড় খরচ", "Value: average cost")}</option>
-            <option value="fifo">{L("মূল্য: FIFO", "Value: FIFO")}</option>
-          </select>
+        {showMethod && (
+          <>
+            <span className="sh-lbl" title={L("স্টকের টাকার মূল্য কোন খরচ ধরে হিসাব হবে", "Which cost is used to put a money value on the stock")}>{L("মূল্য ধরার নিয়ম:", "Value method:")}</span>
+            <select className="pm-input" style={{ width: 150 }} value={method} disabled={!isOwner || savingMethod} onChange={(e) => setMethod(e.target.value)}
+              title={isOwner ? L("স্টকের টাকার মূল্য গড় খরচে না FIFO-তে হবে (মালিক বদলাতে পারেন; সব রিপোর্টে একই হবে)", "Average cost or FIFO for the money value of stock (the owner can change it; every report follows)") : L("শুধু মালিক বদলাতে পারেন", "Only the owner can change it")}>
+              <option value="average">{L("গড় খরচ", "Average cost")}</option>
+              <option value="fifo">{L("FIFO (আগে কেনা আগে বিক্রি)", "FIFO (first in, first out)")}</option>
+            </select>
+          </>
         )}
       </div>
       {canSeeCost && method === "fifo" && (
@@ -301,8 +380,20 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
             {categories.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         )}
+        {tab === "moving" && (
+          <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={movingFilter} onChange={(e) => setMovingFilter(e.target.value)} title={L("কোন ধরনের প্রোডাক্ট দেখবেন", "Which kind of product to show")}>
+            <option value="">{L("সব অবস্থা", "All kinds")}</option>
+            {Object.keys(MOVING_STATUS).map((k) => <option key={k} value={k}>{L(MOVING_STATUS[k][0], MOVING_STATUS[k][1])}</option>)}
+          </select>
+        )}
         {tab === "onhand" && (
           <>
+            <select className="pm-input" style={{ width: mobile ? "100%" : 170 }} value={sortBy} onChange={(e) => setSortBy(e.target.value)} title={L("সাজানোর নিয়ম", "Sort order")}>
+              <option value="name">{L("সাজান: নাম", "Sort: name")}</option>
+              <option value="neg">{L("সাজান: মাইনাস আগে", "Sort: negative first")}</option>
+              <option value="qtyDesc">{L("সাজান: বেশি পরিমাণ আগে", "Sort: largest qty first")}</option>
+              {canSeeCost && <option value="valueDesc">{L("সাজান: বেশি মূল্য আগে", "Sort: highest value first")}</option>}
+            </select>
             <label className="pm-btn-secondary" style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
               <input type="checkbox" checked={onlyNegative} onChange={(e) => setOnlyNegative(e.target.checked)} /> {L("শুধু মাইনাস", "Negative only")}
             </label>
@@ -338,6 +429,9 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
         )}
         {usesRange && (
           <>
+            <button type="button" className={`pm-btn-secondary${from === daysAgo(29) && to === localDay() ? " is-active" : ""}`} onClick={() => { setFrom(daysAgo(29)); setTo(localDay()); }}>{L("৩০ দিন", "30 days")}</button>
+            <button type="button" className={`pm-btn-secondary${from === daysAgo(89) && to === localDay() ? " is-active" : ""}`} onClick={() => { setFrom(daysAgo(89)); setTo(localDay()); }}>{L("৯০ দিন", "90 days")}</button>
+            <button type="button" className={`pm-btn-secondary${from === daysAgo(364) && to === localDay() ? " is-active" : ""}`} onClick={() => { setFrom(daysAgo(364)); setTo(localDay()); }}>{L("১ বছর", "1 year")}</button>
             <button type="button" className={`pm-btn-secondary${from === monthStart() && to === localDay() ? " is-active" : ""}`} onClick={() => { setFrom(monthStart()); setTo(localDay()); }}>{L("এই মাস", "This month")}</button>
             <button type="button" className={`pm-btn-secondary${!from && !to ? " is-active" : ""}`} onClick={() => { setFrom(""); setTo(""); }}>{L("সব সময়", "All time")}</button>
             <DateField className="pm-input" style={{ width: mobile ? "calc(50% - 2px)" : 120, borderColor: badRange ? "#b91c1c" : undefined }} value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -349,10 +443,17 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
       {ready && (
         <div className="si-kpis sh-kpis">
           {tab === "onhand" && <>
-            {kpi(L("প্রোডাক্ট", "Products"), String(onHandRows.length))}
-            {kpi(L("মোট পরিমাণ", "Total qty"), qf(onHandRows.reduce((t, r) => t + Math.max(0, r.qty), 0)))}
-            {kpi(L("মাইনাস স্টক", "Negative stock"), String(negativeCount), negativeCount ? "#b91c1c" : "#15803d")}
+            {kpi(onlyNegative ? L("মাইনাস প্রোডাক্ট", "Negative products") : showZero ? L("তালিকায় প্রোডাক্ট", "Products listed") : L("স্টকে থাকা প্রোডাক্ট", "Products in stock"), String(onHandRows.length))}
+            {kpi(L("মোট পরিমাণ (সব ইউনিট মিলিয়ে)", "Total qty (all units)"), qf(onHandRows.reduce((t, r) => t + Math.max(0, r.qty), 0)))}
+            {kpi(L("মাইনাস স্টক (ক্লিক করে দেখুন)", "Negative stock (click to filter)"), String(negativeCount), negativeCount ? "#b91c1c" : "#15803d", () => setOnlyNegative((v) => !v), onlyNegative)}
             {canSeeCost && val && kpi(L("স্টকের মূল্য", "Stock value"), `${cur} ${money(val.total)}`, "#15803d")}
+          </>}
+          {tab === "moving" && moving && <>
+            {kpi(L("দ্রুত", "Fast"), String(moving.counts.fast), "#166534", () => setMovingFilter((v) => (v === "fast" ? "" : "fast")), movingFilter === "fast")}
+            {kpi(L("মাঝারি", "Medium"), String(moving.counts.medium), "#1e40af", () => setMovingFilter((v) => (v === "medium" ? "" : "medium")), movingFilter === "medium")}
+            {kpi(L("ধীর", "Slow"), String(moving.counts.slow), "#92400e", () => setMovingFilter((v) => (v === "slow" ? "" : "slow")), movingFilter === "slow")}
+            {kpi(L("বিক্রি নেই (পড়ে থাকা)", "Not moving (dead stock)"), String(moving.counts.dead), moving.counts.dead ? "#b91c1c" : "#15803d", () => setMovingFilter((v) => (v === "dead" ? "" : "dead")), movingFilter === "dead")}
+            {canSeeCost && kpi(L("পড়ে থাকা মালের মূল্য", "Dead stock value"), `${cur} ${money(moving.deadValue)}`, moving.deadValue ? "#b91c1c" : undefined)}
           </>}
           {tab === "movement" && <>
             {kpi(L("যে প্রোডাক্ট নড়েছে", "Products moved"), String(movingRows.length))}
@@ -396,7 +497,64 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
         {mismatch.length > 0 && (
           <div className="si-paid-box is-due">{L(`${mismatch.length}টি প্রোডাক্টের হিসাব প্রোডাক্ট পেজের স্টকের সাথে মেলেনি: ${mismatch.slice(0, 5).map(nameOf).join(", ")}`, `${mismatch.length} product(s) do not agree with the stock on the product screen: ${mismatch.slice(0, 5).map(nameOf).join(", ")}`)}</div>
         )}
+        {tab === "onhand" && hugeRows.length > 0 && (
+          <div className="si-paid-box is-due">{L(
+            `${hugeRows.length}টি প্রোডাক্টের পরিমাণ অস্বাভাবিক বড় (১ কোটি বা বেশি): ${hugeRows.slice(0, 3).map((p) => `${p.name} = ${qf(qtyAt.get(p.id))}`).join(", ")}। সম্ভবত ওপেনিং স্টকে ভুল সংখ্যা বসেছে - প্রোডাক্ট মাস্টারে দেখুন। এতে 'মোট পরিমাণ' ভুল দেখাচ্ছে।`,
+            `${hugeRows.length} product(s) have an unusually large quantity (10 million or more): ${hugeRows.slice(0, 3).map((p) => `${p.name} = ${qf(qtyAt.get(p.id))}`).join(", ")}. Most likely a wrong opening stock - check the Product Master. It also throws off the total quantity.`)}</div>
+        )}
         {!ready && !error && <div className="si-empty">{L("লোড হচ্ছে…", "Loading…")}</div>}
+
+        {ready && tab === "moving" && !badRange && moving && (
+          <fieldset className="pm-panel" style={{ margin: 0 }}>
+            <legend className="pm-panel-legend">{L("মুভিং আইটেম", "Moving Item")} — {fmtDay(moving.period.from)} {L("থেকে", "to")} {fmtDay(moving.period.to)} ({moving.period.days} {L("দিন", "days")})</legend>
+            <div className="si-panel-body" style={tableBox}>
+              <table className="sh-table">
+                <thead><tr>
+                  <th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th><th>{L("অবস্থা", "Status")}</th>
+                  <th className="num" title={L("সময়ের মধ্যে বিক্রি ও ডেলিভারি, সেলস রিটার্ন বাদে", "Sales and deliveries in the period, less sales returns")}>{L("বিক্রি", "Sold")}</th>
+                  {!mobile && <th className="num">{L("কেনা", "Bought")}</th>}
+                  <th className="num">{L("হাতে", "On hand")}</th>
+                  <th className="num" title={L("হাতের মাল এই বিক্রির হারে কত দিন চলবে", "How many days the stock on hand lasts at this sales rate")}>{L("দিন চলবে", "Lasts (days)")}</th>
+                  {!mobile && <th>{L("শেষ বিক্রি", "Last sold")}</th>}
+                  {!mobile && <th className="num">{L("কত দিন বিক্রি নেই", "Days since sale")}</th>}
+                  {canSeeCost && <th className="num">{L("মূল্য", "Value")}</th>}
+                </tr></thead>
+                <tbody>
+                  {moving.shown.map((r) => {
+                    const p = productById.get(r.id);
+                    return (
+                      <tr key={r.id} className={`is-link${r.onHand < 0 ? " is-neg" : ""}`} onClick={() => openLedger(r.id)} title={L("আইটেম লেজার খুলুন", "Open item ledger")}>
+                        <td>{codeOf(r.id)}</td><td>{nameOf(r.id)}</td>
+                        <td><span className={`sh-badge ${r.status}`}>{L(MOVING_STATUS[r.status][0], MOVING_STATUS[r.status][1])}</span></td>
+                        <td className="num" style={{ fontWeight: 700 }}>{r.sold ? qf(r.sold) : "-"}</td>
+                        {!mobile && <td className="num">{r.bought ? qf(r.bought) : "-"}</td>}
+                        <td className="num">{qf(r.onHand)} <span style={{ color: "#64748b" }}>{p?.unit || ""}</span></td>
+                        <td className="num">{r.cover == null ? "-" : Math.round(r.cover)}</td>
+                        {!mobile && <td>{r.lastSold ? fmtDay(r.lastSold) : L("কখনো না", "Never")}</td>}
+                        {!mobile && <td className="num">{r.idleDays == null ? "-" : r.idleDays}</td>}
+                        {canSeeCost && <td className="num">{r.onHand > 0 ? money(r.value) : ""}</td>}
+                      </tr>
+                    );
+                  })}
+                  {!moving.shown.length && <tr><td colSpan={10} className="si-empty">{L("এই বাছাইয়ে কোনো প্রোডাক্ট নেই", "No product in this selection")}</td></tr>}
+                </tbody>
+                {moving.shown.length > 0 && (
+                  <tfoot><tr>
+                    <td colSpan={3}>{L("মোট", "Total")} - {moving.shown.length} {L("টি প্রোডাক্ট", "products")}</td>
+                    <td className="num">{qf(moving.shown.reduce((t, r) => t + r.sold, 0))}</td>
+                    <td colSpan={mobile ? 2 : 5} />
+                    {canSeeCost && <td className="num">{money(moving.shown.reduce((t, r) => t + r.value, 0))}</td>}
+                  </tr></tfoot>
+                )}
+              </table>
+            </div>
+          </fieldset>
+        )}
+        {ready && tab === "moving" && !badRange && moving && (
+          <div className="si-note">{L(
+            `কীভাবে ভাগ হয়: বিক্রি = সময়ের মধ্যে বিক্রি + ডেলিভারি নোট, সেলস রিটার্ন বাদে। দিন চলবে = হাতের মাল ÷ দিনে গড় বিক্রি। দ্রুত = ${MOVING_FAST_DAYS} দিনের মধ্যে ফুরাবে; মাঝারি = ${MOVING_FAST_DAYS + 1} থেকে ${MOVING_SLOW_DAYS} দিন; ধীর = ${MOVING_SLOW_DAYS} দিনের বেশি লাগবে; বিক্রি নেই = মাল আছে কিন্তু এই সময়ে একটাও বিক্রি হয়নি। সময় বাড়ালে বা কমালে ভাগ বদলাবে। স্টকে নেই এবং বিক্রিও নেই এমন প্রোডাক্ট এখানে আসে না।`,
+            `How products are grouped: Sold = sales + delivery notes in the period, less sales returns. Lasts = stock on hand ÷ average sales per day. Fast = runs out within ${MOVING_FAST_DAYS} days; Medium = ${MOVING_FAST_DAYS + 1} to ${MOVING_SLOW_DAYS} days; Slow = more than ${MOVING_SLOW_DAYS} days; Not moving = stock on hand but nothing sold in the period. Change the period and the groups change. Products with no stock and no sale are not listed.`)}</div>
+        )}
 
         {ready && tab === "onhand" && (
           <fieldset className="pm-panel" style={{ margin: 0 }}>
@@ -404,19 +562,28 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
             <div className="si-panel-body" style={tableBox}>
               <table className="sh-table">
                 <thead><tr>
-                  <th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th>{!mobile && <th>{L("ব্র্যান্ড", "Brand")}</th>}{!mobile && <th>{L("র‍্যাক", "Rack")}</th>}
-                  <th className="num">{L("পরিমাণ", "Qty")}</th>{canSeeCost && <th className="num">{L("মূল্য", "Value")}</th>}
+                  <th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th>{!mobile && <th>{L("ব্র্যান্ড", "Brand")}</th>}{!mobile && <th>{L("ক্যাটাগরি", "Category")}</th>}{!mobile && <th>{L("র‍্যাক", "Rack")}</th>}
+                  <th className="num">{L("পরিমাণ", "Qty")}</th>{canSeeCost && <th className="num">{L("গড় খরচ", "Unit cost")}</th>}{canSeeCost && <th className="num">{L("মূল্য", "Value")}</th>}
                 </tr></thead>
                 <tbody>
                   {onHandRows.map(({ p, qty }) => (
                     <tr key={p.id} className={`is-link${qty < 0 ? " is-neg" : ""}`} onClick={() => openLedger(p.id)} title={L("আইটেম লেজার খুলুন", "Open item ledger")}>
-                      <td>{p.code || p.barcode || ""}</td><td>{p.name}</td>{!mobile && <td>{p.brand || ""}</td>}{!mobile && <td>{p.rackLocation || ""}</td>}
+                      <td>{p.code || p.barcode || ""}</td><td>{p.name}</td>{!mobile && <td>{p.brand || ""}</td>}{!mobile && <td>{p.category || ""}</td>}{!mobile && <td>{p.rackLocation || ""}</td>}
                       <td className="num" style={{ fontWeight: 700 }}>{qf(qty)} <span style={{ color: "#64748b", fontWeight: 400 }}>{p.unit || ""}</span></td>
+                      {canSeeCost && <td className="num" style={{ color: qty > 0 && !avgCost.get(p.id) ? "#b45309" : undefined }}>{qty > 0 ? money(avgCost.get(p.id) || 0) : ""}</td>}
                       {canSeeCost && <td className="num">{qty > 0 ? money(qty * (avgCost.get(p.id) || 0)) : ""}</td>}
                     </tr>
                   ))}
-                  {!onHandRows.length && <tr><td colSpan={6} className="si-empty">{onlyNegative ? L("কোনো মাইনাস স্টক নেই", "No negative stock") : L("কিছু নেই", "Nothing")}</td></tr>}
+                  {!onHandRows.length && <tr><td colSpan={9} className="si-empty">{onlyNegative ? L("কোনো মাইনাস স্টক নেই", "No negative stock") : L("কিছু নেই", "Nothing")}</td></tr>}
                 </tbody>
+                {onHandRows.length > 0 && (
+                  <tfoot><tr>
+                    <td colSpan={mobile ? 2 : 5}>{L("মোট", "Total")} - {onHandRows.length} {L("টি প্রোডাক্ট", "products")}</td>
+                    <td className="num">{qf(onHandRows.reduce((t, r) => t + r.qty, 0))}</td>
+                    {canSeeCost && <td />}
+                    {canSeeCost && <td className="num">{money(onHandRows.reduce((t, r) => t + (r.qty > 0 ? r.qty * (avgCost.get(r.p.id) || 0) : 0), 0))}</td>}
+                  </tr></tfoot>
+                )}
               </table>
             </div>
           </fieldset>
@@ -424,7 +591,7 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
 
         {ready && tab === "movement" && !badRange && (
           <fieldset className="pm-panel" style={{ margin: 0 }}>
-            <legend className="pm-panel-legend">{moveDetail ? L("প্রতিটি ডকুমেন্ট", "Each document") : L("মুভিং আইটেম (বেশি বেরিয়েছে আগে)", "Moving items (most out first)")}</legend>
+            <legend className="pm-panel-legend">{moveDetail ? L("প্রতিটি ডকুমেন্ট", "Each document") : L("প্রোডাক্ট অনুযায়ী ইন-আউট (বেশি বেরিয়েছে আগে)", "In-out by product (most out first)")}</legend>
             <div className="si-panel-body" style={tableBox}>
               {!moveDetail ? (
                 <table className="sh-table">
@@ -587,7 +754,7 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
         )}
       </div>
       <div className="si-statusbar">
-        {ready && <span>{L("প্রোডাক্ট", "Products")} <b>{listed.length}</b></span>}
+        {ready && <span>{L("প্রোডাক্ট মাস্টারে প্রোডাক্ট", "Products in master")} <b>{listed.length}</b></span>}
         {ready && <span>{L("মুভমেন্ট লাইন", "Movement lines")} <b>{movements.length}</b></span>}
         <span>{L("উইন্ডোতে ফিরলে নিজে থেকে রিফ্রেশ হয়", "Refreshes automatically when you come back to the window")}</span>
       </div>

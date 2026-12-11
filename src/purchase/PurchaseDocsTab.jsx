@@ -5,7 +5,7 @@ import { DocDateRange, DocKindSwitch } from "../components/DocListFilters.jsx";
 import { inDateRange } from "../utils/docStatusFilter.js";
 import { siUnitOptionsFor } from "../sales-invoice/salesInvoiceShared.js";
 import { ProductNameLookup, ProductCodeLookup } from "../sales-invoice/ProductLookupInputs.jsx";
-import { offlineCreate, offlinePatch, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
+import { offlineCreate, offlineGetById, offlinePatch, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
 import { subscribeShopCollection } from "../offline/realtimeSync";
 import { printWithSettings } from "../print/printSettings.js";
 import WhatsAppButton from "../share/WhatsAppButton.jsx";
@@ -23,7 +23,11 @@ import { loadDocPrintOptions } from "../print/docPrintOptions.js";
 import { purchaseDocHtml } from "./purchaseDocPrint.js";
 import DocPrintOptionsWindow from "../print/DocPrintOptionsWindow.jsx";
 import { nsq } from "../utils/productSearch";
-import { orderLines, orderProgress, billOfReceipt, docTotals, pendingProductCount, orderLineKey, applyBackorderToOrder, backorderItemsFromShortage } from "./purchaseDocs.js";
+import { orderLines, orderProgress, billOfReceipt, docTotals, pendingProductCount, orderLineKey, applyBackorderToOrder, backorderItemsFromShortage, orderDifferences, differenceLines } from "./purchaseDocs.js";
+import { approvalLimitOf, approvalOf, approvalOnCreate, approvalOnEdit, decisionPatch, orderIsReleased, releaseBlockReason } from "./poApproval.js";
+import { poEmailParts } from "./poMessage.js";
+import { customerEmail, mailtoUrl } from "../share/reminderChannels.js";
+import { openLink } from "../utils/openLink.js";
 import DateField from "../components/DateField.jsx";
 import { useFormSaveShortcut, useFindShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintFind, hintSave } from "../utils/desktopFormShortcuts.js";
@@ -66,8 +70,9 @@ const STATUS = {
   cancelled: ["বাতিল", "Cancelled", "#6b7280"],
 };
 
-export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], vendors = [], toast, shopName = "", cur = "AED", makeNo, leaveGuard = null, incoming = null, onIncomingHandled, onMakePurchase, onMakeReceipt, wideDesktop = false, onOpenRelatedTab = null }) {
+export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], vendors = [], toast, shopName = "", cur = "AED", makeNo, leaveGuard = null, incoming = null, onIncomingHandled, onMakePurchase, onMakeReceipt, wideDesktop = false, onOpenRelatedTab = null, shop = null }) {
   const bn = lang === "bn";
+  const approvalLimit = approvalLimitOf(shop);
   const L = (b, e) => (bn ? b : e);
   const K = KIND[kind];
   const T = (key) => K[key][bn ? 0 : 1];
@@ -149,7 +154,14 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
   };
   const badge = (r) => {
     const [b, e, c] = STATUS[stateOf(r)] || STATUS.open;
-    return <span className="si-badge"style={{ color: c }}>{bn ? b : e}</span>;
+    const ap = isPO && r.status !== "cancelled" ? approvalOf(r) : "none";
+    return (
+      <>
+        <span className="si-badge"style={{ color: c }}>{bn ? b : e}</span>
+        {ap === "pending" && <span className="si-badge"style={{ color: "#b45309", marginLeft: 4 }}>{L("অনুমোদন বাকি", "Needs approval")}</span>}
+        {ap === "rejected" && <span className="si-badge"style={{ color: "#b91c1c", marginLeft: 4 }}>{L("অনুমোদন হয়নি", "Rejected")}</span>}
+      </>
+    );
   };
 
   const emptyForm = () => ({ date: localDay(), extra: "", refNo: "", vendorId: "", vendorName: "", vendorMobile: "", note: "", purchaseOrderId: "", purchaseOrderNo: "" });
@@ -266,6 +278,21 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
       lineTotal: parseFloat((n2(l.qty) * n2(l.unitCost) * (1 + (isPO ? n2(l.taxPerc) : 0) / 100)).toFixed(2)),
     }));
     const totals = docTotals(items, isPO);
+    // A goods received note made from an order is checked against it before it is saved.
+    if (!isPO && form.purchaseOrderId) {
+      let order = null;
+      try { const rec = await offlineGetById("purchaseOrders", form.purchaseOrderId); order = rec ? { ...(rec.data || rec), id: form.purchaseOrderId } : null; } catch { order = null; }
+      if (order && !orderIsReleased(order)) return toast?.(releaseBlockReason(order, bn), "err");
+      if (order) {
+        const diffs = orderDifferences(order, items, { purchaseInvoices: bills, goodsReceipts: rows, excludeGrnId: editId || "" });
+        const warn = diffs.filter((d) => d.level === "warn");
+        if (warn.length) {
+          const info = diffs.filter((d) => d.level === "info");
+          const text = [...differenceLines(warn, bn), ...(info.length ? ["", L("তথ্য:", "For information:"), ...differenceLines(info, bn)] : [])].join("\n");
+          if (!window.confirm(L(`${order.orderNo || form.purchaseOrderNo} অর্ডারের সাথে মিলছে না:\n\n${text}\n\nতবুও সেভ করবেন?`, `This does not match order ${order.orderNo || form.purchaseOrderNo}:\n\n${text}\n\nSave anyway?`))) return;
+        }
+      }
+    }
     setSaving(true);
     try {
       const nowIso = new Date().toISOString();
@@ -277,13 +304,13 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
       let saved;
       if (editId) {
         const prior = rows.find((r) => r.id === editId);
-        const res = await offlineUpdate(K.col, editId, { ...prior, ...base, updatedAt: nowIso, updatedBy: user?.uid || "" });
+        const res = await offlineUpdate(K.col, editId, { ...prior, ...base, ...(isPO ? approvalOnEdit(prior, totals.grand, approvalLimit, { isOwner }) : {}), updatedAt: nowIso, updatedBy: user?.uid || "" });
         saved = { ...res.data, id: editId };
         setRows((list) => list.map((r) => (r.id === editId ? saved : r)));
         logAudit({ shopId, user, profile, action: "edit", collection: K.col, docId: editId, docNo: noOf(saved), amount: saved.grandTotal, note: saved.vendorName });
       } else {
         const no = await makeNo(K.serial, K.prefix, rows.map(noOf));
-        const payload = { ...base, [K.noKey]: no, status: isPO ? "open" : "confirmed", createdAt: nowIso, createdBy: user?.uid || "", createdByName: profile?.personName || "" };
+        const payload = { ...base, [K.noKey]: no, status: isPO ? "open" : "confirmed", ...(isPO ? approvalOnCreate(totals.grand, approvalLimit, { isOwner }) : {}), createdAt: nowIso, createdBy: user?.uid || "", createdByName: profile?.personName || "" };
         const res = await offlineCreate(K.col, payload);
         saved = { ...res.data, id: res.documentId };
         setRows((list) => [saved, ...list.filter((r) => r.id !== saved.id)]);
@@ -317,6 +344,37 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
       toast?.(` ${e?.message || e}`, "err");
     }
   };
+  // The owner decides an order that is above the approval limit.
+  const decide = async (r, action) => {
+    if (!isOwner || !isPO) return;
+    let note = "";
+    if (action === "reject") {
+      const reason = window.prompt(L("অনুমোদন না করার কারণ (ঐচ্ছিক):", "Reason for rejecting (optional):"), "");
+      if (reason === null) return;
+      note = reason;
+    } else if (!window.confirm(L(`${noOf(r)} (${cur} ${fm(r.grandTotal)}) অনুমোদন করবেন?`, `Approve ${noOf(r)} (${cur} ${fm(r.grandTotal)})?`))) return;
+    try {
+      const nowIso = new Date().toISOString();
+      const patch = { ...decisionPatch(action, { uid: user?.uid || "", name: profile?.personName || "", nowIso, note }), updatedAt: nowIso, updatedBy: user?.uid || "" };
+      await offlinePatch(K.col, r.id, patch, r);
+      const updated = { ...r, ...patch };
+      setRows((list) => list.map((x) => (x.id === r.id ? updated : x)));
+      setSel(updated);
+      logAudit({ shopId, user, profile, action: action === "approve" ? "approved" : "rejected", collection: K.col, docId: r.id, docNo: noOf(r), amount: r.grandTotal, note: [r.vendorName, note].filter(Boolean).join(" - ") });
+      toast?.(action === "approve" ? L(`${noOf(r)} অনুমোদিত`, `${noOf(r)} approved`) : L(`${noOf(r)} অনুমোদন হয়নি`, `${noOf(r)} rejected`), action === "approve" ? undefined : "err");
+      if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
+    } catch (e) {
+      toast?.(` ${e?.message || e}`, "err");
+    }
+  };
+  const emailOrder = (r) => {
+    const v = vendors.find((x) => x.id === r.vendorId);
+    const to = customerEmail(v);
+    if (!to) return toast?.(L("এই সাপ্লায়ারের ইমেইল নেই - Vendor Master-এ ইমেইল দিন", "This supplier has no e-mail address - add it in Vendor Master"), "err");
+    const { subject, body } = poEmailParts(r, { shopName, cur, bn });
+    openLink(mailtoUrl(to, subject, body));
+  };
+
   const remove = async (r) => {
     if (!canDelete) return;
     if (!window.confirm(L(`${noOf(r)} একেবারে মুছে ফেলবেন?`, `Delete ${noOf(r)} permanently?`))) return;
@@ -414,11 +472,13 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     if (!inDateRange(r, K.dateKey, dFrom, dTo)) return false;
     if (filter === "pending" && !pendingStates.includes(st)) return false;
     if (filter === "invoiced" && !invoicedStates.includes(st)) return false;
+    if (filter === "approval" && !(st !== "cancelled" && approvalOf(r) === "pending")) return false;
     const q = search.trim().toLowerCase();
     return !q || [noOf(r), r.vendorName, r.note, r.supplierRef, r.purchaseOrderNo, r.sourceOrderNo, r.backorderOrderNo, ...(r.items || []).map((it) => `${it.name} ${it.code || ""}`)].join(" ").toLowerCase().includes(q);
   }), [withState, filter, search, isPO, dFrom, dTo]);
   const liveRows = useMemo(() => withState.filter(({ st }) => st !== "cancelled"), [withState]);
   const pendingCount = useMemo(() => withState.filter(({ st }) => pendingStates.includes(st)).length, [withState, isPO]);
+  const approvalCount = useMemo(() => (isPO ? withState.filter(({ r, st }) => st !== "cancelled" && approvalOf(r) === "pending").length : 0), [withState, isPO]);
   const invoicedCount = useMemo(() => withState.filter(({ st }) => invoicedStates.includes(st)).length, [withState, isPO]);
   const missingCount = useMemo(() => isPO
     ? withState.filter(({ st }) => pendingStates.includes(st)).reduce((n, { r }) => n + pendingProductCount(r, bills, receipts), 0)
@@ -474,7 +534,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                 />
               )}
               <div className="si-pills">
-                {[["active", L("চালু", "Active"), liveRows.length], ["pending", isPO ? L("বাকি আছে", "Pending") : L("বিল হয়নি", "Not billed"), pendingCount], ["invoiced", isPO ? L("ইনভয়েস হয়েছে", "Invoiced") : L("বিল হয়েছে", "Billed"), invoicedCount], ["cancelled", L("বাতিল", "Cancelled"), withState.length - liveRows.length], ["cancelledToo", L("সব (বাতিলসহ)", "All (with cancelled)"), withState.length]].map(([k, label, count]) => (
+                {[["active", L("চালু", "Active"), liveRows.length], ["pending", isPO ? L("বাকি আছে", "Pending") : L("বিল হয়নি", "Not billed"), pendingCount], ["invoiced", isPO ? L("ইনভয়েস হয়েছে", "Invoiced") : L("বিল হয়েছে", "Billed"), invoicedCount], ...(approvalCount > 0 ? [["approval", L("অনুমোদন বাকি", "Needs approval"), approvalCount]] : []), ["cancelled", L("বাতিল", "Cancelled"), withState.length - liveRows.length], ["cancelledToo", L("সব (বাতিলসহ)", "All (with cancelled)"), withState.length]].map(([k, label, count]) => (
                   <button key={k} type="button" className={`pm-btn-secondary${filter === k ? " is-active" : ""}`} onClick={() => setFilter(k)}>{label} ({count})</button>
                 ))}
               </div>
@@ -488,6 +548,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
               <div className="si-kpi"><span>{L("মোট", "Total")}</span><b>{liveRows.length}</b></div>
               <div className="si-kpi"><span>{isPO ? L("মাল বাকি", "Pending") : L("বিল হয়নি", "Not billed")}</span><b style={{ color: "#b45309" }}>{pendingCount}</b></div>
               {isPO && <div className="si-kpi"><span>{L("পাওয়া যায়নি", "Not received")}</span><b style={{ color: "#b45309" }}>{missingCount}</b></div>}
+              {isPO && approvalCount > 0 && <div className="si-kpi"><span>{L("অনুমোদন বাকি", "Needs approval")}</span><b style={{ color: "#b45309" }}>{approvalCount}</b></div>}
               <div className="si-kpi"><span>{isPO ? L("ইনভয়েস হয়েছে", "Invoiced") : L("বিল হয়েছে", "Billed")}</span><b style={{ color: "#15803d" }}>{invoicedCount}</b></div>
               <div className="si-kpi"><span>{L("মূল্য", "Value")}</span><b>{cur} {fm(value)}</b></div>
             </div>
@@ -630,7 +691,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
               <>
                 {stockOfCurrent == null
                   ? <span>{L("স্টক", "Stock")}: …</span>
-                  : <StockBadgeLabel stock={stockOfCurrent} unit={currentProduct.unit} reorderMin={currentProduct.reorderMin} lang={lang} as="span" style={{ fontSize: 12.5 }} />}
+                  : <StockBadgeLabel stock={stockOfCurrent} unit={currentProduct.unit} product={currentProduct} shopId={shopId} shop={shop} lang={lang} as="span" style={{ fontSize: 12.5 }} />}
                 <span title={L("শেষ ক্রয় বিলের দাম (ছাড়ের পর, VAT ছাড়া) ও তারিখ; কেনা না থাকলে Product Master-এর দাম", "Latest purchase bill cost (after discount, excl. VAT) and date; Product Master cost if never bought")}>
                   Lnd. Cost: <span style={{ color: "#1e3a8a" }}>{lastBuyOfCurrent ? `${fm(lastBuyOfCurrent.cost)} (${fmtDay(lastBuyOfCurrent.date)})` : fm(currentProduct.landingCost)}</span>
                 </span>
@@ -824,7 +885,14 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     const remaining = isPO ? pl.filter((l) => l.remaining > 1e-9).map((l) => ({ ...l, qty: l.remaining })) : (r.items || []);
     const nothingIn = isPO ? pl.every((l) => l.received <= 1e-9) : st !== "billed";
     const live = r.status !== "cancelled";
-    const canBill = canManage && live && (isPO ? ["open", "partial"].includes(st) && remaining.length > 0 : st === "confirmed");
+    const released = !isPO || orderIsReleased(r);
+    const canBill = canManage && live && released && (isPO ? ["open", "partial"].includes(st) && remaining.length > 0 : st === "confirmed");
+    const ap = isPO && live ? approvalOf(r) : "none";
+    // What each goods received note / bill made from this order says against the order (a bill made from a received note is the same goods).
+    const diffGroups = isPO ? [
+      ...receipts.filter((g) => g.purchaseOrderId === r.id && g.status !== "cancelled").map((g) => ({ no: g.grnNo, diffs: orderDifferences(r, g.items, { purchaseInvoices: bills, goodsReceipts: receipts, excludeGrnId: g.id }) })),
+      ...bills.filter((p) => p.purchaseOrderId === r.id && !p.goodsReceiptId && p.status !== "cancelled").map((p) => ({ no: p.invoiceNo, diffs: orderDifferences(r, p.items, { purchaseInvoices: bills, goodsReceipts: receipts, excludeBillId: p.id }) })),
+    ] : [];
     const links = linkedDocs(r);
     const t = docTotals(r.items || [], isPO);
     return shell(<>{noOf(r)} {badge(r)}</>, T("title"), (
@@ -843,10 +911,27 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
               {r.backorderOrderNo && <div>{L("পাওয়া যায়নি — নতুন অর্ডার", "Not received — new order")}: <b style={{ color: "#b45309" }}>{r.backorderOrderNo}</b></div>}
               {r.note && <div className="si-muted">{r.note}</div>}
               <div className="si-muted">{L("লিখেছেন", "By")}: {r.createdByName || "—"}</div>
+              {ap === "pending" && <div style={{ gridColumn: "1 / -1", color: "#b45309", fontWeight: 700 }}>{releaseBlockReason(r, bn)}{approvalLimit > 0 ? ` (${L("সীমা", "limit")} ${cur} ${fm(approvalLimit)})` : ""}</div>}
+              {ap === "rejected" && <div style={{ gridColumn: "1 / -1", color: "#b91c1c", fontWeight: 700 }}>{releaseBlockReason(r, bn)}{r.rejectedByName ? ` - ${r.rejectedByName}` : ""}</div>}
+              {ap === "approved" && <div style={{ gridColumn: "1 / -1", color: "#15803d" }}>{L("অনুমোদন করেছেন", "Approved by")}: <b>{r.approvedByName || "-"}</b>{r.approvedAt ? ` · ${fmtDay(r.approvedAt)}` : ""}{r.approvalNote ? ` · ${r.approvalNote}` : ""}</div>}
               {links.length > 0 && <div style={{ gridColumn: "1 / -1" }}>{L("যা হয়েছে", "Made from it")}: {links.map((d) => `${d.what} ${d.no} (${fmtDay(d.date)})`).join(" · ")}</div>}
             </div>
           </fieldset>
-          {isPO && remaining.length > 0 && live && (
+          {isPO && diffGroups.length > 0 && (
+            <fieldset className="pm-panel"style={{ margin: 0 }}>
+              <legend className="pm-panel-legend">{L("অর্ডারের সাথে তফাত", "Differences from the order")}</legend>
+              <div className="si-panel-body"style={{ paddingTop: 3 }}>
+                {diffGroups.every((g) => !g.diffs.length) && <div style={{ color: "#15803d" }}>{L("যা এসেছে সব অর্ডারের সাথে মিলছে", "Everything received matches the order")}</div>}
+                {diffGroups.filter((g) => g.diffs.length).map((g) => (
+                  <div key={g.no} style={{ marginBottom: 4 }}>
+                    <b>{g.no}</b>
+                    {differenceLines(g.diffs, bn).map((text, i) => <div key={i} style={{ color: g.diffs[i].level === "warn" ? "#b91c1c" : "#64748b", paddingLeft: 10 }}>{text}</div>)}
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {isPO && remaining.length > 0 && live && released && (
             <div className="si-hint"style={{ color: "#b45309", fontWeight: 700 }}>
               {L("যে পণ্য আসেনি, «পাওয়া যায়নি» টিক দিন — তারপর ইনভয়েস করুন। টিক দেওয়া পণ্য আলাদা অর্ডারে যাবে।", "Tick “Not received” on products that did not arrive, then invoice. Ticked products go to a new purchase order.")}
               {notGot.size > 0 ? ` · ${notGot.size} ${L("টি টিক দেওয়া", "ticked")}` : ""}
@@ -902,7 +987,11 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
           <button type="button"className="pm-btn-secondary"onClick={backToList}>← {L("তালিকা", "List")}</button>
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => print(r)}> {L("প্রিন্ট", "Print")}</button>}
           {canPrint && <button type="button"className="pm-btn-secondary"onClick={() => setPrintOptOpen(true)}> {L("প্রিন্ট অপশন", "Print Options")}</button>}
-          {canPrint && r.status !== "cancelled" && <WhatsAppButton lang={lang} toast={toast} className="pm-btn-secondary" build={() => docWhatsApp(r)} />}
+          {canPrint && r.status !== "cancelled" && released && <WhatsAppButton lang={lang} toast={toast} className="pm-btn-secondary" build={() => docWhatsApp(r)} />}
+          {canPrint && isPO && r.status !== "cancelled" && released && <button type="button"className="pm-btn-secondary"onClick={() => emailOrder(r)}> {L("ইমেইল", "E-mail")}</button>}
+          {isPO && isOwner && ap === "pending" && <button type="button"className="pm-btn pm-btn--primary"onClick={() => decide(r, "approve")}> {L("অনুমোদন", "Approve")}</button>}
+          {isPO && isOwner && ap === "pending" && <button type="button"className="pm-btn-secondary pm-btn--danger"onClick={() => decide(r, "reject")}> {L("অনুমোদন নয়", "Reject")}</button>}
+          {isPO && isOwner && ap === "rejected" && <button type="button"className="pm-btn-secondary"onClick={() => decide(r, "approve")}> {L("তবুও অনুমোদন", "Approve anyway")}</button>}
           {canBill && isPO && onMakeReceipt && <button type="button"className="pm-btn"onClick={() => onMakeReceipt({ ...r, docNo: noOf(r) }, forBill(remaining))}> {L("মাল গ্রহণ করুন", "Receive Goods")}</button>}
           {canBill && onMakePurchase && <button type="button"className="pm-btn pm-btn--primary"onClick={() => billFromOrder(r, remaining)}> {notGot.size ? L("ইনভয়েস + বাকি অর্ডার", "Invoice + leftover order") : L("পারচেজ বিল বানান", "Make Purchase Bill")}</button>}
           <span className="si-toolbar-gap" />

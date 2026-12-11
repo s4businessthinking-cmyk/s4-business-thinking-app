@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { branchStock, itemLedger, movementByProduct, onHandAt, productMatches, stockMovements, valuation } from "./stockHub.js";
+import { branchStock, itemLedger, movementByProduct, movingItems, onHandAt, productMatches, stockMovements, valuation } from "./stockHub.js";
 
 const S = "s1";
 const products = [
@@ -115,4 +115,35 @@ test("BW07: replaced warranty movement carries claim locationId for godown stock
   assert.equal(hit.locationId, "gA");
   assert.equal(hit.qtyIn, 1);
   assert.equal(hit.kind, "warranty");
+});
+
+test("moving item: fast, medium, slow by days of cover; dead = stock but nothing sold; idle days from the last sale", () => {
+  const all = [...products, { id: "p4", code: "D-400", name: "Old Gasket", openingStock: 5, unit: "Pcs" }, { id: "p5", name: "Empty", openingStock: 0 }];
+  const qty = onHandAt(all, mv, "2026-10-31");
+  const r = movingItems(all, mv, qty, { from: "2026-10-01", to: "2026-10-31", cost: new Map([["p4", 2], ["p1", 4]]) });
+  const by = new Map(r.rows.map((x) => [x.id, x]));
+  // p3: sold 3, 1 left, 31 days -> about 10 days of cover
+  assert.equal(by.get("p3").status, "fast");
+  // p2: sold 4 on the delivery note (the bill over it moves nothing), 8 left -> 62 days
+  assert.deepEqual([by.get("p2").sold, by.get("p2").status], [4, "medium"]);
+  // p1: sold 7, 1 returned = 6, 26 left -> 134 days
+  assert.deepEqual([by.get("p1").sold, by.get("p1").status, by.get("p1").lastSold, by.get("p1").idleDays], [6, "slow", "2026-10-05", 26]);
+  // p4 has stock and no sale; p5 has neither and is not listed
+  assert.deepEqual([by.get("p4").status, by.get("p4").value, by.get("p4").lastSold], ["dead", 10, ""]);
+  assert.equal(by.has("p5"), false);
+  assert.deepEqual(r.counts, { fast: 1, medium: 1, slow: 1, dead: 1 });
+  assert.equal(r.deadValue, 10);
+  assert.equal(r.period.days, 31);
+});
+
+test("moving item: a sale before the period still sets the last sale date; selling out is fast", () => {
+  const prods = [{ id: "a", name: "A", openingStock: 0 }, { id: "b", name: "B", openingStock: 3 }];
+  const m = [
+    { date: "2026-01-10", kind: "sale", productId: "b", qtyIn: 0, qtyOut: 1 },
+    { date: "2026-10-02", kind: "sale", productId: "a", qtyIn: 0, qtyOut: 2 },
+  ];
+  const r = movingItems(prods, m, new Map([["a", 0], ["b", 2]]), { from: "2026-10-01", to: "2026-10-31" });
+  const by = new Map(r.rows.map((x) => [x.id, x]));
+  assert.deepEqual([by.get("a").status, by.get("a").cover], ["fast", 0]);
+  assert.deepEqual([by.get("b").status, by.get("b").lastSold, by.get("b").idleDays], ["dead", "2026-01-10", 294]);
 });

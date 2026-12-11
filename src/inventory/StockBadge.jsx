@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 import { computeStockMap, loadInvoiceRows } from "./stockFromInvoices";
 import { invoiceRowsCacheGen, subscribeInvoiceRowsCache } from "./stockRowsCache.js";
 import { stockBadgeParts } from "./stockBadgeParts.js";
+import { useReorderPoint } from "./useReorderPoint.js";
 
-export function StockBadgeLabel({ stock, extraQty = 0, unit = "Pcs", reorderMin = 0, lang, as = "div", style }) {
-  const { color, over } = stockBadgeParts(stock, extraQty, reorderMin);
+// Pass the product (with shopId and shop) so an automatic product is judged by its sales-based level;
+// without a product, reorderMin is used as typed.
+export function StockBadgeLabel({ stock, extraQty = 0, unit = "Pcs", reorderMin = 0, product = null, shopId = "", shop = null, lang, as = "div", style }) {
+  const productLevel = useReorderPoint(product, shopId, shop);
+  const { color, over } = stockBadgeParts(stock, extraQty, product ? productLevel : reorderMin);
   const Tag = as;
   return (
     <Tag style={{ fontSize: 11, fontWeight: 800, color, marginTop: as === "div" ? 4 : 0, ...style }}>
@@ -15,7 +19,7 @@ export function StockBadgeLabel({ stock, extraQty = 0, unit = "Pcs", reorderMin 
 }
 
 // Current stock of one product, from the same invoice-based calculation the PC forms use.
-export default function StockBadge({ product, products, shopId, refreshKey, lang, extraQty = 0 }) {
+export default function StockBadge({ product, products, shopId, shop = null, refreshKey, lang, extraQty = 0 }) {
   const [stock, setStock] = useState(null);
   const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
   const productId = product?.id || null;
@@ -43,7 +47,9 @@ export default function StockBadge({ product, products, shopId, refreshKey, lang
       stock={stock}
       extraQty={extraQty}
       unit={product.unit}
-      reorderMin={product.reorderMin}
+      product={product}
+      shopId={shopId}
+      shop={shop}
       lang={lang}
     />
   );

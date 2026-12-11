@@ -33,8 +33,8 @@ test("min 5 with 3 in stock is listed; 10 in stock is not; no level is never lis
 test("CSV and copy text match the list", () => {
   const rows = lowStockRows(products, stock);
   const csv = reorderRows(rows);
-  assert.deepEqual(csv[0], ["Code", "Product", "Brand", "Category", "Rack", "Unit", "In stock", "Reorder level", "Max level", "Reorder qty", "Suggested buy"]);
-  assert.deepEqual(csv.find((r) => r[0] === "A1"), ["A1", "Air Filter", "", "", "", "Pcs", "3", "5", "", "", "2"]);
+  assert.deepEqual(csv[0], ["Code", "Product", "Brand", "Category", "Rack", "Unit", "In stock", "On order", "Reorder level", "Max level", "Reorder qty", "Days left", "Supplier", "Suggested buy"]);
+  assert.deepEqual(csv.find((r) => r[0] === "A1"), ["A1", "Air Filter", "", "", "", "Pcs", "3", "", "5", "", "", "", "", "2"]);
   assert.equal(csv.length, rows.length + 1);
   const text = reorderText(rows, { shopName: "Gulf Parts", day: "2026-11-25" });
   assert.equal(text.split("\n")[2], "2. Air Filter [A1] - stock 3 Pcs, buy 2");

@@ -109,7 +109,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       )}
       {tab==="dashboard"&&(isOwner||can("viewProducts"))&&(
         <ReorderAlertCard
-          products={products} shopId={shopId} lang={lang} s={s}
+          products={products} shopId={shopId} lang={lang} s={s} shop={localShop} vendors={vendors}
           wrapStyle={isDesktop?s.desktopPanel:s.panel}
           onOpenProducts={()=>setTab("products")}
           onOpenList={(isOwner||can("viewProducts")||can("stockAdjust"))?()=>setTab("reorderAlerts"):null}
@@ -175,6 +175,8 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
             onPrintBarcodes={(isOwner||can("printProducts")) ? printProductBarcodes : undefined}
             notify={(message,kind)=>toast(message, kind==="err"?"err":"ok")}
             lang={lang}
+            vendors={vendors}
+            shop={localShop}
           />
         </div>
       )}
@@ -356,7 +358,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {(tab==="purchaseOrder"||tab==="goodsReceipt")&&(isOwner||can("managePurchase"))&&(
         <PurchaseDocsTab key={tab} kind={tab==="purchaseOrder"?"po":"grn"} lang={lang} shopId={shopId} user={user} profile={profile}
           isOwner={isOwner} canManage={isOwner||can("managePurchase")} canDelete={isOwner||can("deletePurchase")} canPrint={isOwner||can("printPurchase")} products={products} vendors={vendors} toast={toast}
-          wideDesktop={windowWidth >= 1100}
+          shop={localShop} wideDesktop={windowWidth >= 1100}
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} makeNo={makeShopNo} leaveGuard={billLeaveGuard}
           incoming={tab==="goodsReceipt"?grnIncoming:null} onIncomingHandled={()=>setGrnIncoming(null)}
           onMakePurchase={(k,doc,lines)=>{ setPurchaseSource({ kind:k, doc, lines, at:Date.now() }); setTabState("purchase"); }}
@@ -659,7 +661,9 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           shop={localShop} user={user} profile={profile} isOwner={isOwner} canMove={isOwner||can("stockAdjust")} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} />
       )}
       {tab==="reorderAlerts"&&((isOwner&&ownerUnlocked)||(!isOwner&&(can("viewProducts")||can("stockAdjust"))))&&(
-        <ReorderReport lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} toast={toast} canPrint={isOwner||can("printStock")}
+        <ReorderReport lang={lang} shopId={shopId} products={products} vendors={vendors} shop={localShop} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printStock")}
+          user={user} profile={profile} isOwner={isOwner} canCreateOrder={isOwner||can("managePurchase")} makeNo={makeShopNo} onOpenOrders={()=>setTabState("purchaseOrder")}
+          onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))}
           onOpenProduct={(isOwner||can("viewProducts"))?(id)=>handleGlobalSearchNavigate({ kind:"product", id }):null} />
       )}
       {tab==="reorderAlerts"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"স্টক কম / রি-অর্ডার লক করা":"Low Stock / Reorder is locked")}

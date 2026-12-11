@@ -758,7 +758,7 @@ export default function SalesInvoiceDesktopForm({
             <>
               {stockOf == null
                 ? <span> {bn ? "স্টক" : "Stock"}: …</span>
-                : <StockBadgeLabel stock={stockOf} extraQty={stockExtraQty} unit={currentProduct.unit} reorderMin={currentProduct.reorderMin} lang={lang} as="span"style={{ fontSize: 12.5 }} />}
+                : <StockBadgeLabel stock={stockOf} extraQty={stockExtraQty} unit={currentProduct.unit} product={currentProduct} shopId={shopId} shop={shop} lang={lang} as="span"style={{ fontSize: 12.5 }} />}
               <span>MRP: <span style={{ color: "#1e3a8a" }}>{siFmt2(currentProduct.mrp)}</span></span>
               {canSeeCost && (() => {
                 // Lnd. Cost = the latest purchase bill (after discount, VAT left out), with its date.

@@ -111,4 +111,20 @@ describe("capsSavedText", () => {
     assert.equal(out.note, "ABC TRADERS");
   });
 });
+describe("reorder and approval fields", () => {
+  it("keeps the reorder mode and the purchase order approval state as lowercase words", () => {
+    const out = capsSavedText({ name: "air filter", reorderMode: "auto", approval: "pending", approvalNote: "too much", source: "reorder" });
+    assert.equal(out.reorderMode, "auto");
+    assert.equal(out.approval, "pending");
+    assert.equal(out.source, "reorder");
+    assert.equal(out.approvalNote, "TOO MUCH", "the typed reason is ordinary text");
+    assert.equal(capsSavedText({ approvedBy: "uid-ab12", rejectedBy: "uid-cd34" }).approvedBy, "uid-ab12", "a user id is never changed");
+  });
 
+  it("puts values an earlier save wrote in capitals back", () => {
+    const fixed = repairSystemEnums({ reorderMode: "AUTO", approval: "REJECTED", name: "AIR FILTER" });
+    assert.equal(fixed.reorderMode, "auto");
+    assert.equal(fixed.approval, "rejected");
+    assert.equal(fixed.name, "AIR FILTER");
+  });
+});

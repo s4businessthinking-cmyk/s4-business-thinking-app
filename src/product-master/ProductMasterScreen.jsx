@@ -148,6 +148,8 @@ export default function ProductMasterScreen({
   search = "",
   onSearchChange,
   lang = "en",
+  vendors = [],
+  shop = null,
 }) {
   const [activeModal, setActiveModal] = useState(null);
   const mobileQuery = PM_MOBILE_QUERY;
@@ -574,7 +576,7 @@ export default function ProductMasterScreen({
         />
       )}
       {activeModal === "openingStock" && <OpeningStockModal form={form} upd={upd} notify={notify} onClose={close} />}
-      {activeModal === "reorderLevel" && <ReorderLevelModal form={form} upd={upd} notify={notify} onClose={close} />}
+      {activeModal === "reorderLevel" && <ReorderLevelModal form={form} upd={upd} notify={notify} onClose={close} lang={lang} vendors={vendors} shop={shop} />}
       {activeModal === "rack" && <RackModal form={form} upd={upd} notify={notify} onClose={close} />}
       {activeModal === "defaultDiscount" && <DefaultDiscountModal form={form} upd={upd} notify={notify} onClose={close} />}
       {activeModal === "specification" && <SpecificationModal form={form} upd={upd} notify={notify} onClose={close} />}

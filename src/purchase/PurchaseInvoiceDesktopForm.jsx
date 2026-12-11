@@ -607,7 +607,7 @@ export default function PurchaseInvoiceDesktopForm({
             <>
               {stockOf == null
                 ? <span> {bn ? "স্টক" : "Stock"}: …</span>
-                : <StockBadgeLabel stock={stockOf} unit={currentProduct.unit} reorderMin={currentProduct.reorderMin} lang={lang} as="span"style={{ fontSize: 12.5 }} />}
+                : <StockBadgeLabel stock={stockOf} unit={currentProduct.unit} product={currentProduct} shopId={shopId} shop={shop} lang={lang} as="span"style={{ fontSize: 12.5 }} />}
               <span title={bn ? "শেষ ক্রয় বিলের দাম (ছাড়ের পর, VAT ছাড়া) ও তারিখ; কেনা না থাকলে Product Master-এর দাম" : "Latest purchase bill cost (after discount, excl. VAT) and date; Product Master cost if never bought"}>
                 Lnd. Cost: <span style={{ color: "#1e3a8a" }}>{lastPurchase
                   ? `${piFmt2(lineNetCost(lastPurchase.it))} (${fmtDate(lastPurchase.inv.invoiceDate)})`

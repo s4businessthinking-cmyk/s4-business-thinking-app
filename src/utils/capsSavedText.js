@@ -10,6 +10,8 @@ const ENUM_KEYS = new Set([
   "taxapplicable", "profitsource", "partnertype", "stmttype", "sheet", "dir", "tone", "voucherkind",
   // shop settings and journal markers the reports compare to lowercase words
   "nature", "invoicearabic", "stockvaluationmethod", "interestside", "fxkind",
+  // product reorder mode (manual / auto) and purchase order approval state (none / pending / approved / rejected)
+  "reordermode", "approval",
 ]);
 
 // "category" is free text for products but a fixed key for expenses.
@@ -21,7 +23,7 @@ const EXPENSE_CATEGORY_KEYS = new Set([
 
 const SKIP_KEY = new Set([
   "id", "uid", "shopid", "owneruid", "localuserid", "documentid", "docid",
-  "createdby", "updatedby", "dispatchedby",
+  "createdby", "updatedby", "dispatchedby", "approvedby", "rejectedby",
   "status", "prevstatus", "chequestatus",
   ...ENUM_KEYS,
   "country", "reason", "source",

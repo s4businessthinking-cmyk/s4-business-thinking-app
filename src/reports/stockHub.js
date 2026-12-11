@@ -124,6 +124,64 @@ export function movementByProduct(movements, { from = "", to = "" } = {}) {
   return m;
 }
 
+// Moving Item: how fast each product sells. "Sold" is what left on sales and delivery notes, less sales returns, inside
+// the period. Cover = days the stock on hand lasts at the period's average daily sale.
+export const MOVING_FAST_DAYS = 30;
+export const MOVING_SLOW_DAYS = 90;
+const dayNo = (iso) => { const [y, m, d] = String(iso || "").slice(0, 10).split("-").map(Number); return y ? Date.UTC(y, (m || 1) - 1, d || 1) / 86400000 : NaN; };
+const daysBetween = (a, b) => { const x = dayNo(a), y = dayNo(b); return Number.isFinite(x) && Number.isFinite(y) ? Math.round(y - x) : NaN; };
+
+/**
+ * products: the products to judge, movements: stockMovements(), qty: Map(productId -> on hand at `to`),
+ * cost: Map(productId -> unit cost) or null. -> { rows, counts, deadValue, period }.
+ * row: { id, sold, bought, docs, onHand, lastSold, idleDays, cover, status, value }, status = fast | medium | slow | dead.
+ * fast: stock lasts up to MOVING_FAST_DAYS; medium: up to MOVING_SLOW_DAYS; slow: longer; dead: stock on hand but nothing sold in the period.
+ * A product with no stock and nothing sold in the period is left out (nothing to judge).
+ */
+export function movingItems(products, movements, qty, { from = "", to = "", cost = null } = {}) {
+  const ids = new Set((products || []).filter((p) => p?.id).map((p) => p.id));
+  const agg = new Map();
+  let first = "";
+  (movements || []).forEach((mv) => {
+    if (!ids.has(mv.productId) || (to && mv.date > to)) return;
+    const a = agg.get(mv.productId) || { sold: 0, returned: 0, bought: 0, docs: 0, lastSold: "" };
+    const inRange = !(from && mv.date < from);
+    if (mv.kind === "sale" || mv.kind === "delivery") {
+      if (mv.qtyOut > 0 && mv.date > a.lastSold) a.lastSold = mv.date;
+      if (inRange) a.sold += mv.qtyOut;
+    } else if (mv.kind === "salesReturn") { if (inRange) a.returned += mv.qtyIn; }
+    else if ((mv.kind === "purchase" || mv.kind === "goodsReceipt") && inRange) a.bought += mv.qtyIn;
+    if (inRange) a.docs += 1;
+    if (!first || mv.date < first) first = mv.date;
+    agg.set(mv.productId, a);
+  });
+  const start = from || first || to;
+  const days = Math.max(1, (daysBetween(start, to) || 0) + 1);
+  const rows = [];
+  const counts = { fast: 0, medium: 0, slow: 0, dead: 0 };
+  let deadValue = 0;
+  (products || []).forEach((p) => {
+    if (!p?.id) return;
+    const a = agg.get(p.id) || { sold: 0, returned: 0, bought: 0, docs: 0, lastSold: "" };
+    const onHand = q4(qty?.get(p.id) || 0);
+    const sold = q4(Math.max(0, a.sold - a.returned));
+    let status = "";
+    let cover = null;
+    if (sold > 0) {
+      cover = onHand > 0 ? q4(onHand / (sold / days)) : 0;
+      status = cover <= MOVING_FAST_DAYS ? "fast" : cover <= MOVING_SLOW_DAYS ? "medium" : "slow";
+    } else if (onHand > 0) status = "dead";
+    if (!status) return;
+    const unit = Number(cost?.get(p.id)) || 0;
+    const value = onHand > 0 ? r2(onHand * unit) : 0;
+    counts[status] += 1;
+    if (status === "dead") deadValue += value;
+    const idle = a.lastSold ? daysBetween(a.lastSold, to || a.lastSold) : null;
+    rows.push({ id: p.id, sold, bought: q4(a.bought), docs: a.docs, onHand, lastSold: a.lastSold, idleDays: Number.isFinite(idle) ? idle : null, cover, status, value });
+  });
+  return { rows, counts, deadValue: r2(deadValue), period: { from: start, to, days } };
+}
+
 /** One product: opening before `from`, the movements inside with a running quantity, closing. */
 export function itemLedger(products, movements, productId, { from = "", to = "" } = {}) {
   const p = (products || []).find((x) => x?.id === productId);
