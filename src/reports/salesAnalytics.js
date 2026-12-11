@@ -78,6 +78,8 @@ export function buildSalesAnalytics(data, filters = {}) {
   const sales = allSales.filter((inv) => inRange(dayOf(inv.invoiceDate), from, to) && custMatches(inv.customerName, inv.customerMobile) && billMatches(inv));
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netSales: 0 });
+  // employee (salesman) rows: their bills, plus the returns made against their bills (credited to the bill's salesman)
+  const salesmanRow = (key) => () => ({ key, count: 0, amount: 0, net: 0, vat: 0, discount: 0, paid: 0, balance: 0, returns: 0, returnsVat: 0, returnsCount: 0, netSales: 0, avgBill: 0 });
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
   // customer x product: the same line shares as the product view, so a customer's cells add up to their net
   const byCustomerProduct = new Map();
@@ -105,7 +107,11 @@ export function buildSalesAnalytics(data, filters = {}) {
     bump(byCustomer, custKey, () => ({ key: custKey, name: cust, count: 0, amount: 0, net: 0, balance: 0 }), (row) => { count(row); if (!lineFilter) row.balance = r2(row.balance + Math.max(0, n(inv.balanceDue))); });
     bump(byMethod, inv.paymentMethod || "-", () => ({ key: inv.paymentMethod || "-", count: 0, amount: 0, net: 0 }), count);
     const sm = salesmanOf(inv) || "-";
-    bump(bySalesman, sm, () => ({ key: sm, count: 0, amount: 0, net: 0 }), count);
+    bump(bySalesman, sm, salesmanRow(sm), (row) => {
+      count(row);
+      row.vat = r2(row.vat + tax);
+      if (!lineFilter) { row.discount = r2(row.discount + n(inv.totalDiscount)); row.paid = r2(row.paid + n(inv.amountPaid)); row.balance = r2(row.balance + Math.max(0, n(inv.balanceDue))); }
+    });
     const d = dayOf(inv.invoiceDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { count(row); row.vat = r2(row.vat + tax); });
 
@@ -158,6 +164,8 @@ export function buildSalesAnalytics(data, filters = {}) {
       tax = n(ret.totalVat);
     }
     returnsTotal += total; returnsVat += tax; returnsCount += 1;
+    const rsm = (bill && salesmanOf(bill)) || "-";
+    bump(bySalesman, rsm, salesmanRow(rsm), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); row.returnsCount += 1; });
     costLines.forEach((it) => {
       const c = costOfLine(it);
       returnsCost += c.cost;
@@ -166,6 +174,12 @@ export function buildSalesAnalytics(data, filters = {}) {
     });
     const d = dayOf(ret.returnDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); });
+  });
+  // each employee's net sales the P&L way, so their rows add up to the KPI; money on the bill is not shown under a product filter
+  bySalesman.forEach((row) => {
+    row.netSales = r2(row.net - (row.returns - row.returnsVat));
+    row.avgBill = row.count ? r2(row.amount / row.count) : 0;
+    if (lineFilter) { row.discount = null; row.paid = null; row.balance = null; }
   });
   // net sales of each period, the P&L way (the period rows then add up to the KPI)
   byPeriod.forEach((row) => { row.netSales = r2(row.net - (row.returns - row.returnsVat)); });

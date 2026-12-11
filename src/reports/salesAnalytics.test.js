@@ -66,7 +66,8 @@ test("breakdowns: customer, method, salesman, period", () => {
   const a = buildSalesAnalytics(data, NOV);
   assert.deepEqual(a.byCustomer.map((c) => [c.name, c.amount, c.balance]), [["Star Garage", 283.5, 183.5], ["Al Noor", 105, 0]]);
   assert.deepEqual(a.byMethod.map((m) => [m.key, m.count]), [["credit", 1], ["cash", 1]]);
-  assert.deepEqual(a.bySalesman.map((m) => m.key), ["Karim", "Rafiq"]);
+  // the return r1 has no bill, so it sits on a "-" row with no bills of its own (the rows still add up to the KPIs)
+  assert.deepEqual(a.bySalesman.map((m) => [m.key, m.count, m.returns]), [["Karim", 1, 0], ["Rafiq", 1, 0], ["-", 0, 31.5]]);
   assert.equal(a.unit, "day");
   // the day of the return gets its own row (returns only)
   assert.deepEqual(a.byPeriod.map((r) => [r.period, r.amount, r.returns]), [["2026-11-02", 105, 0], ["2026-11-15", 283.5, 0], ["2026-11-20", 0, 31.5]]);
@@ -229,4 +230,20 @@ test("margin KPIs tie to the bill rows: cost = bills' cost - returns' cost, marg
     assert.equal(a.kpi.cost.toFixed(2), (billsCost - a.kpi.returnsCost).toFixed(2), JSON.stringify(f));
     assert.equal(a.kpi.margin.toFixed(2), (a.kpi.netSales - a.kpi.cost).toFixed(2), JSON.stringify(f));
   });
+});
+
+test("employee rows: bills, VAT, discount, paid, due, returns on their bills, net sales; rows add up to the KPIs", () => {
+  const r3 = { id: "r3", shopId: S, status: "confirmed", returnDate: "2026-11-21", invoiceId: "a", partyName: "Al Noor", total: 21, totalVat: 1, items: [{ productId: "p2", code: "B-200", name: "Brake Pad", brand: "TRW", amount: 21, vatAmt: 1 }] };
+  const a = buildSalesAnalytics({ ...data, salesReturns: [...salesReturns, r3] }, NOV);
+  const rafiq = a.bySalesman.find((s) => s.key === "Rafiq");
+  // SI-1: 105 with 5 VAT, 10 discount, paid; r3 (21 with 1 VAT) is against SI-1
+  assert.deepEqual([rafiq.count, rafiq.amount, rafiq.vat, rafiq.net, rafiq.discount, rafiq.paid, rafiq.balance, rafiq.returns, rafiq.returnsVat, rafiq.returnsCount, rafiq.netSales, rafiq.avgBill],
+    [1, 105, 5, 100, 10, 105, 0, 21, 1, 1, 80, 105]);
+  const karim = a.bySalesman.find((s) => s.key === "Karim");
+  assert.deepEqual([karim.count, karim.amount, karim.balance, karim.paid, karim.netSales], [1, 283.5, 183.5, 100, 270]);
+  const sum = (k) => Math.round(a.bySalesman.reduce((t, r) => t + r[k], 0) * 100) / 100;
+  assert.deepEqual([sum("count"), sum("amount"), sum("vat"), sum("returns"), sum("netSales")], [a.kpi.count, a.kpi.gross, a.kpi.vat, a.kpi.returnsTotal, a.kpi.netSales]);
+  // under a product filter the bill money (discount, paid, due) is not shown
+  const trw = buildSalesAnalytics({ ...data, salesReturns: [...salesReturns, r3] }, { ...NOV, brand: "TRW" }).bySalesman.find((s) => s.key === "Rafiq");
+  assert.deepEqual([trw.discount, trw.paid, trw.balance, trw.amount, trw.returns], [null, null, null, 42, 21]);
 });
