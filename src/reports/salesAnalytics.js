@@ -79,6 +79,8 @@ export function buildSalesAnalytics(data, filters = {}) {
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netSales: 0 });
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
+  // customer x product: the same line shares as the product view, so a customer's cells add up to their net
+  const byCustomerProduct = new Map();
   const invoices = [];
   let gross = 0, vat = 0, discount = 0, paid = 0, balance = 0, qty = 0, cost = 0, estimatedLines = 0, unknownLines = 0;
   const firstDate = sales.reduce((d, inv) => (!d || dayOf(inv.invoiceDate) < d ? dayOf(inv.invoiceDate) : d), "");
@@ -123,6 +125,7 @@ export function buildSalesAnalytics(data, filters = {}) {
       const b = brandOf(it) || "-", c = catOf(it) || "-";
       bump(byBrand, b, () => ({ key: b, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(byCategory, c, () => ({ key: c, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
+      bump(byCustomerProduct, `${custKey}\t${key}`, () => ({ customer: custKey, product: key, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
     });
     qty += lineQty;
     cost += billCost;
@@ -188,5 +191,6 @@ export function buildSalesAnalytics(data, filters = {}) {
     byCategory: [...byCategory.values()].sort(byNet),
     byMethod: [...byMethod.values()].sort(byAmount),
     bySalesman: [...bySalesman.values()].sort(byAmount),
+    byCustomerProduct: [...byCustomerProduct.values()],
   };
 }
