@@ -10,6 +10,8 @@ import { saveTextFile } from "../utils/saveTextFile.js";
 import { r2 } from "./reportFilters.js";
 import { buildPurchaseAnalytics } from "./purchaseAnalytics.js";
 import DateField from "../components/DateField.jsx";
+import { payMethodLabel } from "./payLabels.js";
+import { PI_PAY_METHODS } from "../purchase/purchaseShared.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qf = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -27,12 +29,11 @@ const VIEWS = [
   { id: "payment", bn: "পেমেন্ট / ইউজার", en: "Payment / user" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
 ];
-const METHOD_LABEL = { cash: ["নগদ", "Cash"], cheque: ["চেক", "Cheque"], bank_transfer: ["ব্যাংক ট্রান্সফার", "Bank transfer"], card: ["কার্ড", "Card"], credit: ["বাকি", "Credit"] };
 const STATUS_LABEL = { paid: ["পরিশোধিত", "Paid"], partial: ["আংশিক", "Partial"], unpaid: ["বাকি", "Unpaid"] };
-// Summary figures wrap instead of being cut off with an ellipsis.
+// Summary tiles are wide enough for an amount on one line; a long label wraps, the figure never breaks.
 const PA_CSS = `
-.pa-kpis { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
-.pa-kpis .si-kpi b { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.pa-kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.pa-kpis .si-kpi b { flex: 0 0 auto; white-space: nowrap; overflow: visible; text-overflow: clip; font-variant-numeric: tabular-nums; }
 .pa-kpis .si-kpi span { white-space: normal; line-height: 1.25; }
 .pa-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
 .pa-table th { text-align: left; background: #e8eef7; padding: 3px 5px; border-bottom: 1px solid #8797a9; white-space: nowrap; position: sticky; top: 0; z-index: 1; }
@@ -89,7 +90,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const clearFilters = () => { setVendor(""); setItem(""); setBrand(""); setCategory(""); setMethod(""); setUser(""); setStatus(""); };
 
   const pick = (map, k) => { const x = map[k]; return x ? L(x[0], x[1]) : k || "-"; };
-  const methodName = (k) => pick(METHOD_LABEL, k);
+  const methodName = (k) => payMethodLabel(k, { table: PI_PAY_METHODS, bn });
   const statusName = (k) => pick(STATUS_LABEL, k);
   const period = `${from ? fmtDay(from) : L("শুরু", "Start")} — ${to ? fmtDay(to) : L("আজ", "Today")}`;
   const filterLine = [vendor && `${L("সাপ্লায়ার", "Supplier")}: ${vendor}`, item && `${L("প্রোডাক্ট", "Product")}: ${item}`, brand && `${L("ব্র্যান্ড", "Brand")}: ${brand}`,
