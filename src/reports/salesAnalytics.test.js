@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSalesAnalytics, payStatus } from "./salesAnalytics.js";
+import { buildSalesAnalytics, marginOf, payStatus } from "./salesAnalytics.js";
 
 const S = "s1";
 const products = [
@@ -138,4 +138,53 @@ test("the period rows add up to the KPIs, returns included, under any filter", (
     assert.deepEqual([sum("amount"), sum("vat"), sum("net"), sum("returns"), sum("returnsVat"), sum("netSales")], [a.kpi.gross, a.kpi.vat, a.kpi.net, a.kpi.returnsTotal, a.kpi.returnsVat, a.kpi.netSales], JSON.stringify(f));
     assert.equal(a.invoices.reduce((t, r) => t + r.amount, 0).toFixed(2), a.kpi.gross.toFixed(2));
   });
+});
+
+test("margin: cost saved at sale, old lines estimated at today's cost, returns take their cost back", () => {
+  const prods = [
+    { id: "p1", code: "F-100", name: "Oil Filter", brand: "Bosch", unit: "Pcs", averageCost: 4, unitPrices: [{ unit: "Box", factor: 10 }] },
+    { id: "p2", code: "B-200", name: "Brake Pad", brand: "TRW", unit: "Pcs", landingCost: 15 },
+    { id: "p3", code: "Z-1", name: "No Cost", brand: "TRW", unit: "Pcs" },
+  ];
+  const line = (productId, qty, lineTotal, vatAmt, extra = {}) => ({ productId, qty, lineTotal, vatAmt, name: prods.find((p) => p.id === productId)?.name, brand: prods.find((p) => p.id === productId)?.brand, ...extra });
+  const bills = [
+    // net 100 shared 60 / 40; p1 saved at 5, p2 saved before costs were stored -> today's 15, estimated
+    { id: "m1", shopId: S, status: "paid", invoiceNo: "M-1", invoiceDate: "2026-11-02", customerName: "A", grandTotal: 105, totalVat: 5, items: [line("p1", 2, 63, 3, { costAtSale: 5 }), line("p2", 1, 42, 2)] },
+    // one Box of 10 at 3 a piece
+    { id: "m2", shopId: S, status: "confirmed", invoiceNo: "M-2", invoiceDate: "2026-11-05", customerName: "B", grandTotal: 283.5, totalVat: 13.5, items: [line("p1", 1, 315, 15, { unit: "Box", unitFactor: 10, costAtSale: 3 })] },
+    // sold below cost, plus a service line that has no cost
+    { id: "m3", shopId: S, status: "paid", invoiceNo: "M-3", invoiceDate: "2026-11-06", customerName: "C", grandTotal: 30, totalVat: 0, items: [line("p2", 1, 10, 0, { costAtSale: 12 }), { name: "Labour", isService: true, qty: 1, lineTotal: 20, vatAmt: 0 }] },
+    { id: "mx", shopId: S, status: "cancelled", invoiceNo: "M-X", invoiceDate: "2026-11-06", grandTotal: 50, totalVat: 0, items: [line("p1", 1, 50, 0, { costAtSale: 1 })] },
+    { id: "md", shopId: S, status: "draft", invoiceNo: "M-D", invoiceDate: "2026-11-06", grandTotal: 50, totalVat: 0, items: [line("p1", 1, 50, 0, { costAtSale: 1 })] },
+    { id: "mo", shopId: "other", status: "paid", invoiceNo: "O-1", invoiceDate: "2026-11-06", grandTotal: 50, totalVat: 0, items: [line("p1", 1, 50, 0, { costAtSale: 1 })] },
+  ];
+  const rets = [{ id: "mr", shopId: S, status: "confirmed", returnDate: "2026-11-07", invoiceId: "m2", partyName: "B", total: 31.5, totalVat: 1.5, items: [{ productId: "p1", name: "Oil Filter", brand: "Bosch", qty: 1, unit: "Pcs", unitFactor: 1, amount: 31.5, vatAmt: 1.5, costAtSale: 3 }] }];
+  const a = buildSalesAnalytics({ salesInvoices: bills, salesReturns: rets, products: prods }, NOV);
+  const bill = (no) => a.invoices.find((i) => i.no === no);
+  assert.deepEqual([bill("M-1").net, bill("M-1").cost, bill("M-1").margin, bill("M-1").marginPct, bill("M-1").estimated], [100, 25, 75, 75, true]);
+  assert.deepEqual([bill("M-2").cost, bill("M-2").margin, bill("M-2").marginPct, bill("M-2").estimated], [30, 240, 88.89, false]);
+  assert.deepEqual([bill("M-3").net, bill("M-3").cost, bill("M-3").margin, bill("M-3").marginPct], [30, 12, 18, 60]);
+  assert.equal(a.invoices.length, 3);
+  // net sales 418.5 - 31.5 - (18.5 - 1.5) = 370; cost 67 sold - 3 returned = 64; 306 / 370 = 82.70%
+  assert.deepEqual([a.kpi.netSales, a.kpi.salesCost, a.kpi.returnsCost, a.kpi.cost, a.kpi.margin, a.kpi.marginPct, a.kpi.estimatedLines, a.kpi.unknownLines], [370, 67, 3, 64, 306, 82.7, 1, 0]);
+  const p1 = a.byProduct.find((p) => p.productId === "p1"), p2 = a.byProduct.find((p) => p.productId === "p2");
+  assert.deepEqual([p1.qty, p1.net, p1.cost, p1.margin, p1.estimated], [12, 330, 40, 290, false]);
+  // M-3's 30 net is shared with the service line by line net (10 of 30)
+  assert.deepEqual([p2.net, p2.cost, p2.margin, p2.estimated], [50, 27, 23, true]);
+  // a product filter keeps only the matching lines' cost
+  const trw = buildSalesAnalytics({ salesInvoices: bills, salesReturns: rets, products: prods }, { ...NOV, brand: "TRW" });
+  assert.equal(trw.kpi.cost, 27);
+  assert.equal(trw.kpi.returnsCost, 0);
+  // a product with no cost at all is flagged, never guessed
+  const none = buildSalesAnalytics({ salesInvoices: [{ ...bills[2], id: "n1", items: [line("p3", 1, 10, 0)] }], salesReturns: [], products: prods }, NOV);
+  assert.deepEqual([none.kpi.cost, none.kpi.unknownLines, none.invoices[0].unknown], [0, 1, true]);
+  // empty data
+  const empty = buildSalesAnalytics({ salesInvoices: [], salesReturns: [], products: [] }, NOV);
+  assert.deepEqual([empty.kpi.cost, empty.kpi.margin, empty.kpi.marginPct], [0, 0, null]);
+});
+
+test("marginOf: rounding and a zero net", () => {
+  assert.deepEqual(marginOf(100, 66.666), { cost: 66.67, margin: 33.33, marginPct: 33.33 });
+  assert.deepEqual(marginOf(0, 5), { cost: 5, margin: -5, marginPct: null });
+  assert.deepEqual(marginOf(10, 12), { cost: 12, margin: -2, marginPct: -20 });
 });

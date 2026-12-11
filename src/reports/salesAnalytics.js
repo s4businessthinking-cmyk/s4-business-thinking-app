@@ -4,9 +4,13 @@
 // net sales = sales - returns - (VAT on sales - VAT on returns).
 // Product amounts: a bill's net (without VAT) is shared over its lines in proportion to each line's net, so bill
 // discount, adjustment and round off are spread over the lines and product totals add up to the bill totals.
+// Margin: each line's cost is the cost saved on it when the bill was saved (saleCost.js costAtSale x base qty); a line
+// saved before that field existed is valued at the product's cost today and counted as estimated. Service lines and
+// lines without a product have no cost. Returns take their cost back the same way.
 import { n, r2, dayOf, inRange, liveSalesOf, liveReturnsOf } from "./reportFilters.js";
 import { periodUnit } from "./cashFlow.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
+import { lineCostOf } from "./saleCost.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
@@ -15,6 +19,12 @@ const lineNet = (it) => Math.max(0, n(it.lineTotal) - n(it.vatAmt));
 /** Status as the user sees it on the bill list: paid, partial or unpaid. */
 export const payStatus = (inv) => (inv.status === "paid" ? "paid" : inv.status === "partial" ? "partial" : "unpaid");
 export const salesmanOf = (inv) => String(inv.salesmanName || inv.createdByName || "").trim();
+
+/** { cost, margin, marginPct } of a net amount (excl. VAT) and its cost; marginPct is null when there is no net. */
+export function marginOf(net, cost) {
+  const c = r2(cost), m = r2(n(net) - c);
+  return { cost: c, margin: m, marginPct: n(net) !== 0 ? r2((m / n(net)) * 100) : null };
+}
 
 function bump(map, key, init, add) {
   const row = map.get(key) || init();
@@ -38,6 +48,9 @@ export function buildSalesAnalytics(data, filters = {}) {
     && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category);
   const custMatches = (name, mobile) => !custQ || lc(name).includes(custQ) || lc(mobile).includes(custQ);
 
+  // service lines and lines without a product carry no cost
+  const costOfLine = (it) => (it?.productId && !it.isService ? lineCostOf(it, productById.get(it.productId)) : { qty: itemBaseQty(it, productById.get(it.productId)), cost: 0, estimated: false, unknown: false });
+
   const allSales = liveSalesOf(data?.salesInvoices, shopId).filter((inv) => inv.source !== "openingBalance");
   const options = {
     methods: [...new Set(allSales.map((i) => i.paymentMethod).filter(Boolean))].sort(),
@@ -55,7 +68,7 @@ export function buildSalesAnalytics(data, filters = {}) {
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netSales: 0 });
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
   const invoices = [];
-  let gross = 0, vat = 0, discount = 0, paid = 0, balance = 0, qty = 0;
+  let gross = 0, vat = 0, discount = 0, paid = 0, balance = 0, qty = 0, cost = 0, estimatedLines = 0, unknownLines = 0;
   const firstDate = sales.reduce((d, inv) => (!d || dayOf(inv.invoiceDate) < d ? dayOf(inv.invoiceDate) : d), "");
   const unit = periodUnit(from, to || today, firstDate);
 
@@ -82,23 +95,29 @@ export function buildSalesAnalytics(data, filters = {}) {
     const d = dayOf(inv.invoiceDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { count(row); row.vat = r2(row.vat + tax); });
 
-    let lineQty = 0;
+    let lineQty = 0, billCost = 0, billEstimated = false, billUnknown = false;
     matched.forEach((it) => {
       const lnNet = r2(invNet * shareOf(it));
-      const q = itemBaseQty(it, productById.get(it.productId));
+      const lineCost = costOfLine(it);
+      const q = lineCost.qty;
       lineQty += q;
+      billCost += lineCost.cost;
+      if (lineCost.estimated) { billEstimated = true; estimatedLines += 1; }
+      if (lineCost.unknown) { billUnknown = true; unknownLines += 1; }
       const key = it.productId || `n:${lc(it.code || it.name)}`;
       const p = productById.get(it.productId);
-      bump(byProduct, key, () => ({ key, productId: it.productId || "", code: it.code || p?.code || "", name: it.name || p?.name || "", brand: brandOf(it), category: catOf(it), qty: 0, net: 0, bills: 0 }),
-        (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); row.bills += 1; });
+      bump(byProduct, key, () => ({ key, productId: it.productId || "", code: it.code || p?.code || "", name: it.name || p?.name || "", brand: brandOf(it), category: catOf(it), qty: 0, net: 0, bills: 0, cost: 0, estimated: false, unknown: false }),
+        (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); row.bills += 1; row.cost += lineCost.cost; row.estimated ||= lineCost.estimated; row.unknown ||= lineCost.unknown; });
       const b = brandOf(it) || "-", c = catOf(it) || "-";
       bump(byBrand, b, () => ({ key: b, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(byCategory, c, () => ({ key: c, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
     });
     qty += lineQty;
+    cost += billCost;
     invoices.push({
       id: inv.id, no: inv.invoiceNo || "", date: d, customer: cust, salesman: salesmanOf(inv), method: inv.paymentMethod || "", type: inv.invoiceType || "",
       status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : r2(n(inv.amountPaid)), balance: lineFilter ? null : r2(Math.max(0, n(inv.balanceDue))), qty: q4(lineQty),
+      ...marginOf(net, billCost), estimated: billEstimated, unknown: billUnknown,
     });
   });
 
@@ -106,15 +125,16 @@ export function buildSalesAnalytics(data, filters = {}) {
   // status) and the customer filter are checked on the bill it was made against (the bill may be from an earlier
   // period). A return without a live bill only counts when no bill-level filter is set.
   const billById = new Map(allSales.map((inv) => [inv.id, inv]));
-  let returnsTotal = 0, returnsVat = 0, returnsCount = 0;
+  let returnsTotal = 0, returnsVat = 0, returnsCount = 0, returnsCost = 0;
   liveReturnsOf(data?.salesReturns, shopId).forEach((ret) => {
     if (!inRange(dayOf(ret.returnDate), from, to)) return;
     const bill = ret.invoiceId ? billById.get(ret.invoiceId) : null;
     if (!custMatches(ret.partyName, ret.partyMobile) && !(bill && custMatches(bill.customerName, bill.customerMobile))) return;
     if (billFilter && !(bill && billMatches(bill))) return;
     let total, tax;
+    const costLines = lineFilter ? (ret.items || []).filter(lineMatches) : ret.items || [];
     if (lineFilter) {
-      const lines = (ret.items || []).filter(lineMatches);
+      const lines = costLines;
       if (!lines.length) return;
       total = lines.reduce((t, it) => t + n(it.amount), 0);
       tax = lines.reduce((t, it) => t + n(it.vatAmt), 0);
@@ -123,6 +143,12 @@ export function buildSalesAnalytics(data, filters = {}) {
       tax = n(ret.totalVat);
     }
     returnsTotal += total; returnsVat += tax; returnsCount += 1;
+    costLines.forEach((it) => {
+      const c = costOfLine(it);
+      returnsCost += c.cost;
+      if (c.estimated) estimatedLines += 1;
+      if (c.unknown) unknownLines += 1;
+    });
     const d = dayOf(ret.returnDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); });
   });
@@ -133,7 +159,11 @@ export function buildSalesAnalytics(data, filters = {}) {
     count: invoices.length, gross: r2(gross), vat: r2(vat), net: r2(gross - vat), discount: lineFilter ? null : r2(discount),
     avgBill: invoices.length ? r2(gross / invoices.length) : 0, paid: lineFilter ? null : r2(paid), balance: lineFilter ? null : r2(balance), qty: q4(qty),
     returnsTotal: r2(returnsTotal), returnsVat: r2(returnsVat), returnsCount, netSales: r2(gross - returnsTotal - (vat - returnsVat)),
+    salesCost: r2(cost), returnsCost: r2(returnsCost), estimatedLines, unknownLines,
   };
+  // margin on net sales after returns: cost = what was sold less what came back, each at the cost it was sold at
+  Object.assign(kpi, marginOf(kpi.netSales, cost - returnsCost));
+  byProduct.forEach((row) => Object.assign(row, marginOf(row.net, row.cost)));
   const byAmount = (a, b) => b.amount - a.amount || String(a.name || a.key).localeCompare(String(b.name || b.key));
   const byNet = (a, b) => b.net - a.net || String(a.name || a.key).localeCompare(String(b.name || b.key));
   return {
