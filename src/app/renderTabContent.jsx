@@ -674,7 +674,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="salesAnalytics"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"সেলস অ্যানালিটিক্স লক করা":"Sales Analytics is locked")}
       {tab==="purchaseAnalytics"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
         <PurchaseAnalyticsReport lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
-          canPrint={isOwner||can("printAccounts")} onOpenInvoice={(isOwner||can("managePurchase")) ? (id)=>{ setGlobalOpenPurchaseInvoiceId(id); setTabState("purchase"); } : undefined} />
+          canPrint={isOwner||can("printAccounts")} canSeeCost={isOwner||!!canSeeProductCost} onOpenInvoice={(isOwner||can("managePurchase")) ? (id)=>{ setGlobalOpenPurchaseInvoiceId(id); setTabState("purchase"); } : undefined} />
       )}
       {tab==="purchaseAnalytics"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"পারচেজ অ্যানালিটিক্স লক করা":"Purchase Analytics is locked")}
       {tab==="serialRegistry"&&((isOwner&&ownerUnlocked)||(!isOwner&&(can("manageReturns")||can("stockAdjust"))))&&(

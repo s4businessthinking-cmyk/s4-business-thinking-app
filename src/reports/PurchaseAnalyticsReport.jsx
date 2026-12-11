@@ -12,8 +12,10 @@ import { buildPurchaseAnalytics } from "./purchaseAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
 import { PI_PAY_METHODS } from "../purchase/purchaseShared.js";
+import { vendorOptions, vendorProductHistory } from "./vendorHistory.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cost4 = (v) => (Number(v) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const qf = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toLocaleString("en-US", { maximumFractionDigits: 3 });
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const monthStart = () => { const d = new Date(); return localDay(new Date(d.getFullYear(), d.getMonth(), 1)); };
@@ -28,6 +30,7 @@ const VIEWS = [
   { id: "group", bn: "ব্র্যান্ড / ক্যাটাগরি", en: "Brand / category" },
   { id: "payment", bn: "পেমেন্ট / ইউজার", en: "Payment / user" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
+  { id: "vendorHistory", bn: "সাপ্লায়ারের প্রোডাক্ট হিস্ট্রি", en: "Supplier history", cost: true },
 ];
 const STATUS_LABEL = { paid: ["পরিশোধিত", "Paid"], partial: ["আংশিক", "Partial"], unpaid: ["বাকি", "Unpaid"] };
 // Summary tiles are wide enough for an amount on one line; a long label wraps, the figure never breaks.
@@ -45,7 +48,7 @@ const PA_CSS = `
 .pa-bar { display: inline-block; height: 6px; background: #e8b493; border-radius: 2px; vertical-align: middle; }
 `;
 
-export default function PurchaseAnalyticsReport({ lang = "en", shopId, products = [], shopName = "", cur = "AED", toast, canPrint = false, onOpenInvoice }) {
+export default function PurchaseAnalyticsReport({ lang = "en", shopId, products = [], shopName = "", cur = "AED", toast, canPrint = false, canSeeCost = false, onOpenInvoice }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [from, setFrom] = useState(monthStart);
@@ -58,6 +61,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const [method, setMethod] = useState("");
   const [user, setUser] = useState("");
   const [status, setStatus] = useState("");
+  const [histVendor, setHistVendor] = useState("");
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -86,6 +90,14 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const filters = { shopId, from, to, today, vendor, item, brand, category, method, user, status };
   const a = useMemo(() => (rows && !badRange ? buildPurchaseAnalytics({ purchaseInvoices: rows.purchaseInvoices, purchaseReturns: rows.extras?.purchaseReturns || [], products }, filters) : null),
     [rows, products, badRange, shopId, from, to, today, vendor, item, brand, category, method, user, status]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Supplier history: the supplier picked here (or none, to see one product across suppliers), the product text filter
+  // and the dates; landing cost is a cost figure, so only users who may see cost get this view
+  const views = VIEWS.filter((v) => !v.cost || canSeeCost);
+  const vendOpts = useMemo(() => (rows ? vendorOptions(rows.purchaseInvoices, shopId) : []), [rows, shopId]);
+  const histVend = vendOpts.find((o) => o.key === histVendor) || null;
+  const hist = useMemo(() => (rows && canSeeCost && view === "vendorHistory" && !badRange && (histVend || item.trim())
+    ? vendorProductHistory({ purchaseInvoices: rows.purchaseInvoices, products }, { shopId, vendorKey: histVend?.key || "", product: item, from, to })
+    : null), [rows, products, canSeeCost, view, badRange, histVend, item, shopId, from, to]);
   const anyFilter = !!(vendor || item || brand || category || method || user || status);
   const clearFilters = () => { setVendor(""); setItem(""); setBrand(""); setCategory(""); setMethod(""); setUser(""); setStatus(""); };
 
@@ -97,10 +109,29 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     category && `${L("ক্যাটাগরি", "Category")}: ${category}`, method && methodName(method), user && `${L("ইউজার", "User")}: ${user}`, status && statusName(status)].filter(Boolean).join(" · ");
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
 
-  // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot }
+  // rows of the open view in the order shown
+  const viewList = () => (view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+
+  // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
+  // extra: a second table (supplier history: last and average landing cost)
   const table = () => {
     const k = a.kpi;
     const amountCol = `${L("টাকা (VAT সহ)", "Amount (incl. VAT)")} (${cur})`, netCol = `${L("নিট (VAT ছাড়া)", "Net (excl. VAT)")} (${cur})`;
+    if (view === "vendorHistory" && canSeeCost) {
+      const h = hist || { rows: [], summary: [], totals: { lines: 0, bills: 0, net: 0 } };
+      const perBase = L("প্রতি বেস ইউনিট", "per base unit");
+      const who = histVend ? histVend.name : item.trim() ? `${L("প্রোডাক্ট", "Product")}: ${item.trim()}` : "";
+      return { title: `${L("সাপ্লায়ারের প্রোডাক্ট হিস্ট্রি", "SUPPLIER PRODUCT HISTORY")}${who ? ` — ${who}` : ""}`,
+        cols: [L("তারিখ", "Date"), L("বিল নং", "Bill No"), L("সাপ্লায়ারের বিল নং", "Supplier bill no"), L("সাপ্লায়ার", "Supplier"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ", "Qty"), L("ইউনিট", "Unit"),
+          L("রেট", "Rate"), L("ডিসকাউন্ট", "Discount"), netCol, `${L("ল্যান্ডিং কস্ট", "Landing cost")} (${perBase})`, `${L("শেষ ল্যান্ডিং", "Last landing")} (${perBase})`, `${L("গড় ল্যান্ডিং", "Average landing")} (${perBase})`],
+        num: [6, 8, 9, 10, 11, 12, 13],
+        rows: h.rows.map((r) => [fmtDay(r.date), r.billNo, r.supplierBillNo, r.vendor, r.code, r.name, qf(r.qty), r.unit, money(r.rate), r.discount ? money(r.discount) : "", money(r.net), cost4(r.landing), cost4(r.lastLanding), cost4(r.avgLanding)]),
+        foot: ["", L(`${h.totals.bills}টি বিল`, `${h.totals.bills} bills`), "", "", "", L(`${h.totals.lines}টি লাইন`, `${h.totals.lines} lines`), "", "", "", "", money(h.totals.net), "", "", ""],
+        extra: { title: histVend ? L("প্রোডাক্ট অনুযায়ী শেষ ও গড় ল্যান্ডিং কস্ট", "LAST AND AVERAGE LANDING COST BY PRODUCT") : L("সাপ্লায়ার অনুযায়ী শেষ ও গড় ল্যান্ডিং কস্ট", "LAST AND AVERAGE LANDING COST BY SUPPLIER"),
+          cols: [L("সাপ্লায়ার", "Supplier"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ (বেস ইউনিট)", "Qty (base unit)"), L("শেষ রেট", "Last rate"), L("শেষ বিল", "Last bill"), L("শেষ তারিখ", "Last date"),
+            `${L("শেষ ল্যান্ডিং", "Last landing")} (${perBase})`, `${L("গড় ল্যান্ডিং", "Average landing")} (${perBase})`], num: [3, 4, 7, 8],
+          rows: h.summary.map((x) => [x.vendor, x.code, x.name, `${qf(x.qty)} ${x.unit}`.trim(), `${money(x.lastRate)} / ${x.lastUnit}`, x.lastBill, fmtDay(x.lastDate), cost4(x.lastLanding), cost4(x.avgLanding)]) } };
+    }
     if (view === "period") {
       return { title: a.unit === "day" ? L("দিন অনুযায়ী ক্রয়", "PURCHASES BY DAY") : L("মাস অনুযায়ী ক্রয়", "PURCHASES BY MONTH"),
         cols: [a.unit === "day" ? L("দিন", "Day") : L("মাস", "Month"), L("বিল", "Bills"), amountCol, "VAT", netCol, `${L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)")} (${cur})`, `${L("নিট ক্রয় (রিটার্নের পরে)", "Net purchases (after returns)")} (${cur})`], num: [1, 2, 3, 4, 5, 6],
@@ -141,6 +172,11 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
 
   const summaryRows = () => {
     const k = a.kpi;
+    if (view === "vendorHistory" && canSeeCost) {
+      const tt = hist?.totals || { lines: 0, bills: 0, net: 0 };
+      return [[L("সাপ্লায়ার", "Supplier"), histVend?.name || L("সব সাপ্লায়ার", "All suppliers")], ...(item.trim() ? [[L("প্রোডাক্ট", "Product"), item.trim()]] : []),
+        [L("বিল", "Bills"), String(tt.bills)], [L("লাইন", "Lines"), String(tt.lines)], [L("নিট (VAT ছাড়া)", "Net (excl. VAT)"), money(tt.net)]];
+    }
     return [
       [L("বিল", "Bills"), String(k.count)], [L("মোট ক্রয় (VAT সহ)", "Gross purchases (incl. VAT)"), money(k.gross)], [L("ক্রয়ের VAT", "VAT on purchases"), money(k.vat)],
       ...(k.discount != null ? [[L("পাওয়া ডিসকাউন্ট", "Discount received"), money(k.discount)]] : []),
@@ -149,20 +185,31 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     ];
   };
 
+  // the second table printed under the first, padded to its columns: a gap, its title, its column names, its rows
+  const extraRows = (t) => {
+    if (!t.extra || !t.extra.rows.length) return [];
+    const pad = (r) => [...r, ...t.cols.map(() => "")].slice(0, Math.max(t.cols.length, r.length));
+    return [t.cols.map(() => ""), pad([t.extra.title]), pad(t.extra.cols), ...t.extra.rows.map(pad)];
+  };
+
   const print = () => {
     if (!a) return;
     const t = table();
     const head = summaryRows().map(([label, v]) => [label, ...t.cols.slice(1).map((_, i) => (i === t.cols.length - 2 ? v : ""))]);
+    // with a second table the first one's totals print right under it, not at the very end
+    const more = extraRows(t);
     printWithSettings(generateStatementHTML({
       shopName, title: `${L("পারচেজ অ্যানালিটিক্স", "PURCHASE ANALYTICS")} — ${t.title}`, subtitle: period, partyLine: filterLine,
-      cols: t.cols.map((label, i) => ({ label, align: t.num.includes(i) ? "right" : undefined })), rows: [...head, t.cols.map(() => ""), ...t.rows], ...(t.foot ? { foot: t.foot } : {}),
+      cols: t.cols.map((label, i) => ({ label, align: t.num.includes(i) ? "right" : undefined })),
+      rows: [...head, t.cols.map(() => ""), ...t.rows, ...(t.foot && more.length ? [t.foot] : []), ...more], ...(t.foot && !more.length ? { foot: t.foot } : {}),
     }), { lang });
   };
 
   const exportCsv = async () => {
     if (!a) return;
     const t = table();
-    const out = [[L("পারচেজ অ্যানালিটিক্স", "Purchase Analytics"), period], ...(filterLine ? [[L("ফিল্টার", "Filters"), filterLine]] : []), ...summaryRows(), [], [t.title], t.cols, ...t.rows, ...(t.foot ? [t.foot] : [])];
+    const out = [[L("পারচেজ অ্যানালিটিক্স", "Purchase Analytics"), period], ...(filterLine ? [[L("ফিল্টার", "Filters"), filterLine]] : []), ...summaryRows(), [], [t.title], t.cols, ...t.rows, ...(t.foot ? [t.foot] : []),
+      ...(t.extra && t.extra.rows.length ? [[], [t.extra.title], t.extra.cols, ...t.extra.rows] : [])];
     const text = "\uFEFF" + out.map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
     try { await saveTextFile(`purchases-${view}-${from || "start"}_${to || "today"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
   };
@@ -190,21 +237,22 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     const t = table();
     const maxOf = (list, key) => list.reduce((m, r) => Math.max(m, r[key] || 0), 0);
     const barCol = view === "period" ? maxOf(a.byPeriod, "amount") : view === "vendor" ? maxOf(a.byVendor, "amount") : view === "product" ? maxOf(a.byProduct, "net") : 0;
-    const open = view === "invoices" && onOpenInvoice;
+    const open = (view === "invoices" || view === "vendorHistory") && onOpenInvoice;
+    const list = viewList();
     return (
       <table className="pa-table">
         <thead><tr>{t.cols.map((c, i) => <th key={c} className={t.num.includes(i) ? "num" : undefined}>{c}</th>)}{barCol > 0 && !mobile && <th />}</tr></thead>
         <tbody>
           {t.rows.map((r, ri) => {
-            const src = view === "period" ? a.byPeriod[ri] : view === "vendor" ? a.byVendor[ri] : view === "product" ? a.byProduct[ri] : view === "invoices" ? a.invoices[ri] : null;
+            const src = list[ri] || null;
             return (
-              <tr key={`${view}-${ri}`} className={open ? "is-link" : undefined} onClick={open ? () => onOpenInvoice(src.id) : undefined} title={open ? L("বিল খুলুন", "Open bill") : undefined}>
+              <tr key={`${view}-${ri}`} className={open ? "is-link" : undefined} onClick={open ? () => onOpenInvoice(src.invoiceId || src.id) : undefined} title={open ? L("বিল খুলুন", "Open bill") : undefined}>
                 {r.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}
                 {barCol > 0 && !mobile && <td>{bar(view === "product" ? src.net : src.amount, barCol)}</td>}
               </tr>
             );
           })}
-          {!t.rows.length && <tr><td colSpan={t.cols.length + 1} className="si-empty">{anyFilter ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : L("এই সময়ে কোনো ক্রয় নেই", "No purchases in this period")}</td></tr>}
+          {!t.rows.length && <tr><td colSpan={t.cols.length + 1} className="si-empty">{view === "vendorHistory" && !histVend && !item.trim() ? L("উপরে একজন সাপ্লায়ার বাছুন বা প্রোডাক্ট ঘরে লিখুন", "Pick a supplier above or type a product in the product box") : anyFilter ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : L("এই সময়ে কোনো ক্রয় নেই", "No purchases in this period")}</td></tr>}
         </tbody>
         {t.foot && t.rows.length > 0 && <tfoot><tr>{t.foot.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}{barCol > 0 && !mobile && <td />}</tr></tfoot>}
       </table>
@@ -263,14 +311,42 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
         {a && (
           <>
             <div className="si-pills" style={{ padding: "2px 0 4px" }}>
-              {VIEWS.map((v) => (
+              {views.map((v) => (
                 <button key={v.id} type="button" className={`pm-btn-secondary${view === v.id ? " is-active" : ""}`} onClick={() => setView(v.id)}>{bn ? v.bn : v.en}</button>
               ))}
+              {view === "vendorHistory" && canSeeCost && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 240 }} value={histVendor} onChange={(e) => setHistVendor(e.target.value)} aria-label={L("সাপ্লায়ার", "Supplier")}>
+                  <option value="">{L("সব সাপ্লায়ার (একটা প্রোডাক্ট লিখুন)", "All suppliers (type a product)")}</option>
+                  {vendOpts.map((o) => <option key={o.key} value={o.key}>{o.name || "-"}{o.vendorId ? "" : L(" (নাম দিয়ে)", " (by name)")} · {o.bills}</option>)}
+                </select>
+              )}
             </div>
             <fieldset className="pm-panel" style={{ margin: 0 }}>
               <legend className="pm-panel-legend">{table().title}</legend>
               <div className="si-panel-body" style={tableBox}>{renderTable()}</div>
             </fieldset>
+            {view === "vendorHistory" && hist && hist.summary.length > 0 && (() => {
+              const x = table().extra;
+              return (
+                <fieldset className="pm-panel" style={{ margin: "4px 0 0" }}>
+                  <legend className="pm-panel-legend">{x.title}</legend>
+                  <div className="si-panel-body" style={tableBox}>
+                    <table className="pa-table">
+                      <thead><tr>{x.cols.map((c, i) => <th key={c} className={x.num.includes(i) ? "num" : undefined}>{c}</th>)}</tr></thead>
+                      <tbody>{x.rows.map((r, ri) => <tr key={ri}>{r.map((c, i) => <td key={i} className={x.num.includes(i) ? "num" : undefined}>{c}</td>)}</tr>)}</tbody>
+                    </table>
+                  </div>
+                </fieldset>
+              );
+            })()}
+            {view === "vendorHistory" && (
+              <div className="si-note">
+                {L(
+                  "সাপ্লায়ারের সব confirmed / আংশিক / পরিশোধিত ক্রয় বিলের প্রতিটা লাইন (draft, বাতিল, ব্রাঞ্চ ট্রান্সফার, ওপেনিং ব্যালেন্স বাদ)। রেট = বিলে লেখা দাম (লাইনের ইউনিটে)। নিট = লাইনের ডিসকাউন্টের পরে, VAT ছাড়া। ল্যান্ডিং কস্ট = এক বেস ইউনিটের দাম, ডিসকাউন্টের পরে VAT ছাড়া — বিলে যে 'Lnd. Cost' দেখায় সেটাই। শেষ ল্যান্ডিং = সবচেয়ে নতুন বিলের; গড় = পরিমাণ দিয়ে ভারিত গড়। সাপ্লায়ার না বাছলে প্রোডাক্ট ঘরে লেখা প্রোডাক্টটা সব সাপ্লায়ার থেকে দেখায়, নিচের টেবিলে প্রতি সাপ্লায়ারের দাম আলাদা। তারিখ উপরের মতোই। সারিতে ক্লিক করলে বিল খুলবে।",
+                  "Every line of the supplier's confirmed / partial / paid purchase bills (no drafts, cancelled, branch-transfer or opening-balance bills). Rate = the cost on the bill (in the line's unit). Net = after the line discount, without VAT. Landing cost = the cost of one base unit after discount and without VAT — the 'Lnd. Cost' the bill screens show. Last landing = the newest bill's; average = weighted by quantity. With no supplier picked, the product typed in the product box is shown from every supplier, with each supplier's cost in the table below. The dates above apply. Click a row to open the bill."
+                )}
+              </div>
+            )}
             <div className="si-note">
               {L(
                 "শুধু confirmed / আংশিক / পরিশোধিত ক্রয় বিল ধরা হয়েছে — draft, বাতিল, ব্রাঞ্চ ট্রান্সফারের ভেতরের বিল আর পার্টির ওপেনিং ব্যালেন্স বিল নয়, লাভ-ক্ষতি পেজের মতোই। নিট ক্রয় = মোট ক্রয় − পারচেজ রিটার্ন − (ক্রয়ের VAT − রিটার্নের VAT), তাই একই সময় ও ফিল্টার ছাড়া লাভ-ক্ষতি পেজের 'নিট ক্রয়'-এর সাথে মিলবে। প্রোডাক্টের টাকা = বিলের নিট (VAT ছাড়া) লাইনগুলোর অনুপাতে ভাগ, তাই বিলের ডিসকাউন্ট / সমন্বয় সহ প্রোডাক্টের যোগফল বিলের যোগফলের সমান। পরিমাণ বেস ইউনিটে। প্রোডাক্ট / ব্র্যান্ড / ক্যাটাগরি ফিল্টার দিলে শুধু মেলা লাইনের অংশ ধরা হয়, তখন ডিসকাউন্ট ও দেনা দেখানো হয় না। 'দেনা' হলো আজকের অবস্থা; পেমেন্ট ভাউচারে চেকে পাওয়া ছাড় এখানে নয়, লাভ-ক্ষতি পেজে আলাদা দেখায়।",
