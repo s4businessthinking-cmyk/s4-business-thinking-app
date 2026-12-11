@@ -26,6 +26,18 @@ export function marginOf(net, cost) {
   return { cost: c, margin: m, marginPct: n(net) !== 0 ? r2((m / n(net)) * 100) : null };
 }
 
+/**
+ * Margin rows in the chosen order. sort: "" (as built: bills newest first, products by net), "high" (highest margin
+ * first), "margin" (lowest margin first), "pct" (lowest margin % first; rows without a % go last). Never mutates.
+ */
+export function sortMarginRows(list, sort = "") {
+  const rows = [...(list || [])];
+  if (sort === "high") return rows.sort((x, y) => y.margin - x.margin);
+  if (sort === "margin") return rows.sort((x, y) => x.margin - y.margin);
+  if (sort === "pct") return rows.sort((x, y) => (x.marginPct ?? Infinity) - (y.marginPct ?? Infinity));
+  return rows;
+}
+
 function bump(map, key, init, add) {
   const row = map.get(key) || init();
   add(row);

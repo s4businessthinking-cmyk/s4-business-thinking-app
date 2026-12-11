@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSalesAnalytics, marginOf, payStatus } from "./salesAnalytics.js";
+import { buildSalesAnalytics, marginOf, payStatus, sortMarginRows } from "./salesAnalytics.js";
 
 const S = "s1";
 const products = [
@@ -187,4 +187,29 @@ test("marginOf: rounding and a zero net", () => {
   assert.deepEqual(marginOf(100, 66.666), { cost: 66.67, margin: 33.33, marginPct: 33.33 });
   assert.deepEqual(marginOf(0, 5), { cost: 5, margin: -5, marginPct: null });
   assert.deepEqual(marginOf(10, 12), { cost: 12, margin: -2, marginPct: -20 });
+});
+
+test("product margin: brand / category filters keep their products only, sort orders do not mutate", () => {
+  const prods = [
+    { id: "p1", code: "F-100", name: "Oil Filter", brand: "Bosch", category: "Filters", unit: "Pcs", averageCost: 4 },
+    { id: "p2", code: "B-200", name: "Brake Pad", brand: "TRW", category: "Brakes", unit: "Pcs", averageCost: 30 },
+  ];
+  const bills = [
+    { id: "k1", shopId: S, status: "paid", invoiceNo: "K-1", invoiceDate: "2026-11-02", customerName: "A", grandTotal: 60, totalVat: 0,
+      items: [{ productId: "p1", qty: 5, lineTotal: 40, vatAmt: 0, brand: "Bosch", costAtSale: 4 }, { productId: "p2", qty: 1, lineTotal: 20, vatAmt: 0, brand: "TRW", costAtSale: 30 }] },
+  ];
+  const a = buildSalesAnalytics({ salesInvoices: bills, salesReturns: [], products: prods }, NOV);
+  const m = (id) => a.byProduct.find((p) => p.productId === id);
+  assert.deepEqual([m("p1").cost, m("p1").margin, m("p1").marginPct], [20, 20, 50]);
+  assert.deepEqual([m("p2").cost, m("p2").margin, m("p2").marginPct], [30, -10, -50]);
+  const brakes = buildSalesAnalytics({ salesInvoices: bills, salesReturns: [], products: prods }, { ...NOV, category: "Brakes" });
+  assert.deepEqual(brakes.byProduct.map((p) => p.productId), ["p2"]);
+  assert.deepEqual([brakes.kpi.net, brakes.kpi.cost, brakes.kpi.margin], [20, 30, -10]);
+  const rows = [{ id: 1, margin: 5, marginPct: 10 }, { id: 2, margin: -3, marginPct: null }, { id: 3, margin: 9, marginPct: -2 }];
+  assert.deepEqual(sortMarginRows(rows, "high").map((r) => r.id), [3, 1, 2]);
+  assert.deepEqual(sortMarginRows(rows, "margin").map((r) => r.id), [2, 1, 3]);
+  assert.deepEqual(sortMarginRows(rows, "pct").map((r) => r.id), [3, 1, 2]);
+  assert.deepEqual(sortMarginRows(rows, "").map((r) => r.id), [1, 2, 3]);
+  assert.deepEqual(rows.map((r) => r.id), [1, 2, 3]);
+  assert.deepEqual(sortMarginRows(null, "high"), []);
 });

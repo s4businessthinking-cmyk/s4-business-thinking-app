@@ -8,7 +8,7 @@ import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { r2 } from "./reportFilters.js";
-import { buildSalesAnalytics } from "./salesAnalytics.js";
+import { buildSalesAnalytics, sortMarginRows } from "./salesAnalytics.js";
 import DateField from "../components/DateField.jsx";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -27,12 +27,16 @@ const VIEWS = [
   { id: "payment", bn: "পেমেন্ট / সেলসম্যান", en: "Payment / salesman" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "billMargin", bn: "বিল অনুযায়ী মার্জিন", en: "Bill margin", cost: true },
+  { id: "productMargin", bn: "প্রোডাক্ট অনুযায়ী মার্জিন", en: "Product margin", cost: true },
 ];
+// "" keeps the built order: bills newest first, products by net sales
 const MARGIN_SORTS = [
-  { id: "date", bn: "তারিখ", en: "Date" },
-  { id: "margin", bn: "মার্জিন কম আগে", en: "Lowest margin first" },
-  { id: "pct", bn: "মার্জিন % কম আগে", en: "Lowest margin % first" },
+  { id: "", bill: ["তারিখ", "Date"], product: ["বিক্রি বেশি আগে", "Highest sales first"] },
+  { id: "high", bill: ["মার্জিন বেশি আগে", "Highest margin first"], product: ["মার্জিন বেশি আগে", "Highest margin first"] },
+  { id: "margin", bill: ["মার্জিন কম আগে", "Lowest margin first"], product: ["মার্জিন কম আগে", "Lowest margin first"] },
+  { id: "pct", bill: ["মার্জিন % কম আগে", "Lowest margin % first"], product: ["মার্জিন % কম আগে", "Lowest margin % first"] },
 ];
+const isMarginView = (v) => v === "billMargin" || v === "productMargin";
 const METHOD_LABEL = { cash: ["নগদ", "Cash"], cheque: ["চেক", "Cheque"], bank_transfer: ["ব্যাংক ট্রান্সফার", "Bank transfer"], card: ["কার্ড", "Card"], credit: ["বাকি", "Credit"] };
 const STATUS_LABEL = { paid: ["পরিশোধিত", "Paid"], partial: ["আংশিক", "Partial"], unpaid: ["বাকি", "Unpaid"] };
 const TYPE_LABEL = { tax: ["ট্যাক্স ইনভয়েস", "Tax invoice"], regular: ["সাধারণ বিল", "Regular bill"] };
@@ -58,7 +62,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(() => localDay());
   const [view, setView] = useState("period");
-  const [marginSort, setMarginSort] = useState("date");
+  const [marginSort, setMarginSort] = useState("");
   const [customer, setCustomer] = useState("");
   const [item, setItem] = useState("");
   const [brand, setBrand] = useState("");
@@ -108,13 +112,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
   const views = VIEWS.filter((v) => !v.cost || canSeeCost);
   const marginPct = (v) => (v == null ? "" : `${v.toFixed(2)}%`);
-  const sortByMargin = (list) => {
-    if (marginSort === "margin") return [...list].sort((x, y) => x.margin - y.margin);
-    if (marginSort === "pct") return [...list].sort((x, y) => (x.marginPct ?? Infinity) - (y.marginPct ?? Infinity));
-    return list;
-  };
-  // rows of the open view in the order shown (the margin view can be re-sorted)
-  const viewList = () => (view === "billMargin" ? sortByMargin(a.invoices) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const costBasis = (r) => (r.unknown ? L("খরচ জানা নেই", "Cost unknown") : r.estimated ? L("আনুমানিক", "Estimated") : L("বিক্রির দিনের", "At sale"));
+  // rows of the open view in the order shown (the margin views can be re-sorted)
+  const viewList = () => (view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot }
   const table = () => {
@@ -157,9 +157,16 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
       const net = list.reduce((t, r) => t + r.net, 0), costSum = list.reduce((t, r) => t + r.cost, 0);
       return { title: L("বিল অনুযায়ী মার্জিন", "SALES BILL WISE MARGIN"),
         cols: [L("তারিখ", "Date"), L("নং", "No"), L("কাস্টমার", "Customer"), netCol, `${L("খরচ", "Cost")} (${cur})`, `${L("মার্জিন", "Margin")} (${cur})`, L("মার্জিন %", "Margin %"), L("খরচের ভিত্তি", "Cost basis")], num: [3, 4, 5, 6],
-        rows: list.map((r) => [fmtDay(r.date), r.no, r.customer, money(r.net), money(r.cost), money(r.margin), marginPct(r.marginPct),
-          r.unknown ? L("খরচ জানা নেই", "Cost unknown") : r.estimated ? L("আনুমানিক", "Estimated") : L("বিক্রির দিনের", "At sale")]),
+        rows: list.map((r) => [fmtDay(r.date), r.no, r.customer, money(r.net), money(r.cost), money(r.margin), marginPct(r.marginPct), costBasis(r)]),
         foot: ["", `${list.length}`, "", money(net), money(costSum), money(net - costSum), net ? marginPct(((net - costSum) / net) * 100) : "", ""] };
+    }
+    if (view === "productMargin" && canSeeCost) {
+      const list = viewList();
+      const net = list.reduce((t, r) => t + r.net, 0), costSum = list.reduce((t, r) => t + r.cost, 0);
+      return { title: L("প্রোডাক্ট অনুযায়ী মার্জিন", "PRODUCT WISE MARGIN"),
+        cols: [L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("ব্র্যান্ড", "Brand"), L("ক্যাটাগরি", "Category"), L("পরিমাণ", "Qty"), netCol, `${L("খরচ", "Cost")} (${cur})`, `${L("মার্জিন", "Margin")} (${cur})`, L("মার্জিন %", "Margin %"), L("খরচের ভিত্তি", "Cost basis")], num: [4, 5, 6, 7, 8],
+        rows: list.map((r) => [r.code, r.name, r.brand, r.category, qf(r.qty), money(r.net), money(r.cost), money(r.margin), marginPct(r.marginPct), costBasis(r)]),
+        foot: [L("মোট", "Total"), `${list.length}`, "", "", qf(k.qty), money(net), money(costSum), money(net - costSum), net ? marginPct(((net - costSum) / net) * 100) : "", ""] };
     }
     return { title: L("বিক্রির বিল", "SALES BILLS"),
       cols: [L("তারিখ", "Date"), L("নং", "No"), L("কাস্টমার", "Customer"), L("পেমেন্ট", "Payment"), L("অবস্থা", "Status"), amountCol, "VAT", ...(a.lineFilter ? [] : [L("পাওয়া", "Paid"), L("বাকি", "Due")])], num: [5, 6, 7, 8],
@@ -226,7 +233,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
         <tbody>
           {t.rows.map((r, ri) => {
             const src = list[ri] || null;
-            const loss = view === "billMargin" && src && src.margin < 0;
+            const loss = isMarginView(view) && src && src.margin < 0;
             return (
               <tr key={`${view}-${ri}`} className={[open ? "is-link" : "", loss ? "is-loss" : ""].filter(Boolean).join(" ") || undefined} onClick={open ? () => onOpenInvoice(src.id) : undefined} title={open ? L("বিল খুলুন", "Open bill") : undefined}>
                 {r.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}
@@ -297,9 +304,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
               {views.map((v) => (
                 <button key={v.id} type="button" className={`pm-btn-secondary${view === v.id ? " is-active" : ""}`} onClick={() => setView(v.id)}>{bn ? v.bn : v.en}</button>
               ))}
-              {view === "billMargin" && (
-                <select className="pm-input" style={{ width: mobile ? "100%" : 170 }} value={marginSort} onChange={(e) => setMarginSort(e.target.value)} aria-label={L("সাজান", "Sort")}>
-                  {MARGIN_SORTS.map((o) => <option key={o.id} value={o.id}>{L("সাজান: ", "Sort: ")}{bn ? o.bn : o.en}</option>)}
+              {isMarginView(view) && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={marginSort} onChange={(e) => setMarginSort(e.target.value)} aria-label={L("সাজান", "Sort")}>
+                  {MARGIN_SORTS.map((o) => { const lab = view === "billMargin" ? o.bill : o.product; return <option key={o.id} value={o.id}>{L("সাজান: ", "Sort: ")}{L(lab[0], lab[1])}</option>; })}
                 </select>
               )}
             </div>
@@ -307,11 +314,11 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
               <legend className="pm-panel-legend">{table().title}</legend>
               <div className="si-panel-body" style={tableBox}>{renderTable()}</div>
             </fieldset>
-            {view === "billMargin" && (
+            {isMarginView(view) && (
               <div className="si-note">
                 {L(
-                  `খরচ = বিল সেভ করার দিনের গড় খরচ (বেস ইউনিটে) × পরিমাণ। এই সুবিধা আসার আগের বিলে খরচ সেভ নেই — সেগুলো প্রোডাক্টের আজকের খরচে ধরা, 'আনুমানিক' লেখা (${a.kpi.estimatedLines}টি লাইন)।${a.kpi.unknownLines ? ` ${a.kpi.unknownLines}টি লাইনের খরচ জানা নেই — সেগুলোর খরচ ০ ধরা, মার্জিন বেশি দেখাবে।` : ""} সার্ভিস লাইনের খরচ নেই। লাল সারি = খরচের চেয়ে কমে বিক্রি। বিক্রির টাকা লাভ-ক্ষতি পেজের নিট বিক্রির সাথে মেলে; লাভ-ক্ষতি পেজ খরচ ধরে পুরো সময়ের গড় (বা FIFO) দামে, তাই সেখানকার গ্রস প্রফিট এখানকার মার্জিন থেকে কিছুটা আলাদা হতে পারে। বিলে ক্লিক করলে বিল খুলবে।`,
-                  `Cost = the average cost per base unit saved on the bill when it was saved, times the quantity. Bills saved before this feature have no saved cost — they are valued at the product's cost today and marked 'Estimated' (${a.kpi.estimatedLines} lines).${a.kpi.unknownLines ? ` ${a.kpi.unknownLines} lines have no known cost — counted at 0, so their margin shows too high.` : ""} Service lines have no cost. Red rows were sold below cost. Sales amounts match net sales on the P&L page; the P&L values cost at the period's average (or FIFO) cost, so its gross profit can differ a little from this margin. Click a bill to open it.`
+                  `খরচ = বিল সেভ করার দিনের গড় খরচ (বেস ইউনিটে) × পরিমাণ। এই সুবিধা আসার আগের বিলে খরচ সেভ নেই — সেগুলো প্রোডাক্টের আজকের খরচে ধরা, 'আনুমানিক' লেখা (${a.kpi.estimatedLines}টি লাইন)।${a.kpi.unknownLines ? ` ${a.kpi.unknownLines}টি লাইনের খরচ জানা নেই — সেগুলোর খরচ ০ ধরা, মার্জিন বেশি দেখাবে।` : ""} সার্ভিস লাইনের খরচ নেই। লাল সারি = খরচের চেয়ে কমে বিক্রি। প্রোডাক্টের নিট = বিলের নিট লাইনগুলোর অনুপাতে ভাগ (ডিসকাউন্ট সহ); ব্র্যান্ড / ক্যাটাগরি ফিল্টার উপরে। বিক্রির টাকা লাভ-ক্ষতি পেজের নিট বিক্রির সাথে মেলে; লাভ-ক্ষতি পেজ খরচ ধরে পুরো সময়ের গড় (বা FIFO) দামে, তাই সেখানকার গ্রস প্রফিট এখানকার মার্জিন থেকে কিছুটা আলাদা হতে পারে। বিল অনুযায়ী ভিউতে বিলে ক্লিক করলে বিল খুলবে।`,
+                  `Cost = the average cost per base unit saved on the bill when it was saved, times the quantity. Bills saved before this feature have no saved cost — they are valued at the product's cost today and marked 'Estimated' (${a.kpi.estimatedLines} lines).${a.kpi.unknownLines ? ` ${a.kpi.unknownLines} lines have no known cost — counted at 0, so their margin shows too high.` : ""} Service lines have no cost. Red rows were sold below cost. A product's net is the bill's net shared over its lines (discount included); brand / category filters are above. Sales amounts match net sales on the P&L page; the P&L values cost at the period's average (or FIFO) cost, so its gross profit can differ a little from this margin. In the bill view, click a bill to open it.`
                 )}
               </div>
             )}
