@@ -8,6 +8,7 @@ import { offlineCreate, offlineGetById, offlinePatch, offlineRemove } from "../o
 import { RETURN_KINDS, isAdvanceRefund, planPartyReturnSettlement, poGrnFieldsFromInvoice, validateReturnItems, validateValueNote, valueNoteRoom } from "./returnsDomain.js";
 import { cancelReturnRefundVoucher, createReturnRefundVoucher } from "./returnsRefundVoucher.js";
 import { SETTLE_BY_RETURN, settleStatusPatch } from "../invoices/invoiceSettleKind.js";
+import { soldCostFields } from "../reports/saleCost.js";
 
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v) => Math.round((n2(v) + Number.EPSILON) * 100) / 100;
@@ -34,6 +35,7 @@ export function returnDraftItems(picked, serials = {}) {
     lineIndex: l.idx, productId: l.it.productId || null, name: l.it.name || "", code: l.it.code || "", brand: l.it.brand || "",
     qty: l.qty, unit: l.it.unit || "Pcs", unitFactor: n2(l.it.unitFactor) || 1, rate: l.rate, amount: l.amount, vatAmt: l.vat,
     ...(l.it.batchNo ? { batchNo: l.it.batchNo } : {}),
+    ...soldCostFields(l.it),
     ...((serials[l.idx] || l.it.serialNo) ? { serialNo: String(serials[l.idx] || l.it.serialNo).trim() } : {}),
   }));
 }

@@ -23,6 +23,7 @@ import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditT
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from "../shared/creditControl.js";
 import { localIsoDate } from "../utils/localIsoDate.js";
+import { stampSaleCosts } from "../reports/saleCost.js";
 
 export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=async (status, invoiceNoOverride, extras={})=>{
@@ -46,11 +47,14 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       const serialIssues = serialLineProblems(valid, products, { required: serialSettingsOf(shop).sales });
       if (serialIssues.length) { toast(serialProblemText(serialIssues, lang==="bn"), "err"); return null; }
     }
-    const builtItems=valid.map(it=>{
+    const builtLines=valid.map(it=>{
       const item = isDelivery ? siDeliveryLines([it])[0] : it;
       const { disc, vat, total }=siCalcLine(item, effectiveIsTax);
       return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:siN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(siFindProduct(it.productId), it.unit), unitPrice:siN2(it.unitPrice), discountPerc:isDelivery?0:siN2(it.discountPerc), discountFlat:isDelivery||siN2(it.discountPerc)>0?0:siN2(it.discountFlat), discountAmt:parseFloat(siFmt2(disc)), vatPerc:effectiveIsTax?siN2(it.vatPerc):0, vatAmt:parseFloat(siFmt2(vat)), lineTotal:parseFloat(siFmt2(total)), ...(it.batchNo?{ batchNo:it.batchNo }:{}), ...(splitSerials(it.serialNo).length?{ serialNo:splitSerials(it.serialNo).join(", ") }:{}), ...(it.isService&&!it.productId?{ isService:true }:{}), ...(String(siFindProduct(it.productId)?.arabicName||"").trim()?{ nameAr:String(siFindProduct(it.productId).arabicName).trim() }:{}) };
     });
+    // invoices and delivery notes keep the cost the goods were sold at (reports/saleCost.js); an edit keeps the saved cost
+    const priorForCost = editInvId ? invoices.find(inv=>inv.id===editInvId) : null;
+    const builtItems = (kind==="sales" || isDN) && !isQuote ? stampSaleCosts(builtLines, siFindProduct, priorForCost?.items) : builtLines;
     const loyaltyCfg = normalizeLoyalty(shop?.loyaltySettings);
     const formTotals = isDelivery ? siCalcTotals(siDeliveryLines(valid), false) : siCalcTotals(valid, effectiveIsTax, siInvoiceExtras(siForm, loyaltyCfg.redeemValue));
     const { sub, disc, vat, grand } = formTotals;
