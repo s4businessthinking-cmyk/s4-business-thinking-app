@@ -13,6 +13,7 @@ import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
 import { PI_PAY_METHODS } from "../purchase/purchaseShared.js";
 import { vendorOptions, vendorProductHistory } from "./vendorHistory.js";
+import { purchaseRateAnalysis } from "./purchaseRates.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const cost4 = (v) => (Number(v) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -31,7 +32,11 @@ const VIEWS = [
   { id: "payment", bn: "পেমেন্ট / ইউজার", en: "Payment / user" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "vendorHistory", bn: "সাপ্লায়ারের প্রোডাক্ট হিস্ট্রি", en: "Supplier history", cost: true },
+  { id: "rateAnalysis", bn: "ক্রয় রেট বিশ্লেষণ", en: "Rate analysis", cost: true },
 ];
+// rate analysis: months shown as columns on the screen and the print (the newest); the export has every month
+const RATE_MONTHS = 6;
+const RATE_PRINT_MONTHS = 3;
 const STATUS_LABEL = { paid: ["পরিশোধিত", "Paid"], partial: ["আংশিক", "Partial"], unpaid: ["বাকি", "Unpaid"] };
 // Summary tiles are wide enough for an amount on one line; a long label wraps, the figure never breaks.
 const PA_CSS = `
@@ -98,6 +103,10 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const hist = useMemo(() => (rows && canSeeCost && view === "vendorHistory" && !badRange && (histVend || item.trim())
     ? vendorProductHistory({ purchaseInvoices: rows.purchaseInvoices, products }, { shopId, vendorKey: histVend?.key || "", product: item, from, to })
     : null), [rows, products, canSeeCost, view, badRange, histVend, item, shopId, from, to]);
+  // Rate analysis: product text, brand, category and dates of the screen; cost users only
+  const rates = useMemo(() => (rows && canSeeCost && view === "rateAnalysis" && !badRange
+    ? purchaseRateAnalysis({ purchaseInvoices: rows.purchaseInvoices, products }, { shopId, product: item, brand, category, from, to })
+    : null), [rows, products, canSeeCost, view, badRange, shopId, item, brand, category, from, to]);
   const anyFilter = !!(vendor || item || brand || category || method || user || status);
   const clearFilters = () => { setVendor(""); setItem(""); setBrand(""); setCategory(""); setMethod(""); setUser(""); setStatus(""); };
 
@@ -110,13 +119,42 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
 
   // rows of the open view in the order shown
-  const viewList = () => (view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (supplier history: last and average landing cost)
-  const table = () => {
+  // full: the export - every month of the rate analysis as a column, not only the newest
+  // compact: the print - each rate with its supplier / bill / date in one cell and fewer months, to fit the page
+  const table = ({ full = false, compact = false } = {}) => {
     const k = a.kpi;
     const amountCol = `${L("টাকা (VAT সহ)", "Amount (incl. VAT)")} (${cur})`, netCol = `${L("নিট (VAT ছাড়া)", "Net (excl. VAT)")} (${cur})`;
+    if (view === "rateAnalysis" && canSeeCost) {
+      const r = rates || { months: [], rows: [] };
+      const where = (x) => (x ? `${x.vendor} · ${x.bill} · ${fmtDay(x.date)}` : "");
+      const change = (x) => (x.change == null ? "" : `${x.change > 0 ? "+" : ""}${x.change.toFixed(2)}%`);
+      if (compact) {
+        const months = r.months.slice(-RATE_PRINT_MONTHS);
+        const at = (x) => (x ? `${cost4(x.rate)} — ${where(x)}` : "");
+        const cols = [L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ", "Qty"), L("সর্বনিম্ন", "Lowest"), L("সর্বোচ্চ", "Highest"), L("শেষ", "Last"), L("গড়", "Average"),
+          L("সবচেয়ে সস্তা সাপ্লায়ার", "Cheapest supplier"), ...months.map((m) => fmtPeriod(m)), L("পরিবর্তন", "Change")];
+        return { title: L("ক্রয় রেট বিশ্লেষণ (প্রতি বেস ইউনিট ল্যান্ডিং কস্ট)", "PURCHASE RATE ANALYSIS (LANDING COST PER BASE UNIT)"),
+          cols, num: [2, 6, ...months.map((_, i) => 8 + i), 8 + months.length],
+          rows: r.rows.map((x) => [x.code, x.name, `${qf(x.qty)} ${x.unit}`.trim(), at(x.min), at(x.max), at(x.last), cost4(x.avg),
+            x.cheapestSupplier ? `${x.cheapestSupplier.vendor} (${cost4(x.cheapestSupplier.avg)})` : "", ...months.map((m) => (x.byMonth[m] != null ? cost4(x.byMonth[m]) : "")), change(x)]),
+          foot: null };
+      }
+      const months = full ? r.months : r.months.slice(-RATE_MONTHS);
+      const cols = [L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("লাইন", "Lines"), L("সাপ্লায়ার", "Suppliers"), L("পরিমাণ (বেস ইউনিট)", "Qty (base unit)"),
+        L("সর্বনিম্ন রেট", "Lowest rate"), L("সর্বনিম্ন — কে / কবে", "Lowest — from / when"), L("সর্বোচ্চ রেট", "Highest rate"), L("সর্বোচ্চ — কে / কবে", "Highest — from / when"),
+        L("শেষ রেট", "Last rate"), L("শেষ — কে / কবে", "Last — from / when"), L("গড় রেট", "Average rate"), L("সবচেয়ে সস্তা সাপ্লায়ার (গড়)", "Cheapest supplier (average)"),
+        ...months.map((m) => `${L("গড়", "Avg")} ${fmtPeriod(m)}`), L("পরিবর্তন", "Change")];
+      return { title: L("ক্রয় রেট বিশ্লেষণ (প্রতি বেস ইউনিট ল্যান্ডিং কস্ট)", "PURCHASE RATE ANALYSIS (LANDING COST PER BASE UNIT)"),
+        cols, num: [2, 3, 4, 5, 7, 9, 11, ...months.map((_, i) => 13 + i), 13 + months.length],
+        rows: r.rows.map((x) => [x.code, x.name, String(x.lines), String(x.suppliers), `${qf(x.qty)} ${x.unit}`.trim(), cost4(x.min.rate), where(x.min), cost4(x.max.rate), where(x.max),
+          cost4(x.last.rate), where(x.last), cost4(x.avg), x.cheapestSupplier ? `${x.cheapestSupplier.vendor} (${cost4(x.cheapestSupplier.avg)})` : "",
+          ...months.map((m) => (x.byMonth[m] != null ? cost4(x.byMonth[m]) : "")), change(x)]),
+        foot: null };
+    }
     if (view === "vendorHistory" && canSeeCost) {
       const h = hist || { rows: [], summary: [], totals: { lines: 0, bills: 0, net: 0 } };
       const perBase = L("প্রতি বেস ইউনিট", "per base unit");
@@ -126,7 +164,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
           L("রেট", "Rate"), L("ডিসকাউন্ট", "Discount"), netCol, `${L("ল্যান্ডিং কস্ট", "Landing cost")} (${perBase})`, `${L("শেষ ল্যান্ডিং", "Last landing")} (${perBase})`, `${L("গড় ল্যান্ডিং", "Average landing")} (${perBase})`],
         num: [6, 8, 9, 10, 11, 12, 13],
         rows: h.rows.map((r) => [fmtDay(r.date), r.billNo, r.supplierBillNo, r.vendor, r.code, r.name, qf(r.qty), r.unit, money(r.rate), r.discount ? money(r.discount) : "", money(r.net), cost4(r.landing), cost4(r.lastLanding), cost4(r.avgLanding)]),
-        foot: ["", L(`${h.totals.bills}টি বিল`, `${h.totals.bills} bills`), "", "", "", L(`${h.totals.lines}টি লাইন`, `${h.totals.lines} lines`), "", "", "", "", money(h.totals.net), "", "", ""],
+        foot: ["", L(`${h.totals.bills}টি বিল`, `${h.totals.bills} bill${h.totals.bills === 1 ? "" : "s"}`), "", "", "", L(`${h.totals.lines}টি লাইন`, `${h.totals.lines} line${h.totals.lines === 1 ? "" : "s"}`), "", "", "", "", money(h.totals.net), "", "", ""],
         extra: { title: histVend ? L("প্রোডাক্ট অনুযায়ী শেষ ও গড় ল্যান্ডিং কস্ট", "LAST AND AVERAGE LANDING COST BY PRODUCT") : L("সাপ্লায়ার অনুযায়ী শেষ ও গড় ল্যান্ডিং কস্ট", "LAST AND AVERAGE LANDING COST BY SUPPLIER"),
           cols: [L("সাপ্লায়ার", "Supplier"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ (বেস ইউনিট)", "Qty (base unit)"), L("শেষ রেট", "Last rate"), L("শেষ বিল", "Last bill"), L("শেষ তারিখ", "Last date"),
             `${L("শেষ ল্যান্ডিং", "Last landing")} (${perBase})`, `${L("গড় ল্যান্ডিং", "Average landing")} (${perBase})`], num: [3, 4, 7, 8],
@@ -172,6 +210,9 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
 
   const summaryRows = () => {
     const k = a.kpi;
+    if (view === "rateAnalysis" && canSeeCost) {
+      return [[L("প্রোডাক্ট", "Products"), String(rates?.rows.length || 0)], [L("মাস", "Months"), String(rates?.months.length || 0)]];
+    }
     if (view === "vendorHistory" && canSeeCost) {
       const tt = hist?.totals || { lines: 0, bills: 0, net: 0 };
       return [[L("সাপ্লায়ার", "Supplier"), histVend?.name || L("সব সাপ্লায়ার", "All suppliers")], ...(item.trim() ? [[L("প্রোডাক্ট", "Product"), item.trim()]] : []),
@@ -194,7 +235,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
 
   const print = () => {
     if (!a) return;
-    const t = table();
+    const t = table({ compact: true });
     const head = summaryRows().map(([label, v]) => [label, ...t.cols.slice(1).map((_, i) => (i === t.cols.length - 2 ? v : ""))]);
     // with a second table the first one's totals print right under it, not at the very end
     const more = extraRows(t);
@@ -207,7 +248,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
 
   const exportCsv = async () => {
     if (!a) return;
-    const t = table();
+    const t = table({ full: true });
     const out = [[L("পারচেজ অ্যানালিটিক্স", "Purchase Analytics"), period], ...(filterLine ? [[L("ফিল্টার", "Filters"), filterLine]] : []), ...summaryRows(), [], [t.title], t.cols, ...t.rows, ...(t.foot ? [t.foot] : []),
       ...(t.extra && t.extra.rows.length ? [[], [t.extra.title], t.extra.cols, ...t.extra.rows] : [])];
     const text = "\uFEFF" + out.map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
@@ -339,6 +380,14 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                 </fieldset>
               );
             })()}
+            {view === "rateAnalysis" && (
+              <div className="si-note">
+                {L(
+                  `প্রতি প্রোডাক্টের ক্রয় রেট — রেট মানে এক বেস ইউনিটের ল্যান্ডিং কস্ট (লাইনের ডিসকাউন্টের পরে, VAT ছাড়া; বিলের 'Lnd. Cost'), তাই বক্স আর পিস মেলানো যায়। সর্বনিম্ন / সর্বোচ্চ / শেষ রেটের পাশে কোন সাপ্লায়ার, কোন বিল, কবে। গড় = পরিমাণ দিয়ে ভারিত গড়। সবচেয়ে সস্তা সাপ্লায়ার = যার নিজের গড় রেট সবচেয়ে কম। মাসের কলামে সেই মাসের গড়; পরিবর্তন = প্রথম মাস থেকে শেষ মাসে কত % বদলেছে। স্ক্রিন আর প্রিন্টে শেষ ${RATE_MONTHS} মাস, Excel-এ সব মাস। উপরের প্রোডাক্ট, ব্র্যান্ড, ক্যাটাগরি আর তারিখ কাজ করে; বিনা দামের লাইন ধরা হয় না।`,
+                  `Purchase rates per product — a rate is the landing cost of one base unit (after the line discount, without VAT; the bills' 'Lnd. Cost'), so boxes and pieces compare. Next to the lowest / highest / last rate: which supplier, which bill, when. Average = weighted by quantity. Cheapest supplier = the one with the lowest own average. Month columns hold that month's average; change = how much the rate moved from the first month to the last. The screen and the print show the last ${RATE_MONTHS} months, Excel every month. The product, brand, category and dates above apply; lines with no cost are left out.`
+                )}
+              </div>
+            )}
             {view === "vendorHistory" && (
               <div className="si-note">
                 {L(

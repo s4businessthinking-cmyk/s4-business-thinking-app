@@ -160,7 +160,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
         cols: [L("তারিখ", "Date"), L("বিল নং", "Bill No"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ", "Qty"), L("ইউনিট", "Unit"), L("রেট", "Rate"), L("ডিসকাউন্ট", "Discount"), netCol,
           `${L("দাম", "Price")} (${perBase})`, `${L("শেষ দাম", "Last price")} (${perBase})`, `${L("গড় দাম", "Average price")} (${perBase})`], num: [4, 6, 7, 8, 9, 10, 11],
         rows: h.rows.map((r) => [fmtDay(r.date), r.billNo, r.code, r.name, qf(r.qty), r.unit, money(r.rate), r.discount ? money(r.discount) : "", money(r.net), money(r.basePrice), money(r.lastBasePrice), money(r.avgBasePrice)]),
-        foot: ["", L(`${h.totals.bills}টি বিল`, `${h.totals.bills} bills`), "", L(`${h.totals.lines}টি লাইন`, `${h.totals.lines} lines`), "", "", "", "", money(h.totals.net), "", "", ""],
+        foot: ["", L(`${h.totals.bills}টি বিল`, `${h.totals.bills} bill${h.totals.bills === 1 ? "" : "s"}`), "", L(`${h.totals.lines}টি লাইন`, `${h.totals.lines} line${h.totals.lines === 1 ? "" : "s"}`), "", "", "", "", money(h.totals.net), "", "", ""],
         extra: { title: L("প্রোডাক্ট অনুযায়ী শেষ ও গড় দাম", "LAST AND AVERAGE PRICE BY PRODUCT"),
           cols: [L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ (বেস ইউনিট)", "Qty (base unit)"), L("শেষ রেট", "Last rate"), L("শেষ বিল", "Last bill"), L("শেষ তারিখ", "Last date"),
             `${L("শেষ দাম", "Last price")} (${perBase})`, `${L("গড় দাম", "Average price")} (${perBase})`, netCol], num: [2, 3, 6, 7, 8],

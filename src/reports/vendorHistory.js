@@ -39,33 +39,45 @@ export function vendorOptions(purchaseInvoices, shopId = "") {
  *      summary: [{ key, vendor, productId, code, name, unit, lastRate, lastUnit, lastBill, lastDate, lastLanding,
  *      avgLanding, qty (base), lines }], totals: { lines, bills, net } }
  */
-export function vendorProductHistory(data, filters = {}) {
-  const { shopId = "", vendorKey = "", product = "", from = "", to = "" } = filters;
-  const empty = { rows: [], summary: [], totals: { lines: 0, bills: 0, net: 0 } };
-  const want = lc(product);
-  if (!vendorKey && !want) return empty;
+/**
+ * The purchase lines both histories read (unsorted): live bills of the shop in the period, optionally one supplier,
+ * a product (code / name text or productId), a brand and a category (line brand, else the product's).
+ */
+export function purchaseLines(data, { shopId = "", vendorKey = "", product = "", brand = "", category = "", from = "", to = "" } = {}) {
   const productById = new Map((data?.products || []).filter((p) => p?.id).map((p) => [p.id, p]));
-  const lineMatches = (it) => !want || it.productId === product || [it.code, it.name].some((v) => lc(v).includes(want));
+  const want = lc(product);
+  const brandOf = (it) => String(it.brand || productById.get(it.productId)?.brand || "").trim();
+  const catOf = (it) => String(productById.get(it.productId)?.category || "").trim();
+  const lineMatches = (it) => (!want || it.productId === product || [it.code, it.name].some((v) => lc(v).includes(want)))
+    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category);
   const bills = liveBills(data?.purchaseInvoices, shopId)
     .filter((inv) => (!vendorKey || vendorKeyOf(inv) === vendorKey) && inRange(dayOf(inv.invoiceDate), from, to));
-
   const rows = [];
-  const billIds = new Set();
   bills.forEach((inv) => {
     (inv.items || []).forEach((it, idx) => {
       if (!it || !String(it.name || it.code || "").trim() || !lineMatches(it)) return;
       const p = productById.get(it.productId);
       const baseQty = itemBaseQty(it, p);
-      billIds.add(inv.id);
       rows.push({
         key: `${inv.id}:${idx}`, invoiceId: inv.id, billNo: String(inv.invoiceNo || ""), supplierBillNo: String(inv.supplierInvoiceNo || ""),
         date: dayOf(inv.invoiceDate), vendorKey: vendorKeyOf(inv), vendor: String(inv.vendorName || "").trim() || "-",
         productKey: it.productId || `n:${lc(it.code || it.name)}`, productId: it.productId || "", code: String(it.code || p?.code || ""), name: String(it.name || p?.name || ""),
+        productUnit: String(p?.unit || it.unit || ""), brand: brandOf(it), category: catOf(it),
         qty: n(it.qty), unit: String(it.unit || p?.unit || ""), baseQty: q4(baseQty), rate: r2(it.unitCost), discount: r2(it.discountAmt),
         net: r2(Math.max(0, n(it.lineTotal) - n(it.taxAmt))), landing: lineNetCost(it),
       });
     });
   });
+  return rows;
+}
+
+export function vendorProductHistory(data, filters = {}) {
+  const { shopId = "", vendorKey = "", product = "", from = "", to = "" } = filters;
+  const empty = { rows: [], summary: [], totals: { lines: 0, bills: 0, net: 0 } };
+  if (!vendorKey && !lc(product)) return empty;
+  const productById = new Map((data?.products || []).filter((p) => p?.id).map((p) => [p.id, p]));
+  const rows = purchaseLines(data, { shopId, vendorKey, product, from, to });
+  const billIds = new Set(rows.map((r) => r.invoiceId));
 
   // per product for one supplier; per supplier and product when the history is of one product across suppliers
   const groupKey = (r) => (vendorKey ? r.productKey : `${r.vendorKey}\t${r.productKey}`);
