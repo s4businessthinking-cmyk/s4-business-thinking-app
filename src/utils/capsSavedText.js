@@ -50,7 +50,8 @@ const SKIP_BRANCH = new Set([
   "shopoptions",
 ]);
 
-const SKIP_KEY_END = /(?:id|uid|url|hash|token|html|css)$/i;
+// ...Id / ...Ids (lists of ids such as goodsReceiptIds) / ...Uid(s) and other machine values keep their case
+const SKIP_KEY_END = /(?:ids?|uids?|url|hash|token|html|css)$/i;
 
 function skipKey(key) {
   if (key == null || key === "") return false;

@@ -135,3 +135,10 @@ describe("shop options", () => {
     assert.deepEqual(out.shopOptions, { warnBelowCost: true, roundRule: "nearest" });
   });
 });
+
+it("lists of ids (goodsReceiptIds, purchaseInvoiceIds) keep their case; their names are still text", () => {
+  const out = capsSavedText({ goodsReceiptIds: ["5bd8d2fa-50d7", "aX5QXrqX"], purchaseInvoiceIds: ["p-1"], appliedReceiptIds: ["r-1"], goodsReceiptNos: ["grn-1"], vendorName: "gulf" });
+  assert.deepEqual(out.goodsReceiptIds, ["5bd8d2fa-50d7", "aX5QXrqX"]);
+  assert.deepEqual([out.purchaseInvoiceIds, out.appliedReceiptIds], [["p-1"], ["r-1"]]);
+  assert.deepEqual([out.goodsReceiptNos, out.vendorName], [["GRN-1"], "GULF"]);
+});

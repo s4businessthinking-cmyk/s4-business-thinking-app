@@ -80,3 +80,11 @@ test("differences: the same product in another unit is its own warning", () => {
   const u = d.find((x) => x.kind === "unit");
   assert.deepEqual([u.orderedUnit, u.unit, u.level], ["Box", "Pcs", "warn"]);
 });
+
+test("a bill whose goodsReceiptIds an earlier build saved in capitals still belongs to its notes", () => {
+  const pi = { id: "p9", status: "confirmed", goodsReceiptId: "5bd8d2fa-50d7", goodsReceiptIds: ["5BD8D2FA-50D7", "03685121-9A58"], items: [] };
+  assert.equal(billOfReceipt({ id: "03685121-9a58" }, [pi])?.id, "p9");
+  assert.equal(billOfReceipt({ id: "5bd8d2fa-50d7" }, [pi])?.id, "p9");
+  assert.equal(billOfReceipt({ id: "other" }, [pi]), null);
+  assert.equal(billOfReceipt({ id: "03685121-9a58" }, [{ ...pi, status: "cancelled" }]), null);
+});

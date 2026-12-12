@@ -86,8 +86,11 @@ export function backorderItemsFromShortage(shortageLines = []) {
   });
 }
 
+// Ids compared without case: an earlier build saved goodsReceiptIds in capitals (utils/capsSavedText.js).
+export const sameDocId = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+
 export function billOfReceipt(grn, purchaseInvoices = []) {
-  return purchaseInvoices.find((p) => p.status !== "cancelled" && (p?.goodsReceiptId === grn.id || (p?.goodsReceiptIds || []).includes(grn.id))) || null;
+  return purchaseInvoices.find((p) => p.status !== "cancelled" && (sameDocId(p?.goodsReceiptId, grn.id) || (p?.goodsReceiptIds || []).some((id) => sameDocId(id, grn.id)))) || null;
 }
 
 export function docTotals(items = [], withTax = true) {

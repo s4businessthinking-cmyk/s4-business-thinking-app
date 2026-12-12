@@ -6,7 +6,7 @@ import { isOpeningBill } from "../utils/openingBill.js";
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { logAudit } from "../utils/auditLog.js";
 import { offlineCreate, offlineGetById, offlineList, offlinePatch, offlineRemove } from "../offline/offlineRepository";
-import { applyBackorderToOrder, backorderItemsFromShortage, differenceLines, docTotals, mergeOrderItems, orderDifferences, orderProgress, shortageAfterBill } from "./purchaseDocs.js";
+import { applyBackorderToOrder, backorderItemsFromShortage, differenceLines, docTotals, mergeOrderItems, orderDifferences, orderProgress, sameDocId, shortageAfterBill } from "./purchaseDocs.js";
 import { orderIsReleased, releaseBlockReason } from "./poApproval.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { piCalcLine, piCalcTotals } from "./purchaseShared.js";
@@ -511,7 +511,8 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
       if (!payload) return;
       if (!editInvoiceId && payload.goodsReceiptId) {
         const ids = payload.goodsReceiptIds?.length ? payload.goodsReceiptIds : [payload.goodsReceiptId];
-        const already = invoices.find(inv => inv.status!=="cancelled" && (ids.includes(inv.goodsReceiptId) || (inv.goodsReceiptIds||[]).some(id=>ids.includes(id))));
+        const billed = (id) => ids.some((x) => sameDocId(x, id));
+        const already = invoices.find(inv => inv.status!=="cancelled" && (billed(inv.goodsReceiptId) || (inv.goodsReceiptIds||[]).some(billed)));
         if (already) { toast(lang==="bn" ? ` ${payload.goodsReceiptNo}-এর বিল আগেই হয়েছে: ${already.invoiceNo}` : ` ${payload.goodsReceiptNo} is already billed as ${already.invoiceNo}`, "err"); return; }
       }
       const unmatched = unmatchedPurchaseNames(payload.items);
