@@ -5,6 +5,9 @@
 //   purchase returns take it out; adjustments go either way;
 // - a bill linked to a delivery note / goods receipt moves only what differs from the note;
 // - branch-transfer purchase bills move nothing (the goods stay inside the shop);
+// - each line is named for what moved it: loosening and bundling (stockAdjustments kind "loosen" / "bundle"), goods
+//   sent to a branch that keeps its own company file (the dispatch stock-out, branchDispatchStockDoc.js) and goods that
+//   file received by transfer (the inter-company receipt bill) are told apart from plain adjustments and purchases;
 // - drafts, cancelled and deleted documents move nothing.
 // Each line also carries the godown the document names (locationId; a return takes its bill's when it has none, a bill
 // linked to a note takes the note's) - inventory/stockLocations.js documentMoves places the stock there.
@@ -20,6 +23,7 @@ const day = (v) => String(v || "").slice(0, 10);
 const liveDoc = (d, shopId) => d && !d.isDeleted && !d.deleted && (!shopId || !d.shopId || d.shopId === shopId);
 const docNo = (d) => d.invoiceNo || d.docNo || d.grnNo || d.returnNo || d.adjustNo || d.claimNo || "";
 const partyOf = (d) => d.customerName || d.vendorName || d.partyName || "";
+const savedAt = (d) => { const v = d.createdAt; const t = v?.toDate ? v.toDate() : v; return t instanceof Date ? t.toISOString() : String(t || ""); };
 
 function qtyByProduct(items, productById, into = new Map(), sign = 1) {
   (items || []).forEach((it) => {
@@ -33,7 +37,8 @@ function qtyByProduct(items, productById, into = new Map(), sign = 1) {
 
 /**
  * rows: loadInvoiceRows() result. -> movements sorted by date:
- * [{ date, col, docId, no, party, kind, productId, qtyIn, qtyOut, locationId }] in base units ("" = main location).
+ * [{ date, col, docId, no, party, kind, productId, qtyIn, qtyOut, locationId, at }] in base units ("" = main location);
+ * within a day in the order the documents were saved (at = createdAt), then by number.
  */
 export function stockMovements(products, rows, shopId) {
   const productById = new Map((products || []).filter((p) => p?.id).map((p) => [p.id, p]));
@@ -46,14 +51,15 @@ export function stockMovements(products, rows, shopId) {
     byProduct.forEach((q, productId) => {
       if (!productById.has(productId) || Math.abs(q) < 1e-9) return;
       const signed = sign * q;
-      out.push({ date: day(date), col, docId: doc.id, no: docNo(doc), party: partyOf(doc), kind, productId, qtyIn: q4(Math.max(0, signed)), qtyOut: q4(Math.max(0, -signed)), locationId });
+      out.push({ date: day(date), col, docId: doc.id, no: docNo(doc), party: partyOf(doc), kind, productId, qtyIn: q4(Math.max(0, signed)), qtyOut: q4(Math.max(0, -signed)), locationId, at: savedAt(doc) });
     });
   };
   const grnById = new Map((x.goodsReceipts || []).filter((g) => g?.id).map((g) => [g.id, g]));
   const dnById = new Map((rows?.deliveryNotes || []).filter((d) => d?.id).map((d) => [d.id, d]));
-  const bills = (list, col, kind, sign, statuses, dateOf, noteById, noteField) => (list || []).forEach((doc) => {
+  const bills = (list, col, kindOf, sign, statuses, dateOf, noteById, noteField) => (list || []).forEach((doc) => {
     if (!liveDoc(doc, shopId) || !statuses.includes(doc.status)) return;
     if (doc.internalTransfer || doc.sourceType === "branch_transfer") return;
+    const kind = typeof kindOf === "function" ? kindOf(doc) : kindOf;
     const noteId = noteField ? doc[noteField] : "";
     if (noteId) {
       const note = noteById.get(noteId);
@@ -66,7 +72,7 @@ export function stockMovements(products, rows, shopId) {
     push(doc, col, kind, dateOf(doc), qtyByProduct(doc.items, productById), sign);
   });
 
-  bills(rows?.purchaseInvoices, "purchaseInvoices", "purchase", 1, INVOICE_STATUSES, (d) => d.invoiceDate, grnById, "goodsReceiptId");
+  bills(rows?.purchaseInvoices, "purchaseInvoices", (d) => (d.interCompanyIn || d.sourceType === "inter_company_in" ? "branchIn" : "purchase"), 1, INVOICE_STATUSES, (d) => d.invoiceDate, grnById, "goodsReceiptId");
   bills(x.goodsReceipts, "goodsReceipts", "goodsReceipt", 1, NOTE_STATUSES, (d) => d.receiveDate || d.invoiceDate);
   bills(rows?.salesInvoices, "salesInvoices", "sale", -1, INVOICE_STATUSES, (d) => d.invoiceDate, dnById, "deliveryNoteId");
   bills(rows?.deliveryNotes, "deliveryNotes", "delivery", -1, NOTE_STATUSES, (d) => d.invoiceDate);
@@ -81,7 +87,10 @@ export function stockMovements(products, rows, shopId) {
       if (q <= 0) return;
       m.set(it.productId, (m.get(it.productId) || 0) + (it.direction === "out" ? -q : q));
     });
-    push(adj, "stockAdjustments", "adjustment", adj.adjustDate || adj.createdAt, m, 1);
+    const kind = adj.branchTransferOut ? "branchOut" : adj.kind === "loosen" || adj.kind === "bundle" ? adj.kind : "adjustment";
+    const before = out.length;
+    push(adj, "stockAdjustments", kind, adj.adjustDate || adj.createdAt, m, 1);
+    if (adj.branchTransferOut && adj.branchName) for (let i = before; i < out.length; i += 1) out[i].party = adj.branchName;
   });
   (x.warrantyClaims || []).forEach((c) => {
     if (!liveDoc(c, shopId) || c.status !== "replaced") return;
@@ -91,7 +100,7 @@ export function stockMovements(products, rows, shopId) {
     if (q <= 0) return;
     push(c, "warrantyClaims", "warranty", c.replacedDate || c.claimDate, new Map([[productId, q]]), 1);
   });
-  return out.sort((a, b) => a.date.localeCompare(b.date) || String(a.no).localeCompare(String(b.no), undefined, { numeric: true }));
+  return out.sort((a, b) => a.date.localeCompare(b.date) || a.at.localeCompare(b.at) || String(a.no).localeCompare(String(b.no), undefined, { numeric: true }));
 }
 
 /** Opening stock from the product master: Map(productId -> base qty). It has no date, so it comes before everything. */
@@ -232,7 +241,7 @@ export function valuation(products, qty, cost) {
  * balances: branchStockBalances rows, sold: Map("branchId|productId" -> qty), shopQty: Map(productId -> shop total).
  * -> { rows: [{ branchId, branchName, productId, received, sold, current }], atBranches: Map(productId -> qty), main: Map(productId -> qty) }
  */
-export function branchStock(balances, sold, shopQty, branches = []) {
+export function branchStock(balances, sold, shopQty, branches = [], { filePerBranch = false } = {}) {
   const names = new Map((branches || []).map((b) => [b.id, b.name]));
   const rows = (balances || []).filter((b) => b && !b.isDeleted && b.productId).map((b) => {
     const received = Number(b.quantity) || 0;
@@ -242,7 +251,8 @@ export function branchStock(balances, sold, shopQty, branches = []) {
   const atBranches = new Map();
   rows.forEach((r) => atBranches.set(r.productId, q4((atBranches.get(r.productId) || 0) + Math.max(0, r.current))));
   const main = new Map();
-  (shopQty || new Map()).forEach((q, id) => main.set(id, q4(q - (atBranches.get(id) || 0))));
+  // a branch with its own company file holds its stock there: the shop total is the main shop's already
+  (shopQty || new Map()).forEach((q, id) => main.set(id, q4(filePerBranch ? q : q - (atBranches.get(id) || 0))));
   return { rows, atBranches, main };
 }
 

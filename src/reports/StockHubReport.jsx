@@ -9,7 +9,7 @@ import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { splitRack } from "../sales-invoice/rackLocation.js";
-import { BRANCH_TRANSFER_COLLECTIONS } from "../branch-transfer/branchTransferService.js";
+import { BRANCH_TRANSFER_COLLECTIONS, loadBranchTransferSettings } from "../branch-transfer/branchTransferService.js";
 import { BRANCH_TRANSFER_STATUSES, remainingQuantityForLine, statusLabel } from "../branch-transfer/branchTransferDomain.js";
 import { branchSalesMap } from "../branch-transfer/BranchTransferNative.jsx";
 import { unitCostsAt, valuationMethodOf } from "./stockValuation.js";
@@ -50,6 +50,8 @@ const KIND_LABEL = {
   purchase: ["ক্রয়", "Purchase"], goodsReceipt: ["মাল রিসিভ (GRN)", "Goods received"], sale: ["বিক্রয়", "Sale"],
   delivery: ["ডেলিভারি নোট", "Delivery note"], salesReturn: ["সেলস রিটার্ন", "Sales return"], purchaseReturn: ["পারচেজ রিটার্ন", "Purchase return"],
   adjustment: ["স্টক সমন্বয়", "Stock adjustment"], warranty: ["ওয়ারেন্টি রিপ্লেস", "Warranty replacement"],
+  loosen: ["পণ্য খোলা (লুজ)", "Product loosening"], bundle: ["কিট বানানো", "Product bundling"],
+  branchOut: ["ব্রাঞ্চে পাঠানো", "Sent to branch"], branchIn: ["ট্রান্সফারে রিসিভ", "Received by transfer"],
 };
 const CLOSED_TRANSFER = new Set([BRANCH_TRANSFER_STATUSES.RECEIVED, BRANCH_TRANSFER_STATUSES.CANCELLED]);
 // One plain sentence per tab so nobody has to guess what a screen is for.
@@ -144,10 +146,11 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
       offlineList(BRANCH_TRANSFER_COLLECTIONS.STOCK_BALANCES).catch(() => []),
       offlineList(BRANCH_TRANSFER_COLLECTIONS.BRANCHES).catch(() => []),
       offlineList(BRANCH_TRANSFER_COLLECTIONS.TRANSFERS).catch(() => []),
-    ]).then(([rows, bal, br, tr]) => {
+      loadBranchTransferSettings(shopId).catch(() => null),
+    ]).then(([rows, bal, br, tr, bts]) => {
       if (cancelled) return;
       const mine = (list) => rowsOf(list).filter((d) => d && !d.isDeleted && (!shopId || !d.shopId || d.shopId === shopId));
-      setData({ rows, balances: mine(bal), branches: mine(br), transfers: mine(tr) });
+      setData({ rows, balances: mine(bal), branches: mine(br), transfers: mine(tr), filePerBranch: bts?.companyFilePerBranch !== false });
     }).catch((err) => { console.warn("[S4 Stock Hub] load failed", err); if (!cancelled) setError(String(err?.message || err)); });
     return () => { cancelled = true; };
   }, [shopId, tick]);
@@ -255,7 +258,7 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const branch = useMemo(() => {
     if (!data || !qtyNow) return null;
     const sold = branchSalesMap(products, data.rows.salesInvoices, data.rows.deliveryNotes, shopId);
-    return branchStock(data.balances, sold, qtyNow, data.branches);
+    return branchStock(data.balances, sold, qtyNow, data.branches, { filePerBranch: data.filePerBranch });
   }, [data, qtyNow, products, shopId]);
   const branchRows = useMemo(() => (branch ? branch.rows.filter((r) => listedIds.has(r.productId)) : []), [branch, listedIds]);
   const openTransfers = useMemo(() => (data ? data.transfers.filter((t) => !CLOSED_TRANSFER.has(t.status))
@@ -745,8 +748,8 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
         {ready && (
           <div className="si-note">
             {L(
-              "সেভ করা ডকুমেন্ট থেকে হিসাব, প্রোডাক্ট পেজের স্টকের একই নিয়মে: ওপেনিং স্টক + confirmed ক্রয়, মাল রিসিভ, সেলস রিটার্ন ও ওয়ারেন্টি রিপ্লেস − বিক্রি, ডেলিভারি নোট ও পারচেজ রিটার্ন ± স্টক সমন্বয়। ডেলিভারি নোট / GRN-এর সাথে যুক্ত বিল শুধু পার্থক্যটুকু নাড়ায়; ব্রাঞ্চ ট্রান্সফারের ভেতরের ক্রয় বিল স্টক নাড়ায় না। Draft ও বাতিল ধরা হয়নি। পরিমাণ বেস ইউনিটে। মূল্য = হাতে পরিমাণ × ওই তারিখ পর্যন্ত গড় ক্রয়মূল্য (VAT বাদে), ব্যালেন্স শিটের মতোই; মাইনাস স্টকের মূল্য ধরা হয় না। ব্রাঞ্চের স্টক = ব্রাঞ্চে রিসিভ − ব্রাঞ্চ থেকে বিক্রি; মেইন দোকান = মোট − ব্রাঞ্চ।",
-              "Worked out from the saved documents with the same rules as the stock on the product screen: opening stock + confirmed purchases, goods received, sales returns and warranty replacements − sales, delivery notes and purchase returns ± stock adjustments. A bill linked to a delivery note / GRN moves only the difference; branch-transfer purchase bills move nothing. Drafts and cancelled documents are not counted. Quantities are in base units. Value = quantity on hand × average purchase cost up to that date (VAT excluded), as on the Balance Sheet; negative stock is not valued. Branch stock = received at the branch − sold from the branch; main shop = total − branches."
+              "সেভ করা ডকুমেন্ট থেকে হিসাব, প্রোডাক্ট পেজের স্টকের একই নিয়মে: ওপেনিং স্টক + confirmed ক্রয়, মাল রিসিভ, সেলস রিটার্ন ও ওয়ারেন্টি রিপ্লেস − বিক্রি, ডেলিভারি নোট ও পারচেজ রিটার্ন ± স্টক সমন্বয়। ডেলিভারি নোট / GRN-এর সাথে যুক্ত বিল শুধু পার্থক্যটুকু নাড়ায়; ব্রাঞ্চ ট্রান্সফারের ভেতরের ক্রয় বিল স্টক নাড়ায় না। Draft ও বাতিল ধরা হয়নি। পরিমাণ বেস ইউনিটে। মূল্য = হাতে পরিমাণ × ওই তারিখ পর্যন্ত গড় ক্রয়মূল্য (VAT বাদে), ব্যালেন্স শিটের মতোই; মাইনাস স্টকের মূল্য ধরা হয় না। পণ্য খোলা, কিট বানানো আর ব্রাঞ্চে পাঠানো খাতায় আলাদা নামে দেখায়। ব্রাঞ্চের স্টক = ব্রাঞ্চে রিসিভ − ব্রাঞ্চ থেকে বিক্রি; " + (data?.filePerBranch !== false ? "প্রতিটা ব্রাঞ্চের আলাদা company file, তাই ব্রাঞ্চে পাঠানো মাল এই দোকানের স্টক থেকে বাদ যায় আর মেইন দোকান = এই মোট।" : "মেইন দোকান = মোট − ব্রাঞ্চ।"),
+              "Worked out from the saved documents with the same rules as the stock on the product screen: opening stock + confirmed purchases, goods received, sales returns and warranty replacements − sales, delivery notes and purchase returns ± stock adjustments. A bill linked to a delivery note / GRN moves only the difference; branch-transfer purchase bills move nothing. Drafts and cancelled documents are not counted. Quantities are in base units. Value = quantity on hand × average purchase cost up to that date (VAT excluded), as on the Balance Sheet; negative stock is not valued. Loosening, bundling and goods sent to a branch are named as such in the ledger. Branch stock = received at the branch − sold from the branch; " + (data?.filePerBranch !== false ? "each branch keeps its own company file, so goods sent to a branch leave this shop's stock and the main shop = this total." : "main shop = total − branches.")
             )}
             {negativeCount > 0 && tab !== "onhand" && <div style={warn}>{L(`${negativeCount}টি প্রোডাক্টের স্টক মাইনাস — হাতে স্টক ট্যাবে "শুধু মাইনাস" দেখুন।`, `${negativeCount} product(s) have negative stock — see "Negative only" on the On hand tab.`)}</div>}
             {tab === "valuation" && val?.unpriced > 0 && <div style={warn}>{L(`${val.unpriced}টি প্রোডাক্টের ক্রয়মূল্য নেই, তাই মূল্য 0 ধরা হয়েছে।`, `${val.unpriced} product(s) in stock have no purchase cost, so they are valued at 0.`)}</div>}

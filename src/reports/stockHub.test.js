@@ -89,6 +89,48 @@ test("branch stock: received less branch sales; main is the rest", () => {
   assert.equal(b.main.get("p2"), 8);
 });
 
+test("branch stock with each branch its own company file: the shop total is the main shop's already", () => {
+  const b = branchStock([{ branchId: "b1", productId: "p1", quantity: 10 }], new Map(), new Map([["p1", 26]]), [], { filePerBranch: true });
+  assert.deepEqual([b.atBranches.get("p1"), b.main.get("p1")], [10, 26]);
+});
+
+test("loosening, bundling and branch transfers are named in the ledger and every unit is explained", () => {
+  const adj = (id, extra, items) => ({ id, shopId: S, status: "confirmed", adjustDate: "2026-11-0" + id.slice(-1), items, ...extra });
+  const it = (productId, direction, qty) => ({ productId, direction, qty });
+  const r = {
+    purchaseInvoices: [
+      { id: "pa", shopId: S, status: "confirmed", invoiceNo: "PI-A", invoiceDate: "2026-11-01", vendorName: "Gulf", items: [line("p1", 20)] },
+      { id: "pb", shopId: S, status: "confirmed", invoiceNo: "PI-IC-BT-9-1", invoiceDate: "2026-11-06", vendorName: "HQ", interCompanyIn: true, sourceType: "inter_company_in", items: [line("p2", 2)] },
+    ],
+    salesInvoices: [],
+    extras: { stockAdjustments: [
+      adj("a2", { adjustNo: "PL-0001", kind: "loosen" }, [it("p1", "out", 1), it("p2", "in", 12)]),
+      adj("a3", { adjustNo: "PB-0001", kind: "bundle" }, [it("p2", "out", 4), it("p3", "in", 1)]),
+      adj("a4", { adjustNo: "SA-BT-BT-7", reason: "branch_transfer_out", branchTransferOut: true, branchTransferId: "t7", branchName: "Deira" }, [it("p1", "out", 3)]),
+      adj("a5", { adjustNo: "SA-0001", reason: "damaged" }, [it("p1", "out", 1)]),
+      adj("a6", { adjustNo: "SA-BT-BT-8", branchTransferOut: true, status: "cancelled" }, [it("p1", "out", 5)]),
+    ] },
+  };
+  const mv = stockMovements(products, r, S);
+  assert.deepEqual(mv.map((m) => [m.no, m.kind, m.productId, m.qtyIn, m.qtyOut, m.party]), [
+    ["PI-A", "purchase", "p1", 20, 0, "Gulf"],
+    ["PL-0001", "loosen", "p1", 0, 1, ""], ["PL-0001", "loosen", "p2", 12, 0, ""],
+    ["PB-0001", "bundle", "p2", 0, 4, ""], ["PB-0001", "bundle", "p3", 1, 0, ""],
+    ["SA-BT-BT-7", "branchOut", "p1", 0, 3, "Deira"],
+    ["SA-0001", "adjustment", "p1", 0, 1, ""],
+    ["PI-IC-BT-9-1", "branchIn", "p2", 2, 0, "HQ"],
+  ]);
+  const p1 = itemLedger(products, mv, "p1");
+  assert.deepEqual([p1.opening, p1.qtyIn, p1.qtyOut, p1.closing], [10, 20, 5, 25]);
+  assert.deepEqual(onHandAt(products, mv).get("p2"), 10);
+});
+
+test("within a day lines follow the order the documents were saved", () => {
+  const r = { purchaseInvoices: [{ id: "x1", shopId: S, status: "confirmed", invoiceNo: "PI-9", invoiceDate: "2026-11-02", createdAt: "2026-11-02T08:00:00Z", items: [line("p2", 3)] }],
+    salesInvoices: [], extras: { stockAdjustments: [{ id: "x2", shopId: S, status: "confirmed", adjustNo: "PB-1", kind: "bundle", adjustDate: "2026-11-02", createdAt: { toDate: () => new Date("2026-11-02T09:00:00Z") }, items: [{ productId: "p2", direction: "out", qty: 2 }] }] } };
+  assert.deepEqual(itemLedger(products, stockMovements(products, r, S), "p2").lines.map((l) => [l.no, l.balance]), [["PI-9", 3], ["PB-1", 1]]);
+});
+
 test("product search covers code, name, brand, category and rack", () => {
   assert.equal(productMatches(products[0], "bosch"), true);
   assert.equal(productMatches(products[0], "a/2"), true);
