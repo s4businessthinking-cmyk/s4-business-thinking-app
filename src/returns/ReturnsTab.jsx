@@ -23,6 +23,9 @@ import { billLocationFields, billLocationId, billLocationsOf, hasGodowns } from 
 
 export { RETURN_KINDS, returnedQtyByLine, returnsAsLedgerVouchers } from "./returnsDomain.js";
 import DateField from "../components/DateField.jsx";
+import { returnListCsvRows, returnListFileName, returnListTotals, returnSettlement } from "./returnList.js";
+import { saveTextFile } from "../utils/saveTextFile.js";
+import { csvText } from "../reports/vatExport.js";
 import { useFormSaveShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintSave } from "../utils/desktopFormShortcuts.js";
 
@@ -929,12 +932,35 @@ export default function ReturnsTab({
   const shownTotal = liveShown.reduce((t, r) => t + n2(r.total), 0);
   const shownApplied = liveShown.reduce((t, r) => t + n2(r.appliedToInvoice), 0);
   const shownRefund = liveShown.filter((r) => !isAdvanceRefund(r)).reduce((t, r) => t + n2(r.refundAmount), 0);
+  // list report of the shown returns: quantity, VAT and how each was settled (returnList.js)
+  const listRows = filtered.map((r) => ({ ret: r, ...returnSettlement(r) }));
+  const listTot = returnListTotals(listRows);
+  const printList = () => {
+    const qn = (v) => (v ? String(v) : ""), mn = (v) => (v ? f2(v) : "");
+    const num = (label) => ({ label, align: "right" });
+    printWithSettings(generateStatementHTML({
+      shopName: shopName || shop?.companyName || "", shop, lang, title: kind === "sales" ? L("সেলস রিটার্ন তালিকা", "SALES RETURNS") : L("পারচেজ রিটার্ন তালিকা", "PURCHASE RETURNS"),
+      subtitle: from || to ? `${from ? fmtDay(from) : L("শুরু", "Start")} - ${to ? fmtDay(to) : L("আজ", "Today")}` : L("সব তারিখ", "All dates"),
+      partyLine: [showCancelled && L("বাতিলসহ", "Cancelled shown"), search.trim() && `${L("খোঁজ", "Search")}: ${search.trim()}`].filter(Boolean).join(" · "),
+      cols: [{ label: L("তারিখ", "Date") }, { label: L("রিটার্ন নং", "Return No") }, { label: L("বিল নং", "Bill No") }, { label: K.party[bn ? "bn" : "en"] }, { label: L("কারণ", "Reason") },
+        num(L("পরিমাণ", "Qty")), num(L("VAT ছাড়া", "Before VAT")), num("VAT"), num(`${L("মোট", "Total")} (${cur})`), num(L("বাকি থেকে কাটা", "Off balance")), num(L("ফেরত", "Refunded")),
+        num(L("অগ্রিম রাখা", "Kept as advance")), { label: L("অবস্থা", "Status") }],
+      rows: listRows.map((x) => [fmtDay(x.ret.returnDate), x.ret.returnNo || "", `${x.ret.invoiceNo || ""}${x.ret.supplierInvoiceNo ? ` (${x.ret.supplierInvoiceNo})` : ""}`, x.ret.partyName || "", x.ret.reason || "",
+        x.valueNote ? L("দামের নোট", "Value note") : qn(x.qty), f2(x.subtotal), f2(x.vat), f2(x.total), mn(x.offBill), mn(x.refunded), mn(x.advance), x.state === "cancelled" ? L("বাতিল", "Cancelled") : ""]),
+      foot: [L("মোট", "Total"), L(`${listTot.liveCount}টি`, `${listTot.liveCount} return(s)`), "", "", "", String(listTot.qty), f2(listTot.subtotal), f2(listTot.vat), f2(listTot.total), f2(listTot.offBill), f2(listTot.refunded), f2(listTot.advance), ""],
+    }), { lang });
+  };
+  const exportList = async () => {
+    try { await saveTextFile(returnListFileName(kind, from, to), csvText(returnListCsvRows(listRows))); } catch { /* the save dialog was closed */ }
+  };
   const openDetail = (r) => { setSel(r); setView("detail"); };
 
   return shell(K.title[bn ? "bn" : "en"], `${L("মোট", "Total")} ${cur} ${f2(activeTotal)}`, (
     <>
       <div className="si-toolbar">
         {canManage && <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {L("নতুন রিটার্ন", "New Return")}</button>}
+        {canPrint && <button type="button"className="pm-btn-secondary"onClick={printList} disabled={!listRows.length}>{L("প্রিন্ট", "Print")}</button>}
+        {canPrint && <button type="button"className="pm-btn-secondary"onClick={exportList} disabled={!listRows.length}>Excel</button>}
         <span className="si-toolbar-gap" />
         <div className="si-pills">
           {quick.map(([key, label, f, t]) => (
@@ -944,11 +970,12 @@ export default function ReturnsTab({
         <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={from} onChange={(e) => setFrom(e.target.value)} />
         <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={to} onChange={(e) => setTo(e.target.value)} />
       </div>
-      <div className="si-kpis">
+      <div className="si-kpis"style={listTot.advance > 0.009 && !mobile ? { gridTemplateColumns: "repeat(5, minmax(0, 1fr))" } : undefined}>
         <div className="si-kpi"><span>{L("রিটার্ন", "Returns")}</span><b>{liveShown.length}</b></div>
         <div className="si-kpi"><span>{L("মোট টাকা", "Total value")}</span><b style={{ color: K.accent }}>{cur} {f2(shownTotal)}</b></div>
         <div className="si-kpi"><span>{L("বিলের বাকি থেকে কাটা", "Off bill balances")}</span><b>{f2(shownApplied)}</b></div>
         <div className="si-kpi"><span>{kind === "sales" ? L("কাস্টমারকে ফেরত", "Refunded") : L("সাপ্লায়ার থেকে ফেরত", "Refund received")}</span><b style={{ color: shownRefund > 0 ? "#b91c1c" : undefined }}>{f2(shownRefund)}</b></div>
+        {listTot.advance > 0.009 && <div className="si-kpi"><span>{kind === "sales" ? L("অগ্রিম রাখা (দিতে হবে)", "Kept as advance (to pay)") : L("অগ্রিম রাখা (পাওনা)", "Kept as advance (to receive)")}</span><b style={{ color: "#b45309" }}>{f2(listTot.advance)}</b></div>}
       </div>
       <div className="si-filters">
         <div className="si-search">
@@ -972,8 +999,9 @@ export default function ReturnsTab({
                 <th style={{ width: 92 }}>{L("রিটার্ন নং", "Return No")}</th>
                 <th style={{ width: 120 }}>{L("বিল নং", "Bill No")}</th>
                 <th>{K.party[bn ? "bn" : "en"]}</th>
-                <th style={{ width: 56 }} className="si-center">{L("আইটেম", "Items")}</th>
+                <th style={{ width: 56 }} className="si-center" title={L("ফেরত আসা মোট পরিমাণ", "Total quantity returned")}>{L("পরিমাণ", "Qty")}</th>
                 <th>{L("কারণ", "Reason")}</th>
+                <th style={{ width: 80 }} className="si-num">VAT</th>
                 <th style={{ width: 92 }} className="si-num">{L("বাকি থেকে কাটা", "Off balance")}</th>
                 <th style={{ width: 86 }} className="si-num">{L("ফেরত", "Refund")}</th>
                 <th style={{ width: 96 }} className="si-num">{L("মোট", "Total")}</th>
@@ -986,8 +1014,9 @@ export default function ReturnsTab({
                     <td className="si-strong"style={{ color: r.status === "cancelled" ? undefined : K.accent }}>{r.returnNo}</td>
                     <td>{r.invoiceNo}{r.supplierInvoiceNo ? ` (${r.supplierInvoiceNo})` : ""}</td>
                     <td title={r.partyName || ""}>{r.partyName || "—"}</td>
-                    <td className="si-center">{r.noteType === "value" ? L("নোট", "Note") : (r.items || []).length}</td>
+                    <td className="si-center" title={r.noteType === "value" ? "" : L(`${(r.items || []).length}টি পণ্য`, `${(r.items || []).length} item(s)`)}>{r.noteType === "value" ? L("নোট", "Note") : returnSettlement(r).qty}</td>
                     <td title={r.reason || ""}>{r.reason || ""}</td>
+                    <td className="si-num">{f2(r.totalVat)}</td>
                     <td className="si-num">{f2(r.appliedToInvoice)}</td>
                     <td className="si-num">{n2(r.refundAmount) > 0 ? `${f2(r.refundAmount)}${isAdvanceRefund(r) ? ` ${L("অগ্রিম", "adv.")}` : ""}` : "—"}</td>
                     <td className="si-num si-strong"style={r.status === "cancelled" ? { textDecoration: "line-through" } : undefined}>{f2(r.total)}</td>
@@ -995,6 +1024,18 @@ export default function ReturnsTab({
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="si-strong">
+                  <td colSpan={4}>{L(`মোট · ${listTot.liveCount}টি রিটার্ন`, `Total · ${listTot.liveCount} return(s)`)}{listTot.count > listTot.liveCount ? L(` (বাতিল ${listTot.count - listTot.liveCount}টি বাদ)`, ` (${listTot.count - listTot.liveCount} cancelled left out)`) : ""}</td>
+                  <td className="si-center">{listTot.qty}</td>
+                  <td />
+                  <td className="si-num">{f2(listTot.vat)}</td>
+                  <td className="si-num">{f2(listTot.offBill)}</td>
+                  <td className="si-num" title={listTot.advance > 0.009 ? L(`অগ্রিম রাখা ${f2(listTot.advance)}`, `Kept as advance ${f2(listTot.advance)}`) : undefined}>{f2(listTot.refunded + listTot.advance)}</td>
+                  <td className="si-num">{f2(listTot.total)}</td>
+                  <td />
+                </tr>
+              </tfoot>
             </table>
           )}
           {!filtered.length && (
