@@ -65,18 +65,19 @@ function bump(map, key, init, add) {
 
 /**
  * data: { salesInvoices, salesReturns, products }.
- * filters: { shopId, from, to, today, customer, item, brand, category, method, salesman, type, status }
+ * filters: { shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status }
  *   customer: name / mobile text; item: product code / name / brand text; others exact.
  */
 export function buildSalesAnalytics(data, filters = {}) {
-  const { shopId = "", from = "", to = "", today = "", customer = "", item = "", brand = "", category = "", method = "", salesman = "", type = "", status = "" } = filters;
+  const { shopId = "", from = "", to = "", today = "", customer = "", item = "", brand = "", category = "", productGroup = "", method = "", salesman = "", type = "", status = "" } = filters;
   const productById = new Map((data?.products || []).filter((p) => p?.id).map((p) => [p.id, p]));
   const catOf = (it) => String(productById.get(it.productId)?.category || "").trim();
+  const groupOf = (it) => String(productById.get(it.productId)?.productGroup || "").trim();
   const brandOf = (it) => String(it.brand || productById.get(it.productId)?.brand || "").trim();
   const itemQ = lc(item), custQ = lc(customer);
-  const lineFilter = !!(itemQ || brand || category);
+  const lineFilter = !!(itemQ || brand || category || productGroup);
   const lineMatches = (it) => (!itemQ || [it.code, it.name, brandOf(it)].some((v) => lc(v).includes(itemQ)))
-    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category);
+    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category) && (!productGroup || groupOf(it) === productGroup);
   const custMatches = (name, mobile) => !custQ || lc(name).includes(custQ) || lc(mobile).includes(custQ);
 
   // service lines and lines without a product carry no cost
@@ -89,6 +90,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     types: [...new Set(allSales.map((i) => i.invoiceType).filter(Boolean))].sort(),
     brands: [...new Set(allSales.flatMap((i) => (i.items || []).map(brandOf)).filter(Boolean))].sort(),
     categories: [...new Set(allSales.flatMap((i) => (i.items || []).map(catOf)).filter(Boolean))].sort(),
+    groups: [...new Set(allSales.flatMap((i) => (i.items || []).map(groupOf)).filter(Boolean))].sort(),
   };
 
   const billFilter = !!(method || salesman || type || status);
@@ -100,7 +102,7 @@ export function buildSalesAnalytics(data, filters = {}) {
   // employee (salesman) rows: their bills, plus the returns made against their bills (credited to the bill's salesman)
   const salesmanRow = (key) => () => ({ key, count: 0, amount: 0, net: 0, vat: 0, discount: 0, paid: 0, credit: 0, balance: 0, returns: 0, returnsVat: 0, returnsCount: 0, netSales: 0, avgBill: 0,
     salesCost: 0, returnsCost: 0, estimated: false, unknown: false });
-  const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
+  const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byGroup = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
   // customer x product: the same line shares as the product view, so a customer's cells add up to their net
   const byCustomerProduct = new Map();
   // employee (salesman) x product: the same line shares, so a salesman's cells add up to their net
@@ -149,7 +151,7 @@ export function buildSalesAnalytics(data, filters = {}) {
       const lineCost = costOfLine(it);
       const pr = productById.get(it.productId);
       billLines.push({ invoiceId: inv.id, date: dayOf(inv.invoiceDate), no: inv.invoiceNo || "", party: cust, salesman: salesmanOf(inv), productId: it.productId || "",
-        code: it.code || pr?.code || "", name: it.name || pr?.name || "", brand: brandOf(it), category: catOf(it), qty: q4(it.qty), unit: it.unit || pr?.unit || "", baseQty: q4(lineCost.qty),
+        code: it.code || pr?.code || "", name: it.name || pr?.name || "", brand: brandOf(it), category: catOf(it), group: groupOf(it), qty: q4(it.qty), unit: it.unit || pr?.unit || "", baseQty: q4(lineCost.qty),
         rate: r2(it.unitPrice), discount: r2(it.discountAmt), net: lnNet, vat: r2(n(inv.totalVat) * (vatAll > 0 ? n(it.vatAmt) / vatAll : shareOf(it))),
         cost: r2(lineCost.cost), estimated: lineCost.estimated, unknown: lineCost.unknown });
       const q = lineCost.qty;
@@ -161,9 +163,10 @@ export function buildSalesAnalytics(data, filters = {}) {
       const p = productById.get(it.productId);
       bump(byProduct, key, () => ({ key, productId: it.productId || "", code: it.code || p?.code || "", name: it.name || p?.name || "", brand: brandOf(it), category: catOf(it), qty: 0, net: 0, bills: 0, cost: 0, estimated: false, unknown: false }),
         (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); row.bills += 1; row.cost += lineCost.cost; row.estimated ||= lineCost.estimated; row.unknown ||= lineCost.unknown; });
-      const b = brandOf(it) || "-", c = catOf(it) || "-";
+      const b = brandOf(it) || "-", c = catOf(it) || "-", g = groupOf(it) || "-";
       bump(byBrand, b, () => ({ key: b, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(byCategory, c, () => ({ key: c, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
+      bump(byGroup, g, () => ({ key: g, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(byCustomerProduct, `${custKey}\t${key}`, () => ({ row: custKey, product: key, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(bySalesmanProduct, `${sm}\t${key}`, () => ({ row: sm, product: key, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
     });
@@ -244,6 +247,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     byProduct: [...byProduct.values()].sort(byNet),
     byBrand: [...byBrand.values()].sort(byNet),
     byCategory: [...byCategory.values()].sort(byNet),
+    byGroup: [...byGroup.values()].sort(byNet),
     byMethod: [...byMethod.values()].sort(byAmount),
     bySalesman: [...bySalesman.values()].sort(byAmount),
     byCustomerProduct: [...byCustomerProduct.values()],

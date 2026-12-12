@@ -1,5 +1,5 @@
 // Sales Analytics: one screen over the live sales bills and returns for a period, with filters and export,
-// broken down by period, customer, product, brand / category, payment method and salesman, plus the money each
+// broken down by period, customer, product, brand / category / product group, payment method and salesman, plus the money each
 // employee collected (bills and receipts) and each employee's performance (sales, margin, collection).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
@@ -33,7 +33,7 @@ const VIEWS = [
   { id: "period", bn: "সময় অনুযায়ী", en: "By period" },
   { id: "customer", bn: "কাস্টমার", en: "Customers" },
   { id: "product", bn: "প্রোডাক্ট", en: "Products" },
-  { id: "group", bn: "ব্র্যান্ড / ক্যাটাগরি", en: "Brand / category" },
+  { id: "group", bn: "ব্র্যান্ড / ক্যাটাগরি / গ্রুপ", en: "Brand / category / group" },
   { id: "payment", bn: "পেমেন্ট / সেলসম্যান", en: "Payment / salesman" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "register", bn: "বিল অনুযায়ী প্রোডাক্ট", en: "Bill wise products" },
@@ -100,6 +100,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const [item, setItem] = useState("");
   const [brand, setBrand] = useState("");
   const [category, setCategory] = useState("");
+  const [productGroup, setProductGroup] = useState("");
   const [method, setMethod] = useState("");
   const [salesman, setSalesman] = useState("");
   const [type, setType] = useState("");
@@ -129,9 +130,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
 
   const today = localDay();
   const badRange = !!(from && to && from > to);
-  const filters = { shopId, from, to, today, customer, item, brand, category, method, salesman, type, status };
+  const filters = { shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status };
   const a = useMemo(() => (rows && !badRange ? buildSalesAnalytics({ salesInvoices: rows.salesInvoices, salesReturns: rows.extras?.salesReturns || [], products }, filters) : null),
-    [rows, products, badRange, shopId, from, to, today, customer, item, brand, category, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, products, badRange, shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
   // Customer history: the customer picked here (not the text filter), the product text filter and the dates
   const custOpts = useMemo(() => (rows ? customerOptions(rows.salesInvoices, shopId) : []), [rows, shopId]);
   const histCust = custOpts.find((o) => o.key === histCustomer) || null;
@@ -147,7 +148,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const perf = useMemo(() => (a && coll && view === "employeePerformance" ? employeePerformance(a, coll) : null), [a, coll, view]);
   // sales returns of the period by return, product, customer and reason; the same filters as the bills
   const rr = useMemo(() => (rows && !badRange && view === "returns" ? buildSalesReturnReport({ salesInvoices: rows.salesInvoices, salesReturns: rows.extras?.salesReturns || [], products }, filters) : null),
-    [rows, products, badRange, view, shopId, from, to, customer, item, brand, category, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, products, badRange, view, shopId, from, to, customer, item, brand, category, productGroup, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
   const retList = () => (!rr ? [] : retGroup === "product" ? rr.byProduct : retGroup === "customer" ? rr.byParty : retGroup === "reason" ? rr.byReason : rr.returns);
   // cancelled bills with who cancelled them and when (cancelledBills.js); the audit log is read only for this view
   const [audit, setAudit] = useState(null);
@@ -166,8 +167,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     if (!rows) return a.options.salesmen;
     return [...new Set([...a.options.salesmen, ...collectorsOf({ salesInvoices: rows.salesInvoices, receipts: rows.receipts, salesReturns: rows.extras?.salesReturns || [] }, shopId)])].sort();
   }, [a, rows, shopId]);
-  const anyFilter = !!(customer || item || brand || category || method || salesman || type || status);
-  const clearFilters = () => { setCustomer(""); setItem(""); setBrand(""); setCategory(""); setMethod(""); setSalesman(""); setType(""); setStatus(""); };
+  const anyFilter = !!(customer || item || brand || category || productGroup || method || salesman || type || status);
+  const clearFilters = () => { setCustomer(""); setItem(""); setBrand(""); setCategory(""); setProductGroup(""); setMethod(""); setSalesman(""); setType(""); setStatus(""); };
 
   const pick = (map, k) => { const x = map[k]; return x ? L(x[0], x[1]) : k || "-"; };
   const methodName = (k) => payMethodLabel(k, { table: SI_PAY, bn });
@@ -175,7 +176,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const typeName = (k) => pick(TYPE_LABEL, k);
   const period = `${from ? fmtDay(from) : L("শুরু", "Start")} — ${to ? fmtDay(to) : L("আজ", "Today")}`;
   const filterLine = [customer && `${L("কাস্টমার", "Customer")}: ${customer}`, item && `${L("প্রোডাক্ট", "Product")}: ${item}`, brand && `${L("ব্র্যান্ড", "Brand")}: ${brand}`,
-    category && `${L("ক্যাটাগরি", "Category")}: ${category}`, method && methodName(method), salesman && `${L("সেলসম্যান", "Salesman")}: ${salesman}`, type && typeName(type), status && statusName(status)].filter(Boolean).join(" · ");
+    category && `${L("ক্যাটাগরি", "Category")}: ${category}`, productGroup && `${L("প্রোডাক্ট গ্রুপ", "Product group")}: ${productGroup}`, method && methodName(method), salesman && `${L("সেলসম্যান", "Salesman")}: ${salesman}`, type && typeName(type), status && statusName(status)].filter(Boolean).join(" · ");
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
   const views = VIEWS.filter((v) => !v.cost || canSeeCost);
   const marginPct = (v) => (v == null ? "" : `${v.toFixed(2)}%`);
@@ -329,8 +330,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
       const rowsOut = [
         ...a.byBrand.map((r) => [L("ব্র্যান্ড", "Brand"), r.key, qf(r.qty), money(r.net), pct(r.net, k.net)]),
         ...a.byCategory.map((r) => [L("ক্যাটাগরি", "Category"), r.key, qf(r.qty), money(r.net), pct(r.net, k.net)]),
+        ...a.byGroup.map((r) => [L("প্রোডাক্ট গ্রুপ", "Product group"), r.key, qf(r.qty), money(r.net), pct(r.net, k.net)]),
       ];
-      return { title: L("ব্র্যান্ড / ক্যাটাগরি অনুযায়ী বিক্রি", "SALES BY BRAND / CATEGORY"), cols: [L("ধরন", "Group"), L("নাম", "Name"), L("পরিমাণ", "Qty"), netCol, L("ভাগ", "Share")], num: [2, 3, 4], rows: rowsOut, foot: null };
+      return { title: L("ব্র্যান্ড / ক্যাটাগরি / গ্রুপ অনুযায়ী বিক্রি", "SALES BY BRAND / CATEGORY / GROUP"), cols: [L("ধরন", "Group"), L("নাম", "Name"), L("পরিমাণ", "Qty"), netCol, L("ভাগ", "Share")], num: [2, 3, 4], rows: rowsOut, foot: null };
     }
     if (view === "employeeBills") {
       const list = employeeRows();
@@ -535,6 +537,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
         <input className="pm-input" style={{ width: mobile ? "100%" : 170 }} value={item} onChange={(e) => setItem(e.target.value)} placeholder={L("প্রোডাক্ট কোড / নাম", "Product code / name")} />
         {a && a.options.brands.length > 0 && select(brand, setBrand, L("সব ব্র্যান্ড", "All brands"), a.options.brands)}
         {a && a.options.categories.length > 0 && select(category, setCategory, L("সব ক্যাটাগরি", "All categories"), a.options.categories)}
+        {a && a.options.groups.length > 0 && select(productGroup, setProductGroup, L("সব প্রোডাক্ট গ্রুপ", "All product groups"), a.options.groups)}
         {a && a.options.methods.length > 1 && select(method, setMethod, L("সব পেমেন্ট", "All payments"), a.options.methods, methodName, 130)}
         {a && salesmenOpts.length > 1 && select(salesman, setSalesman, L("সব সেলসম্যান", "All salesmen"), salesmenOpts)}
         {a && a.options.types.length > 1 && select(type, setType, L("সব বিলের ধরন", "All bill types"), a.options.types, typeName, 130)}
@@ -639,7 +642,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
               <div className="si-note">
                 {L(
                   "এই সময়ের সব সেলস রিটার্ন (বাতিল বাদে) — রিটার্ন, প্রোডাক্ট, কাস্টমার বা কারণ ধরে। মোট = রিটার্নে লেখা মোট (VAT সহ), VAT = রিটার্নের VAT, মূল্য = মোট − VAT; লাভ-ক্ষতি পেজ বিক্রি থেকে ঠিক এটাই বাদ দেয়, তাই ফিল্টার ছাড়া মোট উপরের 'সেলস রিটার্ন'-এর সমান। প্রোডাক্টের ঘরে রিটার্নের মোট তার লাইনগুলোর টাকার অনুপাতে ভাগ, তাই প্রোডাক্টের যোগফল রিটার্নের যোগফলের সমান। মূল্যের নোট (শুধু টাকা ফেরত, মাল নয়) আলাদা সারি, পরিমাণ নেই। পরিমাণ বেস ইউনিটে। প্রোডাক্ট / ব্র্যান্ড / ক্যাটাগরি ফিল্টার দিলে শুধু মেলা লাইনের অংশ ধরা হয়। পেমেন্ট, সেলসম্যান, বিলের ধরন আর অবস্থা ফিল্টার রিটার্নের বিলের উপর খাটে। 'রিটার্ন ধরে' দেখালে সারিতে ক্লিক করলে যে বিলের রিটার্ন সেই বিল খোলে।",
-                  "Every sales return of the period (cancelled ones left out) — by return, product, customer or reason. Total = the total on the return (incl. VAT), VAT = the return's VAT, value = total − VAT; this is exactly what the P&L takes off sales, so without filters the total equals 'Sales returns' above. On a product row the return's total is shared over its lines by their amounts, so the products add up to the returns. A value note (money back without goods) is its own row and has no quantity. Quantities are in base units. With a product / brand / category filter only the matching lines' share counts. The payment, salesman, bill type and status filters apply to the bill the return was made against. In 'By return', click a row to open the bill it was made against."
+                  "Every sales return of the period (cancelled ones left out) — by return, product, customer or reason. Total = the total on the return (incl. VAT), VAT = the return's VAT, value = total − VAT; this is exactly what the P&L takes off sales, so without filters the total equals 'Sales returns' above. On a product row the return's total is shared over its lines by their amounts, so the products add up to the returns. A value note (money back without goods) is its own row and has no quantity. Quantities are in base units. With a product / brand / category / group filter only the matching lines' share counts. The payment, salesman, bill type and status filters apply to the bill the return was made against. In 'By return', click a row to open the bill it was made against."
                 )}
               </div>
             )}
@@ -663,7 +666,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
               <div className="si-note">
                 {L(
                   "কোন কর্মী কত টাকা তুলেছেন — নগদ / ব্যাংক-কার্ড / চেক আলাদা। বিলের সাথে নেওয়া টাকা (বিলের তারিখে, বিলের সেলসম্যানের নামে; রিসিট আর রিটার্ন ক্রেডিট বাদে) + রিসিটে নেওয়া টাকা (রিসিটের তারিখে, রিসিটে বাছা কর্মীর নামে, না থাকলে যিনি রিসিট বানিয়েছেন) − রিটার্নের রিফান্ড দেওয়া টাকা = নিট কালেকশন, যা গ্লোবাল লেজারের ক্যাশ ও ব্যাংকের হিসাবের সাথে মেলে। রিসিটের ডিসকাউন্ট টাকা নয়, আলাদা কলামে। বাতিল রিসিট (বাউন্স চেক সহ), draft আর বাতিল বিল নেই। তারিখ, সেলসম্যান, কাস্টমার আর পেমেন্ট ফিল্টার কাজ করে; প্রোডাক্ট, ব্র্যান্ড, ক্যাটাগরি, বিলের ধরন আর অবস্থা ফিল্টার এখানে খাটে না। কর্মীর সারিতে ক্লিক করলে তার প্রতিটা কালেকশন আসে; সেখানে বিলের সারিতে ক্লিক করলে বিল খোলে।",
-                  "How much money each employee collected — cash / bank-card / cheque apart. Money taken with the bill (on the bill date, under the bill's salesman; receipts and return credit taken out) + money taken by receipt (on the receipt date, under the employee picked on the receipt, else who made it) − refunds paid on returns = net collection, which agrees with the Cash and Bank accounts in the Global Ledger. A receipt's settlement discount is not money and has its own column. Cancelled receipts (bounced cheques too), drafts and cancelled bills are left out. The date, salesman, customer and payment filters apply; the product, brand, category, bill type and status filters do not apply here. Click an employee to list each collection; there, click a line to open its bill."
+                  "How much money each employee collected — cash / bank-card / cheque apart. Money taken with the bill (on the bill date, under the bill's salesman; receipts and return credit taken out) + money taken by receipt (on the receipt date, under the employee picked on the receipt, else who made it) − refunds paid on returns = net collection, which agrees with the Cash and Bank accounts in the Global Ledger. A receipt's settlement discount is not money and has its own column. Cancelled receipts (bounced cheques too), drafts and cancelled bills are left out. The date, salesman, customer and payment filters apply; the product, brand, category, product group, bill type and status filters do not apply here. Click an employee to list each collection; there, click a line to open its bill."
                 )}
               </div>
             )}
@@ -702,7 +705,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
             <div className="si-note">
               {L(
                 "শুধু confirmed / আংশিক / পরিশোধিত সেলস বিল ধরা হয়েছে — draft, বাতিল, কোটেশন, ডেলিভারি নোট আর পার্টির ওপেনিং ব্যালেন্স বিল নয়, লাভ-ক্ষতি পেজের মতোই। নিট বিক্রি = মোট বিক্রি − সেলস রিটার্ন − (বিক্রির VAT − রিটার্নের VAT), তাই একই সময় ও ফিল্টার ছাড়া লাভ-ক্ষতি পেজের 'নিট বিক্রি'-র সাথে মিলবে। প্রোডাক্টের টাকা = বিলের নিট (VAT ছাড়া) লাইনগুলোর অনুপাতে ভাগ, তাই বিলের ডিসকাউন্ট / রাউন্ড অফ সহ প্রোডাক্টের যোগফল বিলের যোগফলের সমান। পরিমাণ বেস ইউনিটে। প্রোডাক্ট / ব্র্যান্ড / ক্যাটাগরি ফিল্টার দিলে শুধু মেলা লাইনের অংশ ধরা হয়, তখন ডিসকাউন্ট ও বাকি দেখানো হয় না। 'বাকি' হলো আজকের অবস্থা।",
-                "Only confirmed / partial / paid sales bills are counted — not drafts, cancelled bills, quotations, delivery notes or party opening-balance bills, as on the P&L page. Net sales = gross sales − sales returns − (VAT on sales − VAT on returns), so with the same dates and no filters it matches 'Net sales' on the P&L page. Product amounts = the bill's net (without VAT) shared over its lines, so with bill discount / round off the products still add up to the bills. Quantities are in base units. With a product / brand / category filter only the matching lines' share counts, and discount and dues are not shown. 'Due' is as of today."
+                "Only confirmed / partial / paid sales bills are counted — not drafts, cancelled bills, quotations, delivery notes or party opening-balance bills, as on the P&L page. Net sales = gross sales − sales returns − (VAT on sales − VAT on returns), so with the same dates and no filters it matches 'Net sales' on the P&L page. Product amounts = the bill's net (without VAT) shared over its lines, so with bill discount / round off the products still add up to the bills. Quantities are in base units. With a product / brand / category / group filter only the matching lines' share counts, and discount and dues are not shown. 'Due' is as of today."
               )}
             </div>
           </>

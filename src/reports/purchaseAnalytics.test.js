@@ -154,3 +154,12 @@ test("a product filter on a 0% VAT line takes none of the bill's VAT", () => {
   const g = buildPurchaseAnalytics({ purchaseInvoices: [bill], purchaseReturns: [], products }, { ...NOV, item: "filter" });
   assert.deepEqual([g.kpi.gross, g.kpi.vat, g.kpi.net], [31.5, 1.5, 30]);
 });
+
+test("product group rows and filter, returns included", () => {
+  const grouped = products.map((p) => (p.id === "p2" ? { ...p, productGroup: "Chassis" } : p));
+  const a = buildPurchaseAnalytics({ ...data, products: grouped }, NOV);
+  assert.deepEqual(a.options.groups, ["Chassis"]);
+  assert.deepEqual(a.byGroup.map((g) => [g.key, g.net]), [["Chassis", 460], ["-", 120]]);
+  const f = buildPurchaseAnalytics({ ...data, products: grouped }, { ...NOV, productGroup: "Chassis" });
+  assert.deepEqual([f.kpi.net, f.kpi.returnsTotal], [460, 42]);
+});

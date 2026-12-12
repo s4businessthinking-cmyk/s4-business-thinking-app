@@ -1,5 +1,5 @@
 // Purchase Analytics: one screen over the live purchase bills and returns for a period, with filters and export,
-// broken down by period, supplier, product, brand / category, payment method and user. Mirror of Sales Analytics.
+// broken down by period, supplier, product, brand / category / product group, payment method and user. Mirror of Sales Analytics.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -31,7 +31,7 @@ const VIEWS = [
   { id: "period", bn: "সময় অনুযায়ী", en: "By period" },
   { id: "vendor", bn: "সাপ্লায়ার", en: "Suppliers" },
   { id: "product", bn: "প্রোডাক্ট", en: "Products" },
-  { id: "group", bn: "ব্র্যান্ড / ক্যাটাগরি", en: "Brand / category" },
+  { id: "group", bn: "ব্র্যান্ড / ক্যাটাগরি / গ্রুপ", en: "Brand / category / group" },
   { id: "payment", bn: "পেমেন্ট / ইউজার", en: "Payment / user" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "register", bn: "বিল অনুযায়ী প্রোডাক্ট", en: "Bill wise products" },
@@ -72,6 +72,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const [item, setItem] = useState("");
   const [brand, setBrand] = useState("");
   const [category, setCategory] = useState("");
+  const [productGroup, setProductGroup] = useState("");
   const [method, setMethod] = useState("");
   const [user, setUser] = useState("");
   const [status, setStatus] = useState("");
@@ -104,9 +105,9 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
 
   const today = localDay();
   const badRange = !!(from && to && from > to);
-  const filters = { shopId, from, to, today, vendor, item, brand, category, method, user, status };
+  const filters = { shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status };
   const a = useMemo(() => (rows && !badRange ? buildPurchaseAnalytics({ purchaseInvoices: rows.purchaseInvoices, purchaseReturns: rows.extras?.purchaseReturns || [], products }, filters) : null),
-    [rows, products, badRange, shopId, from, to, today, vendor, item, brand, category, method, user, status]); // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, products, badRange, shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status]); // eslint-disable-line react-hooks/exhaustive-deps
   // Supplier history: the supplier picked here (or none, to see one product across suppliers), the product text filter
   // and the dates; landing cost is a cost figure, so only users who may see cost get this view
   const views = VIEWS.filter((v) => !v.cost || canSeeCost);
@@ -115,13 +116,13 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const hist = useMemo(() => (rows && canSeeCost && view === "vendorHistory" && !badRange && (histVend || item.trim())
     ? vendorProductHistory({ purchaseInvoices: rows.purchaseInvoices, products }, { shopId, vendorKey: histVend?.key || "", product: item, from, to })
     : null), [rows, products, canSeeCost, view, badRange, histVend, item, shopId, from, to]);
-  // Rate analysis: product text, brand, category and dates of the screen; cost users only
+  // Rate analysis: product text, brand, category, product group and dates of the screen; cost users only
   const rates = useMemo(() => (rows && canSeeCost && view === "rateAnalysis" && !badRange
-    ? purchaseRateAnalysis({ purchaseInvoices: rows.purchaseInvoices, products }, { shopId, product: item, brand, category, from, to })
-    : null), [rows, products, canSeeCost, view, badRange, shopId, item, brand, category, from, to]);
+    ? purchaseRateAnalysis({ purchaseInvoices: rows.purchaseInvoices, products }, { shopId, product: item, brand, category, productGroup, from, to })
+    : null), [rows, products, canSeeCost, view, badRange, shopId, item, brand, category, productGroup, from, to]);
   // purchase returns of the period by return, product, supplier and reason; the same filters as the bills
   const rr = useMemo(() => (rows && !badRange && view === "returns" ? buildPurchaseReturnReport({ purchaseInvoices: rows.purchaseInvoices, purchaseReturns: rows.extras?.purchaseReturns || [], products }, filters) : null),
-    [rows, products, badRange, view, shopId, from, to, vendor, item, brand, category, method, user, status]); // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, products, badRange, view, shopId, from, to, vendor, item, brand, category, productGroup, method, user, status]); // eslint-disable-line react-hooks/exhaustive-deps
   const retList = () => (!rr ? [] : retGroup === "product" ? rr.byProduct : retGroup === "vendor" ? rr.byParty : retGroup === "reason" ? rr.byReason : rr.returns);
   // cancelled bills with who cancelled them and when (cancelledBills.js); the audit log is read only for this view
   const [audit, setAudit] = useState(null);
@@ -134,15 +135,15 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const cb = useMemo(() => (rows && audit && !badRange && view === "cancelled" ? cancelledBills(rows.purchaseInvoices, audit, { kind: "purchase", shopId, from, to, party: vendor, by: cancelBy }) : null),
     [rows, audit, badRange, view, shopId, from, to, vendor, cancelBy]);
   const cancelList = () => (!cb ? [] : cancelGroup === "user" ? cb.byUser : cb.rows);
-  const anyFilter = !!(vendor || item || brand || category || method || user || status);
-  const clearFilters = () => { setVendor(""); setItem(""); setBrand(""); setCategory(""); setMethod(""); setUser(""); setStatus(""); };
+  const anyFilter = !!(vendor || item || brand || category || productGroup || method || user || status);
+  const clearFilters = () => { setVendor(""); setItem(""); setBrand(""); setCategory(""); setProductGroup(""); setMethod(""); setUser(""); setStatus(""); };
 
   const pick = (map, k) => { const x = map[k]; return x ? L(x[0], x[1]) : k || "-"; };
   const methodName = (k) => payMethodLabel(k, { table: PI_PAY_METHODS, bn });
   const statusName = (k) => pick(STATUS_LABEL, k);
   const period = `${from ? fmtDay(from) : L("শুরু", "Start")} — ${to ? fmtDay(to) : L("আজ", "Today")}`;
   const filterLine = [vendor && `${L("সাপ্লায়ার", "Supplier")}: ${vendor}`, item && `${L("প্রোডাক্ট", "Product")}: ${item}`, brand && `${L("ব্র্যান্ড", "Brand")}: ${brand}`,
-    category && `${L("ক্যাটাগরি", "Category")}: ${category}`, method && methodName(method), user && `${L("ইউজার", "User")}: ${user}`, status && statusName(status)].filter(Boolean).join(" · ");
+    category && `${L("ক্যাটাগরি", "Category")}: ${category}`, productGroup && `${L("প্রোডাক্ট গ্রুপ", "Product group")}: ${productGroup}`, method && methodName(method), user && `${L("ইউজার", "User")}: ${user}`, status && statusName(status)].filter(Boolean).join(" · ");
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
 
   // rows of the open view in the order shown
@@ -271,8 +272,9 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
       const rowsOut = [
         ...a.byBrand.map((r) => [L("ব্র্যান্ড", "Brand"), r.key, qf(r.qty), money(r.net), pct(r.net, k.net)]),
         ...a.byCategory.map((r) => [L("ক্যাটাগরি", "Category"), r.key, qf(r.qty), money(r.net), pct(r.net, k.net)]),
+        ...a.byGroup.map((r) => [L("প্রোডাক্ট গ্রুপ", "Product group"), r.key, qf(r.qty), money(r.net), pct(r.net, k.net)]),
       ];
-      return { title: L("ব্র্যান্ড / ক্যাটাগরি অনুযায়ী ক্রয়", "PURCHASES BY BRAND / CATEGORY"), cols: [L("ধরন", "Group"), L("নাম", "Name"), L("পরিমাণ", "Qty"), netCol, L("ভাগ", "Share")], num: [2, 3, 4], rows: rowsOut, foot: null };
+      return { title: L("ব্র্যান্ড / ক্যাটাগরি / গ্রুপ অনুযায়ী ক্রয়", "PURCHASES BY BRAND / CATEGORY / GROUP"), cols: [L("ধরন", "Group"), L("নাম", "Name"), L("পরিমাণ", "Qty"), netCol, L("ভাগ", "Share")], num: [2, 3, 4], rows: rowsOut, foot: null };
     }
     if (view === "payment") {
       const rowsOut = [
@@ -427,6 +429,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
         <input className="pm-input" style={{ width: mobile ? "100%" : 170 }} value={item} onChange={(e) => setItem(e.target.value)} placeholder={L("প্রোডাক্ট কোড / নাম", "Product code / name")} />
         {a && a.options.brands.length > 0 && select(brand, setBrand, L("সব ব্র্যান্ড", "All brands"), a.options.brands)}
         {a && a.options.categories.length > 0 && select(category, setCategory, L("সব ক্যাটাগরি", "All categories"), a.options.categories)}
+        {a && a.options.groups.length > 0 && select(productGroup, setProductGroup, L("সব প্রোডাক্ট গ্রুপ", "All product groups"), a.options.groups)}
         {a && a.options.methods.length > 1 && select(method, setMethod, L("সব পেমেন্ট", "All payments"), a.options.methods, methodName, 130)}
         {a && a.options.users.length > 1 && select(user, setUser, L("সব ইউজার", "All users"), a.options.users)}
         {select(status, setStatus, L("সব অবস্থা", "Any status"), ["paid", "partial", "unpaid"], statusName, 120)}
@@ -517,7 +520,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
               <div className="si-note">
                 {L(
                   "এই সময়ের সব পারচেজ রিটার্ন (বাতিল বাদে) — রিটার্ন, প্রোডাক্ট, সাপ্লায়ার বা কারণ ধরে। মোট = রিটার্নে লেখা মোট (VAT সহ), VAT = রিটার্নের VAT, মূল্য = মোট − VAT; লাভ-ক্ষতি পেজ ক্রয় থেকে ঠিক এটাই বাদ দেয়, তাই ফিল্টার ছাড়া মোট উপরের 'পারচেজ রিটার্ন'-এর সমান। প্রোডাক্টের ঘরে রিটার্নের মোট তার লাইনগুলোর টাকার অনুপাতে ভাগ, তাই প্রোডাক্টের যোগফল রিটার্নের যোগফলের সমান। মূল্যের নোট (শুধু টাকা, মাল নয়) আলাদা সারি, পরিমাণ নেই। পরিমাণ বেস ইউনিটে। সাপ্লায়ার ঘরে নাম, মোবাইল বা সাপ্লায়ারের বিল নং লেখা যায়। প্রোডাক্ট / ব্র্যান্ড / ক্যাটাগরি ফিল্টার দিলে শুধু মেলা লাইনের অংশ ধরা হয়। পেমেন্ট, ইউজার আর অবস্থা ফিল্টার রিটার্নের বিলের উপর খাটে। 'রিটার্ন ধরে' দেখালে সারিতে ক্লিক করলে যে বিলের রিটার্ন সেই বিল খোলে।",
-                  "Every purchase return of the period (cancelled ones left out) — by return, product, supplier or reason. Total = the total on the return (incl. VAT), VAT = the return's VAT, value = total − VAT; this is exactly what the P&L takes off purchases, so without filters the total equals 'Purchase returns' above. On a product row the return's total is shared over its lines by their amounts, so the products add up to the returns. A value note (money only, no goods) is its own row and has no quantity. Quantities are in base units. The supplier box takes a name, mobile or the supplier's bill no. With a product / brand / category filter only the matching lines' share counts. The payment, user and status filters apply to the bill the return was made against. In 'By return', click a row to open the bill it was made against."
+                  "Every purchase return of the period (cancelled ones left out) — by return, product, supplier or reason. Total = the total on the return (incl. VAT), VAT = the return's VAT, value = total − VAT; this is exactly what the P&L takes off purchases, so without filters the total equals 'Purchase returns' above. On a product row the return's total is shared over its lines by their amounts, so the products add up to the returns. A value note (money only, no goods) is its own row and has no quantity. Quantities are in base units. The supplier box takes a name, mobile or the supplier's bill no. With a product / brand / category / group filter only the matching lines' share counts. The payment, user and status filters apply to the bill the return was made against. In 'By return', click a row to open the bill it was made against."
                 )}
               </div>
             )}
@@ -525,7 +528,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
               <div className="si-note">
                 {L(
                   `প্রতি প্রোডাক্টের ক্রয় রেট — রেট মানে এক বেস ইউনিটের ল্যান্ডিং কস্ট (লাইনের ডিসকাউন্টের পরে, VAT ছাড়া; বিলের 'Lnd. Cost'), তাই বক্স আর পিস মেলানো যায়। সর্বনিম্ন / সর্বোচ্চ / শেষ রেটের পাশে কোন সাপ্লায়ার, কোন বিল, কবে। গড় = পরিমাণ দিয়ে ভারিত গড়। সবচেয়ে সস্তা সাপ্লায়ার = যার নিজের গড় রেট সবচেয়ে কম। মাসের কলামে সেই মাসের গড়; পরিবর্তন = প্রথম মাস থেকে শেষ মাসে কত % বদলেছে। স্ক্রিন আর প্রিন্টে শেষ ${RATE_MONTHS} মাস, Excel-এ সব মাস। উপরের প্রোডাক্ট, ব্র্যান্ড, ক্যাটাগরি আর তারিখ কাজ করে; বিনা দামের লাইন ধরা হয় না।`,
-                  `Purchase rates per product — a rate is the landing cost of one base unit (after the line discount, without VAT; the bills' 'Lnd. Cost'), so boxes and pieces compare. Next to the lowest / highest / last rate: which supplier, which bill, when. Average = weighted by quantity. Cheapest supplier = the one with the lowest own average. Month columns hold that month's average; change = how much the rate moved from the first month to the last. The screen and the print show the last ${RATE_MONTHS} months, Excel every month. The product, brand, category and dates above apply; lines with no cost are left out.`
+                  `Purchase rates per product — a rate is the landing cost of one base unit (after the line discount, without VAT; the bills' 'Lnd. Cost'), so boxes and pieces compare. Next to the lowest / highest / last rate: which supplier, which bill, when. Average = weighted by quantity. Cheapest supplier = the one with the lowest own average. Month columns hold that month's average; change = how much the rate moved from the first month to the last. The screen and the print show the last ${RATE_MONTHS} months, Excel every month. The product, brand, category, product group and dates above apply; lines with no cost are left out.`
                 )}
               </div>
             )}
@@ -540,7 +543,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
             <div className="si-note">
               {L(
                 "শুধু confirmed / আংশিক / পরিশোধিত ক্রয় বিল ধরা হয়েছে — draft, বাতিল, ব্রাঞ্চ ট্রান্সফারের ভেতরের বিল আর পার্টির ওপেনিং ব্যালেন্স বিল নয়, লাভ-ক্ষতি পেজের মতোই। নিট ক্রয় = মোট ক্রয় − পারচেজ রিটার্ন − (ক্রয়ের VAT − রিটার্নের VAT), তাই একই সময় ও ফিল্টার ছাড়া লাভ-ক্ষতি পেজের 'নিট ক্রয়'-এর সাথে মিলবে। প্রোডাক্টের টাকা = বিলের নিট (VAT ছাড়া) লাইনগুলোর অনুপাতে ভাগ, তাই বিলের ডিসকাউন্ট / সমন্বয় সহ প্রোডাক্টের যোগফল বিলের যোগফলের সমান। পরিমাণ বেস ইউনিটে। প্রোডাক্ট / ব্র্যান্ড / ক্যাটাগরি ফিল্টার দিলে শুধু মেলা লাইনের অংশ ধরা হয়, তখন ডিসকাউন্ট ও দেনা দেখানো হয় না। 'দেনা' হলো আজকের অবস্থা; পেমেন্ট ভাউচারে চেকে পাওয়া ছাড় এখানে নয়, লাভ-ক্ষতি পেজে আলাদা দেখায়।",
-                "Only confirmed / partial / paid purchase bills are counted — not drafts, cancelled bills, branch-transfer bills or party opening-balance bills, as on the P&L page. Net purchases = gross purchases − purchase returns − (VAT on purchases − VAT on returns), so with the same dates and no filters it matches 'Net purchases' on the P&L page. Product amounts = the bill's net (without VAT) shared over its lines, so with bill discount / adjustments the products still add up to the bills. Quantities are in base units. With a product / brand / category filter only the matching lines' share counts, and discount and payables are not shown. 'Payable' is as of today; discount received on payment vouchers is not here, the P&L page shows it separately."
+                "Only confirmed / partial / paid purchase bills are counted — not drafts, cancelled bills, branch-transfer bills or party opening-balance bills, as on the P&L page. Net purchases = gross purchases − purchase returns − (VAT on purchases − VAT on returns), so with the same dates and no filters it matches 'Net purchases' on the P&L page. Product amounts = the bill's net (without VAT) shared over its lines, so with bill discount / adjustments the products still add up to the bills. Quantities are in base units. With a product / brand / category / group filter only the matching lines' share counts, and discount and payables are not shown. 'Payable' is as of today; discount received on payment vouchers is not here, the P&L page shows it separately."
               )}
             </div>
           </>

@@ -292,3 +292,18 @@ test("item register: every line with its share of the bill, adding up to the bil
   assert.deepEqual(o.lines.map((l) => [l.net, l.vat]).sort(), [[33.33, 0.01], [33.33, 0], [33.34, 0]].sort());
   assert.deepEqual([sum(o.lines, "net"), sum(o.lines, "vat")], [100, 0.01]);
 });
+
+test("product group: from the product master, its own rows in the group view and a line filter", () => {
+  const grouped = products.map((p) => (p.id === "p1" ? { ...p, productGroup: "Engine" } : p));
+  const a = buildSalesAnalytics({ ...data, products: grouped }, NOV);
+  assert.deepEqual(a.options.groups, ["Engine"]);
+  // SI-1 filter 60 + SI-2 270 under Engine; the pad has no group
+  assert.deepEqual(a.byGroup.map((g) => [g.key, g.qty, g.net]), [["Engine", 12, 330], ["-", 1, 40]]);
+  assert.deepEqual(a.lines.map((l) => l.group), ["Engine", "Engine", ""]);
+  const f = buildSalesAnalytics({ ...data, products: grouped }, { ...NOV, productGroup: "Engine" });
+  assert.equal(f.lineFilter, true);
+  assert.deepEqual([f.kpi.net, f.kpi.count, f.lines.length], [330, 2, 2]);
+  // the filter return line is in the group
+  assert.equal(f.kpi.returnsTotal, 31.5);
+  assert.equal(buildSalesAnalytics({ ...data, products: grouped }, { ...NOV, productGroup: "Body" }).kpi.count, 0);
+});

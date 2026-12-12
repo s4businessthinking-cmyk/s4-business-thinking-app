@@ -26,18 +26,19 @@ function bump(map, key, init, add) {
 
 /**
  * data: { purchaseInvoices, purchaseReturns, products }.
- * filters: { shopId, from, to, today, vendor, item, brand, category, method, user, status }
+ * filters: { shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status }
  *   vendor: name / mobile / supplier bill no text; item: product code / name / brand text; others exact.
  */
 export function buildPurchaseAnalytics(data, filters = {}) {
-  const { shopId = "", from = "", to = "", today = "", vendor = "", item = "", brand = "", category = "", method = "", user = "", status = "" } = filters;
+  const { shopId = "", from = "", to = "", today = "", vendor = "", item = "", brand = "", category = "", productGroup = "", method = "", user = "", status = "" } = filters;
   const productById = new Map((data?.products || []).filter((p) => p?.id).map((p) => [p.id, p]));
   const catOf = (it) => String(productById.get(it.productId)?.category || "").trim();
+  const groupOf = (it) => String(productById.get(it.productId)?.productGroup || "").trim();
   const brandOf = (it) => String(it.brand || productById.get(it.productId)?.brand || "").trim();
   const itemQ = lc(item), vendQ = lc(vendor);
-  const lineFilter = !!(itemQ || brand || category);
+  const lineFilter = !!(itemQ || brand || category || productGroup);
   const lineMatches = (it) => (!itemQ || [it.code, it.name, brandOf(it)].some((v) => lc(v).includes(itemQ)))
-    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category);
+    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category) && (!productGroup || groupOf(it) === productGroup);
   const vendMatches = (...fields) => !vendQ || fields.some((v) => lc(v).includes(vendQ));
 
   const allBills = livePurchasesOf(data?.purchaseInvoices, shopId).filter((inv) => inv.source !== "openingBalance");
@@ -46,6 +47,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     users: [...new Set(allBills.map(enteredBy).filter(Boolean))].sort(),
     brands: [...new Set(allBills.flatMap((i) => (i.items || []).map(brandOf)).filter(Boolean))].sort(),
     categories: [...new Set(allBills.flatMap((i) => (i.items || []).map(catOf)).filter(Boolean))].sort(),
+    groups: [...new Set(allBills.flatMap((i) => (i.items || []).map(groupOf)).filter(Boolean))].sort(),
   };
 
   const billFilter = !!(method || user || status);
@@ -53,7 +55,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
   const bills = allBills.filter((inv) => inRange(dayOf(inv.invoiceDate), from, to) && vendMatches(inv.vendorName, inv.vendorMobile, inv.supplierInvoiceNo) && billMatches(inv));
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netPurchases: 0 });
-  const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byVendor = new Map(), byMethod = new Map(), byUser = new Map(), byPeriod = new Map();
+  const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byGroup = new Map(), byVendor = new Map(), byMethod = new Map(), byUser = new Map(), byPeriod = new Map();
   const invoices = [], lines = [];
   let gross = 0, vat = 0, discount = 0, paid = 0, balance = 0, qty = 0;
   const firstDate = bills.reduce((d, inv) => (!d || dayOf(inv.invoiceDate) < d ? dayOf(inv.invoiceDate) : d), "");
@@ -92,16 +94,17 @@ export function buildPurchaseAnalytics(data, filters = {}) {
       const q = itemBaseQty(it, productById.get(it.productId));
       const pr = productById.get(it.productId);
       billLines.push({ invoiceId: inv.id, date: dayOf(inv.invoiceDate), no: inv.invoiceNo || "", supplierNo: inv.supplierInvoiceNo || "", party: vend, user: enteredBy(inv),
-        productId: it.productId || "", code: it.code || pr?.code || "", name: it.name || pr?.name || "", brand: brandOf(it), category: catOf(it), qty: q4(it.qty), unit: it.unit || pr?.unit || "",
+        productId: it.productId || "", code: it.code || pr?.code || "", name: it.name || pr?.name || "", brand: brandOf(it), category: catOf(it), group: groupOf(it), qty: q4(it.qty), unit: it.unit || pr?.unit || "",
         baseQty: q4(q), rate: r2(it.unitCost), discount: r2(it.discountAmt), net: lnNet, vat: r2(n(inv.totalTax) * (vatAll > 0 ? n(it.taxAmt) / vatAll : shareOf(it))) });
       lineQty += q;
       const key = it.productId || `n:${lc(it.code || it.name)}`;
       const p = productById.get(it.productId);
       bump(byProduct, key, () => ({ key, productId: it.productId || "", code: it.code || p?.code || "", name: it.name || p?.name || "", brand: brandOf(it), category: catOf(it), qty: 0, net: 0, bills: 0 }),
         (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); row.bills += 1; });
-      const b = brandOf(it) || "-", c = catOf(it) || "-";
+      const b = brandOf(it) || "-", c = catOf(it) || "-", g = groupOf(it) || "-";
       bump(byBrand, b, () => ({ key: b, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(byCategory, c, () => ({ key: c, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
+      bump(byGroup, g, () => ({ key: g, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
     });
     qty += lineQty;
     settleLines(billLines, net, tax).forEach((l) => lines.push(l));
@@ -154,6 +157,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     byProduct: [...byProduct.values()].sort(byNet),
     byBrand: [...byBrand.values()].sort(byNet),
     byCategory: [...byCategory.values()].sort(byNet),
+    byGroup: [...byGroup.values()].sort(byNet),
     byMethod: [...byMethod.values()].sort(byAmount),
     byUser: [...byUser.values()].sort(byAmount),
   };

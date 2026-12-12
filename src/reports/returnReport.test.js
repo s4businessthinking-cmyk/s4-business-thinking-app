@@ -92,3 +92,11 @@ test("purchase returns: totals, by product / supplier / reason, supplier bill no
   assert.deepEqual(buildPurchaseReturnReport(pdata, { ...F, user: "Owner" }).returns.map((x) => x.no), ["PR-1"]);
   assert.deepEqual(buildPurchaseReturnReport(pdata, { ...F, item: "filter" }).totals, { count: 1, valueNotes: 0, qty: 1, net: 20, vat: 1, total: 21 });
 });
+
+test("the product group filter keeps only the matching return lines", () => {
+  const grouped = products.map((p) => (p.id === "p2" ? { ...p, productGroup: "Chassis" } : p));
+  const r = buildSalesReturnReport({ ...data, products: grouped }, { ...F, productGroup: "Chassis" });
+  assert.equal(r.lineFilter, true);
+  assert.deepEqual(r.returns.map((x) => x.no), ["SR-1"]);
+  assert.deepEqual(r.byProduct.map((x) => x.code), ["B-200"]);
+});

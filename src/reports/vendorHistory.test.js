@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { vendorOptions, vendorProductHistory } from "./vendorHistory.js";
+import { purchaseLines, vendorOptions, vendorProductHistory } from "./vendorHistory.js";
 
 const S = "s1";
 const products = [
@@ -59,4 +59,11 @@ test("period, supplier and product together, nothing picked, empty data", () => 
 test("vendorOptions: one entry per supplier id, cash sellers by name, live bills of the shop only", () => {
   assert.deepEqual(vendorOptions(purchaseInvoices, S).map((o) => [o.key, o.name, o.bills]), [["n:cash seller", "Cash Seller", 1], ["id:v1", "Gulf Parts", 2], ["id:v2", "Star Trading", 1]]);
   assert.deepEqual(vendorOptions([], S), []);
+});
+
+test("purchase lines: product group filter from the product master", () => {
+  const grouped = products.map((p) => (p.id === "p2" ? { ...p, productGroup: "Chassis" } : p));
+  const rows = purchaseLines({ purchaseInvoices, products: grouped }, { shopId: S, productGroup: "Chassis" });
+  assert.deepEqual(rows.map((r) => [r.billNo, r.code]).sort(), [["PI-1", "B-2"], ["PI-W", "B-2"]]);
+  assert.equal(purchaseLines({ purchaseInvoices, products: grouped }, { shopId: S, productGroup: "Body" }).length, 0);
 });

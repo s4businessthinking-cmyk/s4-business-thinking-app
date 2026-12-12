@@ -41,15 +41,17 @@ export function vendorOptions(purchaseInvoices, shopId = "") {
  */
 /**
  * The purchase lines both histories read (unsorted): live bills of the shop in the period, optionally one supplier,
- * a product (code / name text or productId), a brand and a category (line brand, else the product's).
+ * a product (code / name text or productId), a brand, a category and a product group (line brand, else the product's;
+ * category and group from the product master).
  */
-export function purchaseLines(data, { shopId = "", vendorKey = "", product = "", brand = "", category = "", from = "", to = "" } = {}) {
+export function purchaseLines(data, { shopId = "", vendorKey = "", product = "", brand = "", category = "", productGroup = "", from = "", to = "" } = {}) {
   const productById = new Map((data?.products || []).filter((p) => p?.id).map((p) => [p.id, p]));
   const want = lc(product);
   const brandOf = (it) => String(it.brand || productById.get(it.productId)?.brand || "").trim();
   const catOf = (it) => String(productById.get(it.productId)?.category || "").trim();
+  const groupOf = (it) => String(productById.get(it.productId)?.productGroup || "").trim();
   const lineMatches = (it) => (!want || it.productId === product || [it.code, it.name].some((v) => lc(v).includes(want)))
-    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category);
+    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category) && (!productGroup || groupOf(it) === productGroup);
   const bills = liveBills(data?.purchaseInvoices, shopId)
     .filter((inv) => (!vendorKey || vendorKeyOf(inv) === vendorKey) && inRange(dayOf(inv.invoiceDate), from, to));
   const rows = [];

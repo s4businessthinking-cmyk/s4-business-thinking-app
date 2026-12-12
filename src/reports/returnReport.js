@@ -25,17 +25,18 @@ const add = (row, { qty = 0, net = 0, vat = 0, total = 0 }) => {
 
 /**
  * The shared report. returns: the return documents; bills: the live bills they were made against.
- * opts: { shopId, from, to, products, item, brand, category, partyMatches(ret, bill), billFilter, billMatches(bill), partyOfBill(bill) }
+ * opts: { shopId, from, to, products, item, brand, category, productGroup, partyMatches(ret, bill), billFilter, billMatches(bill), partyOfBill(bill) }
  */
 function buildReturnReport(returnDocs, bills, opts) {
-  const { shopId = "", from = "", to = "", products = [], item = "", brand = "", category = "", partyMatches = () => true, billFilter = false, billMatches = () => true, partyOfBill = () => "" } = opts;
+  const { shopId = "", from = "", to = "", products = [], item = "", brand = "", category = "", productGroup = "", partyMatches = () => true, billFilter = false, billMatches = () => true, partyOfBill = () => "" } = opts;
   const productById = new Map((products || []).filter((p) => p?.id).map((p) => [p.id, p]));
   const brandOf = (it) => String(it.brand || productById.get(it.productId)?.brand || "").trim();
   const catOf = (it) => String(productById.get(it.productId)?.category || "").trim();
+  const groupOf = (it) => String(productById.get(it.productId)?.productGroup || "").trim();
   const itemQ = lc(item);
-  const lineFilter = !!(itemQ || brand || category);
+  const lineFilter = !!(itemQ || brand || category || productGroup);
   const lineMatches = (it) => (!itemQ || [it.code, it.name, brandOf(it)].some((v) => lc(v).includes(itemQ)))
-    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category);
+    && (!brand || brandOf(it) === brand) && (!category || catOf(it) === category) && (!productGroup || groupOf(it) === productGroup);
   const billById = new Map((bills || []).map((inv) => [inv.id, inv]));
 
   const returns = [];
@@ -102,7 +103,7 @@ function buildReturnReport(returnDocs, bills, opts) {
 
 /**
  * Sales returns. data: { salesReturns, salesInvoices, products }.
- * filters: as buildSalesAnalytics { shopId, from, to, customer, item, brand, category, method, salesman, type, status }
+ * filters: as buildSalesAnalytics { shopId, from, to, customer, item, brand, category, productGroup, method, salesman, type, status }
  * -> { returns: [{ id, date, no, invoiceId, billNo, party, reason, valueNote, qty, net, vat, total }],
  *      byProduct: [{ key, code, name, brand, count, qty, net, vat, total }], byParty: [{ key, name, count, ... }],
  *      byReason: [{ key, reason, count, ... }], totals: { count, valueNotes, qty, net, vat, total }, lineFilter }
@@ -123,7 +124,7 @@ export function buildSalesReturnReport(data, filters = {}) {
 
 /**
  * Purchase returns. data: { purchaseReturns, purchaseInvoices, products }.
- * filters: as buildPurchaseAnalytics { shopId, from, to, vendor, item, brand, category, method, user, status }
+ * filters: as buildPurchaseAnalytics { shopId, from, to, vendor, item, brand, category, productGroup, method, user, status }
  *   vendor: supplier name / mobile / supplier bill no. -> the same shape as buildSalesReturnReport, each return also
  *   carrying supplierBillNo.
  */
