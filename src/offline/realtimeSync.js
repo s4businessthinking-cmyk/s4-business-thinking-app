@@ -3,6 +3,7 @@ import { onAuthStateChanged } from "../backend/auth";
 import { db, auth } from "../firebase-config";
 import { offlineCacheCloudRecords, offlineList } from "./offlineRepository";
 import { isCloudAccessAllowedSync } from "./cloudAccessPolicy.js";
+import { repairSystemEnums } from "../utils/capsSavedText.js";
 
 // Shared real-time (onSnapshot) subscription layer for shopId-scoped Firestore
 // collections. Generalizes the pattern originally written for
@@ -199,7 +200,8 @@ export function subscribeShopCollection({
         q,
         (snapshot) => {
           retryIndex = 0;
-          const cloudRows = sortRows(snapshot.docs.map((entry) => normalizeDoc(entry)));
+          // system words an earlier build saved in capitals are put back, as offlineList does for local rows
+          const cloudRows = sortRows(snapshot.docs.map((entry) => repairSystemEnums(normalizeDoc(entry))));
 
           const finish = (rows) => {
             if (cancelled) return;

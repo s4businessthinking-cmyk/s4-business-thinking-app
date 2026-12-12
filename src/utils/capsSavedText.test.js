@@ -142,3 +142,10 @@ it("lists of ids (goodsReceiptIds, purchaseInvoiceIds) keep their case; their na
   assert.deepEqual([out.purchaseInvoiceIds, out.appliedReceiptIds], [["p-1"], ["r-1"]]);
   assert.deepEqual([out.goodsReceiptNos, out.vendorName], [["GRN-1"], "GULF"]);
 });
+
+it("a return's refund mode and method stay lowercase; old capital ones are put back on read", () => {
+  const out = capsSavedText({ refundMode: "advance", refundMethod: "cash", reason: "Damaged", partyName: "al noor" });
+  assert.deepEqual([out.refundMode, out.refundMethod, out.partyName], ["advance", "cash", "AL NOOR"]);
+  assert.deepEqual(repairSystemEnums({ refundMode: "ADVANCE", refundMethod: "BANK_TRANSFER", partyName: "AL NOOR" }),
+    { refundMode: "advance", refundMethod: "bank_transfer", partyName: "AL NOOR" });
+});

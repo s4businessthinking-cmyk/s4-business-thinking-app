@@ -12,6 +12,8 @@ const ENUM_KEYS = new Set([
   "nature", "invoicearabic", "stockvaluationmethod", "interestside", "fxkind",
   // product reorder mode (manual / auto) and purchase order approval state (none / pending / approved / rejected)
   "reordermode", "approval",
+  // a return's refund: paid now / kept as an advance, and how it was paid (returns/returnsDomain.js isAdvanceRefund)
+  "refundmode", "refundmethod",
 ]);
 
 // "category" is free text for products but a fixed key for expenses.
