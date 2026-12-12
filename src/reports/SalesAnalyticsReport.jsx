@@ -13,6 +13,7 @@ import { r2 } from "./reportFilters.js";
 import { MAIN_LOCATION_ID, locationPath, normalizeLocations } from "../inventory/stockLocations.js";
 import { NO_AREA_KEY } from "./partyArea.js";
 import { TOP_SIZES, topItems } from "./topItems.js";
+import { buildAbstract, OTHERS_KEY } from "./abstract.js";
 import { buildSalesAnalytics, sortMarginRows } from "./salesAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
@@ -33,6 +34,7 @@ const fmtPeriod = (p) => (p.length === 7 ? `${p.slice(5, 7)}/${p.slice(0, 4)}` :
 const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 const VIEWS = [
+  { id: "abstract", bn: "অ্যাবস্ট্র্যাক্ট (এক পাতা)", en: "Abstract (one page)" },
   { id: "period", bn: "সময় অনুযায়ী", en: "By period" },
   { id: "customer", bn: "কাস্টমার", en: "Customers" },
   { id: "product", bn: "প্রোডাক্ট", en: "Products" },
@@ -199,7 +201,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // rows of the open view in the order shown (the margin views can be re-sorted)
   // employees: the ones with bills first (by amount), a returns-only row ("-": returns without a live bill) last
   const employeeRows = () => [...a.bySalesman].sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
-  const viewList = () => (view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "abstract" ? [] : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (customer history: last and average price per product)
@@ -279,6 +281,39 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
         num: [1, 2, 3, 4, 5, 6, 7, ...(canSeeCost ? [8, 9, 10] : [])],
         rows: list.map((r) => [areaLabel(r.key, r.name), String(r.customers), String(r.count), qf(r.qty), money(r.net), r.returns ? money(r.returns) : "", money(r.netSales), pct(r.netSales, tAfter), ...(canSeeCost ? [money(r.cost - r.returnsCost), money(r.margin), marginPct(r.marginPct) || "-"] : [])]),
         foot: [L("মোট", "Total"), "", String(sum("count")), qf(sum("qty")), money(sum("net")), sum("returns") ? money(sum("returns")) : "", money(tAfter), "", ...(canSeeCost ? [money(tCost), money(tAfter - tCost), tAfter ? marginPct(((tAfter - tCost) / tAfter) * 100) : ""] : [])] };
+    }
+    if (view === "abstract") {
+      const ab = buildAbstract(a, { kind: "sales", top: 5, canSeeCost });
+      const totName = {
+        bills: L("বিল", "Bills"), gross: L("মোট (VAT সহ)", "Gross (incl. VAT)"), vat: "VAT", net: L("নিট (VAT ছাড়া)", "Net (excl. VAT)"),
+        discount: L("ডিসকাউন্ট", "Discount"), returnsCount: L("রিটার্ন (সংখ্যা)", "Returns (count)"), returns: L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)"),
+        netSales: L("নিট বিক্রি (রিটার্নের পরে)", "Net sales (after returns)"), netPurchases: L("নিট ক্রয় (রিটার্নের পরে)", "Net purchases (after returns)"),
+        avgBill: L("গড় বিল", "Average bill"), qty: L("পরিমাণ (বেস ইউনিট)", "Qty (base units)"), paid: L("পরিশোধ", "Paid"),
+        balance: L("এখনো বাকি", "Still due"), cost: L("বিক্রির খরচ (রিটার্নের পরে)", "Cost of sales (after returns)"),
+        margin: L("মার্জিন", "Margin"), marginPct: L("মার্জিন %", "Margin %"),
+      };
+      const secName = {
+        method: L("পেমেন্ট পদ্ধতি", "Payment method"), period: L("সময়", "Period"), product: L("সেরা প্রোডাক্ট", "Top products"),
+        party: L("সেরা কাস্টমার", "Top customers"), user: L("সেলসম্যান", "Salesmen"),
+        location: L("লোকেশন", "Location"), area: L("এলাকা", "Area"),
+      };
+      const fmtTotal = (x) => (x.kind === "money" ? money(x.value) : x.kind === "qty" ? qf(x.value) : x.kind === "pct" ? (x.value == null ? "-" : `${Number(x.value).toFixed(2)}%`) : String(x.value));
+      const itemName = (sec, r) => {
+        if (r.key === OTHERS_KEY) return L(`অন্যান্য (${r.others}টি)`, `Others (${r.others})`);
+        if (sec === "method") return methodName(r.key);
+        if (sec === "period") return r.key.length === 4 ? r.key : fmtPeriod(r.key);
+        if (sec === "location") return locName(r.key, r.name);
+        if (sec === "area") return areaLabel(r.key, r.name);
+        return r.name || r.key || "-";
+      };
+      const blank = ["", "", "", "", "", ""];
+      const rowsOut = [
+        ...ab.totals.map((x, i) => [i === 0 ? L("মোট হিসাব", "Totals") : "", totName[x.key] || x.key, "", "", fmtTotal(x), ""]),
+        ...ab.sections.flatMap((s) => [blank, ...s.rows.map((r, i) => [i === 0 ? secName[s.key] : "", itemName(s.key, r), String(r.count || ""), r.qty ? qf(r.qty) : "", money(r.net),
+          r.share == null ? "" : `${r.share.toFixed(1)}%`])]),
+      ];
+      return { title: L("সেলস অ্যাবস্ট্র্যাক্ট", "SALES ABSTRACT"), cols: [L("অংশ", "Section"), L("বিবরণ", "Item"), L("বিল", "Bills"), L("পরিমাণ", "Qty"), netCol, L("ভাগ", "Share")],
+        num: [2, 3, 4, 5], rows: rowsOut, foot: null };
     }
     if (view === "cancelled") {
       const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
@@ -447,6 +482,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
 
   const summaryRows = () => {
     const k = a.kpi;
+    // the abstract carries its own totals block
+    if (view === "abstract") return [];
     if (view === "register") {
       const ls = a.lines;
       const bills = new Set(ls.map((l) => l.invoiceId)).size;
@@ -499,7 +536,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     printWithSettings(generateStatementHTML({
       shopName, title: `${L("সেলস অ্যানালিটিক্স", "SALES ANALYTICS")} — ${t.title}`, subtitle: period, partyLine: filterLine,
       cols: t.cols.map((label, i) => ({ label, align: t.num.includes(i) ? "right" : undefined })),
-      rows: [...head, t.cols.map(() => ""), ...t.rows, ...(t.foot && more.length ? [t.foot] : []), ...more], ...(t.foot && !more.length ? { foot: t.foot } : {}),
+      rows: [...head, ...(head.length ? [t.cols.map(() => "")] : []), ...t.rows, ...(t.foot && more.length ? [t.foot] : []), ...more], ...(t.foot && !more.length ? { foot: t.foot } : {}),
     }), { lang });
   };
 
@@ -713,6 +750,14 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                 {L(
                   "এই সময়ে বাতিল হওয়া সব সেলস বিল (কোটেশন, ডেলিভারি নোট আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। কাস্টমার ঘরে নাম, মোবাইল বা বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, সেলসম্যান, ধরন আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
                   "Every sales bill cancelled in the period (quotations, delivery notes and opening balances left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The customer box takes a name, mobile or bill no; 'Cancelled by' picks one person. The product, payment, salesman, type and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
+            {view === "abstract" && (
+              <div className="si-note">
+                {L(
+                  "সময়সীমার এক পাতার সারসংক্ষেপ, প্রিন্টের জন্য: উপরে মোট হিসাব (KPI-এর সংখ্যা), তারপর পেমেন্ট পদ্ধতি, সময়, সেরা ৫ প্রোডাক্ট, সেরা ৫ কাস্টমার, সেলসম্যান, আর একাধিক লোকেশন বা এলাকা থাকলে সেগুলো। প্রতিটা অংশের বাকিগুলো 'অন্যান্য'-তে, আর প্রতিটা অংশের নিট (VAT ছাড়া, বিলের) যোগ করলে মোট নিটের সমান। অনেক দিন হলে মাসে, অনেক মাস হলে বছরে ভাঁজ হয় (সর্বোচ্চ ১২ সারি)। উপরের সব ফিল্টার কাজ করে।",
+                  "One page for the period, made to print: the totals (the KPI figures), then payment method, period, the top 5 products, the top 5 customers, salesmen, and location / area when there is more than one. Each section puts the rest in 'Others', and each section's net (bills, without VAT) adds up to the net in the totals. Many days fold into months, many months into years (12 rows at most). All filters above apply."
                 )}
               </div>
             )}
