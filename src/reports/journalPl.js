@@ -68,6 +68,8 @@ export function journalPlByAccount(vouchers, shopId, from, to, natureOf = null, 
   (vouchers || []).forEach((v) => {
     // the year-end closing journal only moves the year's result into Capital - it is not income or expense
     if (v?.voucherType !== "journal" || v.status === "cancelled" || v.source === "yearEnd" || !isLiveInList(v, shopId, vouchers)) return;
+    // an inter-company journal only moves stock sent to a branch from Goods in Transit to Due from <branch> - no P&L
+    if (v.interCompanyOut === true) return;
     const d = dayOf(v.voucherDate || v.createdAt);
     if (!inRange(d, from, to)) return;
     (v.lines || []).forEach((l) => {

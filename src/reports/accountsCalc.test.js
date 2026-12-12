@@ -23,12 +23,14 @@ await build({
       'export { computeVat } from "./taxDomain.js";',
       'export { buildInternalPurchaseInvoice } from "../branch-transfer/branchTransferDomain.js";',
       'export { buildConvertItems } from "../returns/stockConvert.js";',
+      'export { buildHqDispatchStockAdjustDoc } from "../branch-transfer/branchDispatchStockDoc.js";',
+      'export { buildHqInterCompanyJournal } from "../branch-transfer/interCompanyGl.js";',
     ].join("\n"),
     resolveDir: here, loader: "js",
   },
   bundle: true, format: "esm", platform: "node", outfile: outFile, logLevel: "silent", loader: { ".js": "jsx", ".jsx": "jsx" }, jsx: "automatic",
 });
-const { computeAccounts, stockEffects, averageCosts, buildGlobalLedger, balances, buildBalanceSheet, profitReconcile, computeStockMap, fifoRun, unitCostsAt, valuationMethodOf, computeVat, buildInternalPurchaseInvoice, buildConvertItems, savedAverageCost } = await import(pathToFileURL(outFile).href);
+const { computeAccounts, stockEffects, averageCosts, buildGlobalLedger, balances, buildBalanceSheet, profitReconcile, computeStockMap, fifoRun, unitCostsAt, valuationMethodOf, computeVat, buildInternalPurchaseInvoice, buildConvertItems, savedAverageCost, buildHqDispatchStockAdjustDoc, buildHqInterCompanyJournal } = await import(pathToFileURL(outFile).href);
 test.after(() => rmSync(outDir, { recursive: true, force: true }));
 
 const S = "s1";
@@ -351,4 +353,43 @@ test("Avg. Cost saved with no costed loosening is the same as before", () => {
   assert.equal(savedAverageCost(paintPcs, [paintBuy], [], old.extras.stockAdjustments, S), null, "no purchase and no costed pieces: nothing to save, as before");
   assert.equal(savedAverageCost(paintBox, [paintBuy], [], old.extras.stockAdjustments, S), averageCosts([paintBox], [paintBuy], undefined, []).get("box"));
   assert.equal(savedAverageCost(paintBox, [paintBuy], [], [], S), averageCosts([paintBox], [paintBuy], undefined, []).get("box"));
+});
+
+// Each branch its own company file: 3 filters (cost 100) sent to Dubai on 11-06, 2 received there on 11-08.
+const transfer = { id: "t1", shopId: S, transferNo: "BT-1", branchName: "Dubai", dispatchedAt: "2026-11-06T09:00:00.000Z", items: [{ lineId: "l1", productId: "p1", name: "Filter", quantity: 3, unitCost: 100 }] };
+const sentOut = buildHqDispatchStockAdjustDoc({ transfer, actor: {} });
+const receipt = { id: "r1", sequence: 1, receivedAt: "2026-11-08T09:00:00.000Z", lines: [{ lineId: "l1", acceptedQty: 2, unitCost: 100 }] };
+const newJournal = { ...buildHqInterCompanyJournal({ transfer, receipt, branchName: "Dubai", actor: {} }), shopId: S };
+// saved before Goods in Transit: the same journal crediting Purchase
+const oldJournal = { ...newJournal, id: "ic-old", lines: newJournal.lines.map((l) => (l.credit ? { ...l, account: "Purchase" } : l)) };
+const lineOf = (sheet, name) => sheet.assets.flatMap((x) => x.lines).find((l) => l.name === name)?.amount;
+
+test("goods sent to a branch's own company file are no write-off; P&L and balance sheet still agree", () => {
+  const data = { ...dataWith({ stockAdjustments: [writeOff, sentOut] }) };
+  const pl = plOf(data);
+  assert.deepEqual([pl.stockAdjustLoss, pl.stockAdjustCount, pl.netProfit], [200, 1, 50], "only the damage write-off is a loss");
+  assert.deepEqual(stockEffects(data.extras, { products, shopId: S, from: FROM, to: TO, avg: averageCosts(products, [pi], TO, []) }).adjustCount, 1);
+  const sheet = sheetOf(data);
+  assert.deepEqual([sheet.profit, sheet.difference, lineOf(sheet, "Goods in Transit")], [50, 0, 300]);
+  const ledger = buildGlobalLedger(data, { shopId: S, products });
+  const types = ledger.postings.filter((x) => x.docId === sentOut.id).map((x) => x.type);
+  assert.ok(types.length && types.every((t) => t === "branchTransferOut"));
+});
+
+test("the receipt journal clears Goods in Transit to Due from the branch, old journals included, without counting twice", () => {
+  for (const j of [newJournal, oldJournal]) {
+    const data = { ...dataWith({ stockAdjustments: [sentOut] }), accountVouchers: [j] };
+    const pl = plOf(data);
+    const sheet = sheetOf(data);
+    assert.deepEqual([pl.netProfit, sheet.profit, sheet.difference], [250, 250, 0], j.id);
+    assert.deepEqual([lineOf(sheet, "Goods in Transit"), lineOf(sheet, "Due from Dubai")], [100, 200], j.id);
+  }
+  assert.deepEqual(newJournal.lines.map((l) => [l.account, l.debit, l.credit]), [["Due from Dubai", 200, 0], ["Goods in Transit", 0, 200]]);
+});
+
+test("FIFO: the transfer takes its layers but is no loss", () => {
+  const data = dataWith({ stockAdjustments: [sentOut] });
+  const pl = computeAccounts(data, { products, shopId: S, from: FROM, to: TO, bn: false, method: "fifo" });
+  assert.deepEqual([pl.stockAdjustLoss, pl.netProfit], [0, 250]);
+  assert.equal(fifoRun(products, data, { shopId: S }).issues.find((x) => x.docId === sentOut.id).kind, "transferOut");
 });

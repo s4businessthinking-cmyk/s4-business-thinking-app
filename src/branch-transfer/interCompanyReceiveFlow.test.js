@@ -50,6 +50,7 @@ test("inter-company receive: HQ Due from and child Due to HQ match receipt value
   const childLedger = buildGlobalLedger({ purchaseInvoices: [childPi] }, { shopId: "child-shop" });
 
   assert.equal(bal(hqLedger, "Due from Branch 1"), amount);
-  assert.equal(bal(hqLedger, "Purchase"), -amount);
+  // the dispatch stock-out took the goods out of Purchase into Goods in Transit; the receipt clears it (ledger/stockLedger.js)
+  assert.equal(bal(hqLedger, "Goods in Transit"), -amount);
   assert.equal(bal(childLedger, DUE_TO_HQ), -amount);
 });

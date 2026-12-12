@@ -6,6 +6,13 @@
 //   surplus Dr Purchase                      Cr Stock Adjustment
 //   warranty Dr Purchase                     Cr Warranty Replacement Stock
 // Ledger profit, the balance sheet and the P&L (accountsCalc.stockEffects) are not changed by them - nothing counts twice.
+// Goods sent to a branch that keeps its own company file are not a loss: the stock-out posted on dispatch
+// (branchDispatchStockDoc.js, branchTransferOut) moves their value out of Purchase into Goods in Transit, an asset, and the
+// inter-company journal posted when the branch receives them takes it on to Due from <branch>:
+//   dispatch Dr Goods in Transit               Cr Purchase
+//   receipt  Dr Due from <branch>              Cr Goods in Transit
+// What stays in Goods in Transit is still on the way, arrived damaged, or the difference between the cost on the
+// transfer and the average cost.
 // Value: base quantity x weighted average purchase cost up to the entry's own day, the cost the stock value uses; with
 // the FIFO method (reports/stockValuation.js), the cost of the layers the entry used / added - the same as the P&L.
 import { addAdjustments, addWarrantyClaims, adjustmentDay, warrantyStockDay } from "../inventory/stockMovements.js";
@@ -16,10 +23,14 @@ import { hasConvertCost } from "../returns/stockConvert.js";
 
 export const STOCK_ADJUSTMENT_ACCOUNT = "Stock Adjustment";
 export const WARRANTY_STOCK_ACCOUNT = "Warranty Replacement Stock";
+export const GOODS_IN_TRANSIT_ACCOUNT = "Goods in Transit";
+
+/** A stock-out posted when goods are sent to a branch's own company file: a transfer, not a write-off. */
+export const isBranchTransferOut = (adj) => adj?.branchTransferOut === true;
 
 /**
  * data: the ledger's data (stockAdjustments / warrantyClaims at the top, in extras or rows.extras). products: the product
- * master; without it nothing is posted. -> [{ kind: "stockAdjust" | "warrantyStock", date, no, col, id, narration, value }]
+ * master; without it nothing is posted. -> [{ kind: "stockAdjust" | "branchTransferOut" | "warrantyStock", date, no, col, id, narration, value }]
  * value: stock taken out less stock put in (adjustments, a loss is positive) or stock received (warranty).
  */
 export function stockLedgerEntries(data, { shopId = "", products = [], method = "average" } = {}) {
@@ -50,6 +61,10 @@ export function stockLedgerEntries(data, { shopId = "", products = [], method = 
     const inCost = hasConvertCost(adj) ? new Map(adj.items.filter((it) => it.direction === "in").map((it) => [it.productId, Number(it.unitCost)])) : null;
     const value = fifoByDoc ? r2(fifoByDoc.get(adj.id) || 0) : r2(-valueOf(moved, day, inCost));
     if (value === 0) return;
+    if (isBranchTransferOut(adj)) {
+      out.push({ kind: "branchTransferOut", date: day, no: adj.adjustNo || "", col: "stockAdjustments", id: adj.id, narration: [adj.transferNo, adj.branchName].filter(Boolean).join(" · ") || adj.note || "", value });
+      return;
+    }
     out.push({ kind: "stockAdjust", date: day, no: adj.adjustNo || "", col: "stockAdjustments", id: adj.id, narration: [adj.reason, adj.note].filter(Boolean).join(" · "), value });
   });
   pick("warrantyClaims").forEach((c) => {

@@ -13,7 +13,7 @@ test("interCompanyReceiptValue sums accepted lines", () => {
   assert.equal(v, 40);
 });
 
-test("buildHqInterCompanyJournal balances Dr Due from / Cr Purchase", () => {
+test("buildHqInterCompanyJournal balances Dr Due from / Cr Goods in Transit", () => {
   const receipt = {
     id: "rcp-x",
     sequence: 1,
@@ -31,7 +31,7 @@ test("buildHqInterCompanyJournal balances Dr Due from / Cr Purchase", () => {
     { accountVouchers: [journal] },
     { shopId: "hq" }
   );
-  const purchase = [...ledger.accounts.values()].find((a) => a.name === "Purchase");
+  const purchase = [...ledger.accounts.values()].find((a) => a.name === "Goods in Transit");
   const due = [...ledger.accounts.values()].find((a) => a.name === "Due from Branch 1");
   assert.ok(purchase);
   assert.ok(due);

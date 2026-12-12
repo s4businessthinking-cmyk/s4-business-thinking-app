@@ -93,7 +93,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
 
   useEffect(() => {
     if (!shopId) return undefined;
-    const unsub = subscribeShopCollection({ collectionName: "stockAdjustments", shopId, onRows: (list) => setRows((list || []).filter((r) => !r.kind)) });
+    const unsub = subscribeShopCollection({ collectionName: "stockAdjustments", shopId, onRows: (list) => setRows((list || []).filter((r) => !r.kind && !r.branchTransferOut)) });
     return () => { try { unsub?.(); } catch { /* ignore */ } };
   }, [shopId]);
 

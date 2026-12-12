@@ -1,6 +1,7 @@
 import { checkJournal } from "../vouchers/accountVoucherDomain.js";
 import { dueFromBranchAccountName } from "./interCompanyAccounts.js";
 import { isPeerTransfer, numberValue, roundMoney } from "./branchTransferDomain.js";
+import { GOODS_IN_TRANSIT_ACCOUNT } from "../ledger/stockLedger.js";
 
 export function interCompanyReceiptValue(receipt) {
   return roundMoney(
@@ -19,7 +20,7 @@ export function buildHqInterCompanyJournal({ transfer, receipt, branchName, acto
   const transferNo = String(transfer?.transferNo || transfer?.id || "TRANSFER");
   const lines = [
     { account: due, debit: amount, credit: 0, note: "Stock to branch company file" },
-    { account: "Purchase", debit: 0, credit: amount, note: "Inter-company stock out" },
+    { account: GOODS_IN_TRANSIT_ACCOUNT, debit: 0, credit: amount, note: "Inter-company stock received by the branch" },
   ];
   const checked = checkJournal(lines);
   if (checked.error) return null;
@@ -57,7 +58,7 @@ export function buildSenderInterCompanyJournal({ transfer, receipt, destinationB
   const transferNo = String(transfer?.transferNo || transfer?.id || "TRANSFER");
   const lines = [
     { account: due, debit: amount, credit: 0, note: "Inter-company stock to branch" },
-    { account: "Purchase", debit: 0, credit: amount, note: "Inter-company stock out" },
+    { account: GOODS_IN_TRANSIT_ACCOUNT, debit: 0, credit: amount, note: "Inter-company stock received by the branch" },
   ];
   const checked = checkJournal(lines);
   if (checked.error) return null;

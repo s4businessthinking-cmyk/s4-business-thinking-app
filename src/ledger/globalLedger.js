@@ -12,7 +12,7 @@ import { branchCashAccountName } from "../branch-transfer/branchCashAccounts.js"
 import { dueToHqAccountName } from "../branch-transfer/interCompanyAccounts.js";
 import { branchOfDoc, MAIN_BRANCH } from "../reports/groupView.js";
 import { n, r2, dayOf, filterLive, isLiveInList, liveReturnsOf } from "../reports/reportFilters.js";
-import { STOCK_ADJUSTMENT_ACCOUNT, WARRANTY_STOCK_ACCOUNT, stockLedgerEntries } from "./stockLedger.js";
+import { GOODS_IN_TRANSIT_ACCOUNT, STOCK_ADJUSTMENT_ACCOUNT, WARRANTY_STOCK_ACCOUNT, stockLedgerEntries } from "./stockLedger.js";
 import { isMoneyAccountName } from "./moneyAccounts.js";
 import { isAdvanceRefund, sumApplied } from "../returns/returnApplied.js";
 
@@ -42,6 +42,8 @@ export const FIXED = {
   "Exchange Gain": "income", "Exchange Loss": "expense",
   // stock written off / found and warranty replacements, moved out of / into Purchase (src/ledger/stockLedger.js)
   [STOCK_ADJUSTMENT_ACCOUNT]: "expense", [WARRANTY_STOCK_ACCOUNT]: "income",
+  // goods sent to a branch's own company file until it receives them (src/ledger/stockLedger.js)
+  [GOODS_IN_TRANSIT_ACCOUNT]: "asset",
   // interest on overdue customer / supplier bills (src/accounts/overdueInterest.js)
   "Interest Received": "income", "Interest Paid": "expense",
 };
@@ -237,6 +239,7 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
   stockLedgerEntries(data, { shopId, products, method: valuation }).forEach((s) => {
     const doc = { date: s.date, no: s.no, col: s.col, id: s.id, type: s.kind, narration: s.narration };
     if (s.kind === "warrantyStock") entry(doc, [[named("Purchase"), s.value, 0], [named(WARRANTY_STOCK_ACCOUNT), 0, s.value]]);
+    else if (s.kind === "branchTransferOut") entry(doc, [[named(GOODS_IN_TRANSIT_ACCOUNT), s.value, 0], [named("Purchase"), 0, s.value]]);
     else if (s.value > 0) entry(doc, [[named(STOCK_ADJUSTMENT_ACCOUNT), s.value, 0], [named("Purchase"), 0, s.value]]);
     else entry(doc, [[named("Purchase"), -s.value, 0], [named(STOCK_ADJUSTMENT_ACCOUNT), 0, -s.value]]);
   });
@@ -253,8 +256,11 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
   (data.accountVouchers || []).filter((v) => live(v, shopId, data.accountVouchers) && !isMemoVoucher(v)).forEach((v) => {
     const lines = v.lines?.length ? v.lines
       : v.voucherType === "contra" ? [{ account: v.toAccount, debit: v.totalAmount }, { account: v.fromAccount, credit: v.totalAmount }] : [];
+    // inter-company receipt journals saved before Goods in Transit credited Purchase; the dispatch already took the goods
+    // out of Purchase, so that line clears Goods in Transit (src/ledger/stockLedger.js)
+    const accountOf = (l) => (v.interCompanyOut === true && lc(l.account) === "purchase" ? GOODS_IN_TRANSIT_ACCOUNT : l.account);
     entry({ date: v.voucherDate, no: v.voucherNo, col: "accountVouchers", id: v.id, type: v.voucherType === "contra" ? "contra" : "journal", narration: v.narration || "" },
-      lines.filter((l) => String(l?.account || "").trim()).map((l) => [byName(l.account), n(l.debit), n(l.credit)]));
+      lines.filter((l) => String(l?.account || "").trim()).map((l) => [byName(accountOf(l)), n(l.debit), n(l.credit)]));
   });
   (data.partnerEntries || []).filter((p) => live(p, shopId, data.partnerEntries)).forEach((p) => {
     const doc = { date: p.date || p.periodTo, no: p.refNo || "", col: "partnerEntries", id: p.id, narration: p.note || p.label || "" };

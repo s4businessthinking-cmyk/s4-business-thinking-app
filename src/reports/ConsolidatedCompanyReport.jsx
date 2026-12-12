@@ -11,10 +11,8 @@ import { listOwnerCompanyFiles } from "../branch-transfer/branchCompanyFile.js";
 import { mergeConsolidatedTrialBalance } from "../branch-transfer/consolidatedTrialBalance.js";
 import {
   applyEliminationToGroupTotals,
-  applyEliminationToPlTotals,
   eliminateInterCompanyTrialBalance,
   measureInterCompanyElimination,
-  measureInterCompanyPlElimination,
 } from "../branch-transfer/consolidatedElimination.js";
 import {
   buildFileBs,
@@ -159,12 +157,10 @@ export default function ConsolidatedCompanyReport({ lang = "en", homeShopId, cus
       }
       const tbFile = [];
       const plFile = [];
-      const plScoped = [];
       const bsFile = [];
       const ledgerFile = [];
       files.forEach((f, i) => {
         const { scoped, cust, vend } = scopeCompanyFileLedger(data, f.shopId, customers, vendors);
-        plScoped.push({ scoped, shopId: f.shopId });
         const shop = shopRows[i] || {};
         const ledger = buildGlobalLedger(scoped, {
           shopId: f.shopId,
@@ -190,10 +186,9 @@ export default function ConsolidatedCompanyReport({ lang = "en", homeShopId, cus
         const elimination = measureInterCompanyElimination(ledgerFile, asOf);
         setIcElimination(elimination);
         setConsolidatedTb(eliminateInterCompanyTrialBalance(mergeConsolidatedTrialBalance(tbFile)));
-        const plMerge = mergeConsolidatedPl(plFile);
-        const plElim = measureInterCompanyPlElimination(plScoped, from, to);
-        plMerge.totals = applyEliminationToPlTotals(plMerge.totals, plElim);
-        setConsolidatedPl(plMerge);
+        // Each file's P&L treats stock sent between files as a transfer (ledger/stockLedger.js), so the group P&L is
+        // their sum - nothing to take out.
+        setConsolidatedPl(mergeConsolidatedPl(plFile));
         const bs = mergeConsolidatedBs(bsFile);
         bs.totals = applyEliminationToGroupTotals(bs.totals, elimination);
         setConsolidatedBs(bs);
@@ -329,17 +324,12 @@ export default function ConsolidatedCompanyReport({ lang = "en", homeShopId, cus
               </tr>
             </tbody>
           </table>
-          {(consolidatedPl.totals?.interCompanyPlElimination >= 0.01 || icElimination >= 0.01) && (
+          {icElimination >= 0.01 && (
             <p style={{ padding: 12, fontSize: 12, color: "#64748b" }}>
-              {consolidatedPl.totals?.interCompanyPlElimination >= 0.01
-                ? L(
-                  `গ্রুপ P&L: ইন্টার-কোম্পানি ক্রয় ${money(consolidatedPl.totals.interCompanyPlElimination)} এক পাশ কেটে নিট লাভ সমন্বয়।`,
-                  `Group P&L: eliminated ${money(consolidatedPl.totals.interCompanyPlElimination)} inter-company purchase double-count from net profit.`
-                )
-                : L(
-                  `Due from/HQ দেনা ${money(icElimination)} TB ও গ্রুপ BS-এ কেটে গেছে।`,
-                  `${money(icElimination)} Due from/HQ netted on TB and group BS.`
-                )}
+              {L(
+                `Due from/HQ দেনা ${money(icElimination)} TB ও গ্রুপ BS-এ কেটে গেছে।`,
+                `${money(icElimination)} Due from/HQ netted on TB and group BS.`
+              )}
             </p>
           )}
         </div>

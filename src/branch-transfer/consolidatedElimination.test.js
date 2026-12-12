@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   applyEliminationToGroupTotals,
-  applyEliminationToPlTotals,
   eliminateInterCompanyTrialBalance,
 } from "./consolidatedElimination.js";
 import { mergeConsolidatedTrialBalance } from "./consolidatedTrialBalance.js";
@@ -45,9 +44,3 @@ test("applyEliminationToGroupTotals reduces assets and liabilities", () => {
   assert.equal(next.elimination, 500);
 });
 
-test("applyEliminationToPlTotals adds back inter-company purchase double-count", () => {
-  const next = applyEliminationToPlTotals({ grossProfit: 1000, netProfit: 400, expenseTotal: 600 }, 80);
-  assert.equal(next.grossProfit, 1080);
-  assert.equal(next.netProfit, 480);
-  assert.equal(next.interCompanyPlElimination, 80);
-});

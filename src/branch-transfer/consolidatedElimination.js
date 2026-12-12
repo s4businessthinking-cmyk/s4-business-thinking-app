@@ -1,35 +1,5 @@
 import { DUE_TO_HQ } from "./interCompanyAccounts.js";
-import { livePurchasesOf, r2 } from "../reports/reportFilters.js";
-
-const plDay = (v) => String(v || "").slice(0, 10);
-const inPlRange = (d, from, to) => {
-  if (!d) return false;
-  if (from && d < from) return false;
-  if (to && d > to) return false;
-  return true;
-};
-
-/** Inter-company receive purchase in the P&L window (eliminate one side at group). */
-export function measureInterCompanyPlElimination(perFile = [], from, to) {
-  let total = 0;
-  for (const { scoped, shopId } of perFile) {
-    if (!scoped) continue;
-    for (const inv of livePurchasesOf(scoped.purchaseInvoices || [], shopId)) {
-      if (inv.interCompanyIn !== true) continue;
-      const d = plDay(inv.invoiceDate);
-      if (!inPlRange(d, from, to)) continue;
-      total += Number(inv.grandTotal) || 0;
-    }
-    for (const v of scoped.accountVouchers || []) {
-      if (v?.interCompanyOut !== true || v.isDeleted || v.deleted) continue;
-      const d = plDay(v.voucherDate || v.date);
-      if (!inPlRange(d, from, to)) continue;
-      const amt = Number(v.totalAmount ?? v.amount ?? 0);
-      if (amt > 0.009) total = Math.max(total, amt);
-    }
-  }
-  return r2(total);
-}
+import { r2 } from "../reports/reportFilters.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const isDueFrom = (name) => /^due from /i.test(String(name || "").trim());
@@ -101,17 +71,6 @@ export function measureInterCompanyElimination(fileLedgers = [], asOf = "") {
     }
   }
   return r2(Math.min(from, to));
-}
-
-/** Undo one side of inter-company purchase double-count in consolidated P&L totals. */
-export function applyEliminationToPlTotals(totals, elimination) {
-  if (!elimination || elimination < 0.01) return { ...totals, interCompanyPlElimination: 0 };
-  return {
-    ...totals,
-    grossProfit: r2((totals.grossProfit || 0) + elimination),
-    netProfit: r2((totals.netProfit || 0) + elimination),
-    interCompanyPlElimination: elimination,
-  };
 }
 
 export function applyEliminationToGroupTotals(totals, elimination) {

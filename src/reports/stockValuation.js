@@ -24,14 +24,15 @@ export const VALUATION_METHODS = ["average", "fifo"];
 // read in any case: an older save stored the choice in capitals
 export const valuationMethodOf = (shop) => (String(shop?.stockValuationMethod || "").toLowerCase() === "fifo" ? "fifo" : "average");
 
-const ORDER = { opening: 0, purchase: 1, purchaseReturn: 2, adjustIn: 3, warranty: 4, salesReturn: 5, sale: 6, adjustOut: 7 };
+const ORDER = { opening: 0, purchase: 1, purchaseReturn: 2, adjustIn: 3, warranty: 4, salesReturn: 5, sale: 6, adjustOut: 7, transferOut: 7 };
 const pick = (data, k) => data?.[k] || data?.extras?.[k] || data?.rows?.extras?.[k] || [];
 
 /**
  * Run FIFO over the documents up to `upTo` (all when empty).
  * data: { purchaseInvoices, salesInvoices, extras: { salesReturns, purchaseReturns, stockAdjustments, warrantyClaims } }.
  * -> { unitCost: Map(productId -> cost of one unit still in stock, or the current cost), remaining: Map(productId -> { qty, value }),
- *      issues: [{ kind: "sale" | "salesReturn" | "adjustOut" | "adjustIn" | "warranty" | "shortfall", date, docId, productId, qty, value }] }
+ *      issues: [{ kind: "sale" | "salesReturn" | "adjustOut" | "adjustIn" | "transferOut" | "warranty" | "shortfall", date, docId, productId, qty, value }] }
+ *      transferOut: goods sent to a branch's own company file (branchTransferOut) - they leave the stock but are no loss
  * issue value is always positive; salesReturn / adjustIn / warranty put value back into stock.
  */
 export function fifoRun(products, data, { shopId = "", upTo = "" } = {}) {
@@ -66,7 +67,8 @@ export function fifoRun(products, data, { shopId = "", upTo = "" } = {}) {
     const moved = new Map();
     addAdjustments([adj], shopId, moved, productById);
     const day = adjustmentDay(adj);
-    moved.forEach((q, id) => { if (q < 0) push({ type: "adjustOut", date: day, seq: 0, docId: adj.id, productId: id, qty: -q }); else if (q > 0) push({ type: "adjustIn", date: day, seq: 0, docId: adj.id, productId: id, qty: q }); });
+    const outType = adj?.branchTransferOut === true ? "transferOut" : "adjustOut";
+    moved.forEach((q, id) => { if (q < 0) push({ type: outType, date: day, seq: 0, docId: adj.id, productId: id, qty: -q }); else if (q > 0) push({ type: "adjustIn", date: day, seq: 0, docId: adj.id, productId: id, qty: q }); });
   });
   pick(data, "warrantyClaims").forEach((c) => {
     const moved = new Map();
@@ -130,7 +132,7 @@ export function fifoRun(products, data, { shopId = "", upTo = "" } = {}) {
       s.layers = s.layers.filter((l) => l.qty > 1e-9);
       return;
     }
-    if (e.type === "sale" || e.type === "adjustOut") {
+    if (e.type === "sale" || e.type === "adjustOut" || e.type === "transferOut") {
       const value = take(s, e.qty);
       issues.push({ kind: e.type, date: e.date, docId: e.docId, productId: e.productId, qty: e.qty, value });
       if (e.type === "sale") {
@@ -178,7 +180,7 @@ export function fifoPeriod(run, { from = "", to = "" } = {}) {
     else if (x.kind === "adjustOut") adjustLoss += x.value;
     else if (x.kind === "adjustIn") adjustLoss -= x.value;
     else if (x.kind === "warranty") warrantyGain += x.value;
-    if (x.kind === "adjustOut" || x.kind === "adjustIn" || x.kind === "warranty") byDoc.set(x.docId, (byDoc.get(x.docId) || 0) + (x.kind === "adjustOut" ? x.value : -x.value) * (x.kind === "warranty" ? -1 : 1));
+    if (x.kind === "adjustOut" || x.kind === "transferOut" || x.kind === "adjustIn" || x.kind === "warranty") byDoc.set(x.docId, (byDoc.get(x.docId) || 0) + (x.kind === "adjustOut" || x.kind === "transferOut" ? x.value : -x.value) * (x.kind === "warranty" ? -1 : 1));
   });
   return { cogs, adjustLoss, warrantyGain, byDoc };
 }

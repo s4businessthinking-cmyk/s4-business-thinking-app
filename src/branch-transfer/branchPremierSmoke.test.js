@@ -3,13 +3,9 @@ import test from "node:test";
 import { buildHqInterCompanyJournal, interCompanyReceiptValue } from "./interCompanyGl.js";
 import { buildChildCompanyReceiptInvoice } from "./interCompanyReceiptInvoice.js";
 import { buildGlobalLedger } from "../ledger/globalLedger.js";
-import {
-  applyEliminationToPlTotals,
-  measureInterCompanyPlElimination,
-} from "./consolidatedElimination.js";
 import { invoicePaymentBankField } from "../ledger/ledgerShopOpts.js";
 
-test("Premier smoke: receive IC ledgers and group P&L elimination", () => {
+test("Premier smoke: receive IC ledgers", () => {
   const receipt = {
     id: "rcp-1",
     sequence: 1,
@@ -26,16 +22,7 @@ test("Premier smoke: receive IC ledgers and group P&L elimination", () => {
   const childLedger = buildGlobalLedger({ purchaseInvoices: [childPi] }, { shopId: "child", defaultBankAccount: "Bank - Branch 1" });
   assert.ok(hqLedger.postings.length > 0);
   assert.ok(childLedger.postings.length > 0);
-
-  const plElim = measureInterCompanyPlElimination(
-    [{ scoped: { purchaseInvoices: [childPi], accountVouchers: [journal] }, shopId: "child" }],
-    "2026-11-01",
-    "2026-11-30"
-  );
-  assert.equal(plElim, amount);
-
-  const totals = applyEliminationToPlTotals({ grossProfit: 100, netProfit: 40, expenseTotal: 60 }, plElim);
-  assert.equal(totals.netProfit, 40 + amount);
+  assert.ok(amount > 0);
 });
 
 test("Premier smoke: SI bank picker stamp", () => {

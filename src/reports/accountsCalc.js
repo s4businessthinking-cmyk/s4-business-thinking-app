@@ -7,6 +7,7 @@ import { averageCosts } from "./averageCost.js";
 import { fifoPeriod, fifoRun } from "./stockValuation.js";
 import { n, dayOf, inRange, filterLive, liveSalesOf, livePurchasesOf, liveReturnsOf, r2 } from "./reportFilters.js";
 import { hasConvertCost } from "../returns/stockConvert.js";
+import { isBranchTransferOut } from "../ledger/stockLedger.js";
 import { isAdvanceRefund, sumApplied } from "../returns/returnApplied.js";
 
 export { r2 } from "./reportFilters.js";
@@ -15,11 +16,12 @@ export { r2 } from "./reportFilters.js";
  * Stock gained or lost outside buying and selling, at the same average cost the stock value uses, so profit moves
  * with the closing stock on the balance sheet. Adjustments (damage, loss, count difference, exchange, convert) count on
  * their adjust date; a warranty unit replaced by the company counts on its replaced day (the day the balance sheet adds it).
+ * Goods sent to a branch's own company file are a transfer, not a loss: left out (ledger/stockLedger.js).
  * -> { adjustLoss: value taken out less value put in, warrantyGain, adjustCount, warrantyCount }
  */
 export function stockEffects(extras, { products = [], shopId, from, to, avg }) {
   const productById = new Map((products || []).filter((p) => p?.id).map((p) => [p.id, p]));
-  const adjIn = (extras?.stockAdjustments || []).filter((a) => inRange(adjustmentDay(a), from, to));
+  const adjIn = (extras?.stockAdjustments || []).filter((a) => !isBranchTransferOut(a) && inRange(adjustmentDay(a), from, to));
   const wcIn = (extras?.warrantyClaims || []).filter((c) => inRange(warrantyStockDay(c), from, to));
   const adj = new Map(), wc = new Map();
   addAdjustments(adjIn.filter((a) => !hasConvertCost(a)), shopId, adj, productById);
