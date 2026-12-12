@@ -14,6 +14,8 @@ import { MAIN_LOCATION_ID, locationPath, normalizeLocations } from "../inventory
 import { NO_AREA_KEY } from "./partyArea.js";
 import { TOP_SIZES, topItems } from "./topItems.js";
 import { buildAbstract, OTHERS_KEY } from "./abstract.js";
+import { chartSeries } from "./chartData.js";
+import AnalyticsCharts from "./AnalyticsCharts.jsx";
 import { buildSalesAnalytics, sortMarginRows } from "./salesAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
@@ -35,6 +37,7 @@ const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"
 
 const VIEWS = [
   { id: "abstract", bn: "অ্যাবস্ট্র্যাক্ট (এক পাতা)", en: "Abstract (one page)" },
+  { id: "graph", bn: "গ্রাফ", en: "Graph" },
   { id: "period", bn: "সময় অনুযায়ী", en: "By period" },
   { id: "customer", bn: "কাস্টমার", en: "Customers" },
   { id: "product", bn: "প্রোডাক্ট", en: "Products" },
@@ -108,6 +111,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const [area, setArea] = useState("");
   const [topBy, setTopBy] = useState("value");
   const [topN, setTopN] = useState(10);
+  const [graphMode, setGraphMode] = useState("chart");
+  const periodLabel = (k) => (k.length === 4 ? k : fmtPeriod(k));
   const areaLabel = (key, name) => (key === NO_AREA_KEY ? L("(এলাকা নেই)", "(no area)") : name || key);
   const locs = useMemo(() => normalizeLocations(stockLocations), [stockLocations]);
   // a godown that was removed later still shows by the name saved on its bills
@@ -201,7 +206,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // rows of the open view in the order shown (the margin views can be re-sorted)
   // employees: the ones with bills first (by amount), a returns-only row ("-": returns without a live bill) last
   const employeeRows = () => [...a.bySalesman].sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
-  const viewList = () => (view === "abstract" ? [] : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "abstract" || view === "graph" ? [] : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (customer history: last and average price per product)
@@ -314,6 +319,17 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
       ];
       return { title: L("সেলস অ্যাবস্ট্র্যাক্ট", "SALES ABSTRACT"), cols: [L("অংশ", "Section"), L("বিবরণ", "Item"), L("বিল", "Bills"), L("পরিমাণ", "Qty"), netCol, L("ভাগ", "Share")],
         num: [2, 3, 4, 5], rows: rowsOut, foot: null };
+    }
+    if (view === "graph") {
+      const c = chartSeries(a, { kind: "sales", top: 10, from, to: to || today });
+      const sec = (label, list, item, detail) => list.map((r, i) => [i === 0 ? label : "", item(r), money(r.value), detail(r), r.share == null ? "" : `${r.share.toFixed(1)}%`]);
+      const blank = ["", "", "", "", ""];
+      return { title: L("সেলস গ্রাফ", "SALES GRAPH"), cols: [L("চার্ট", "Chart"), L("বিবরণ", "Item"), `${L("নিট", "Net")} (${cur})`, L("বিল / পরিমাণ", "Bills / qty"), L("ভাগ", "Share")], num: [2, 3, 4],
+        rows: [
+          ...sec(L("সময় অনুযায়ী নিট বিক্রি (রিটার্নের পরে)", "Net sales by period (after returns)"), c.trend.filter((r) => r.value || r.count), (r) => periodLabel(r.key), (r) => String(r.count)),
+          blank, ...sec(L("সেরা ১০ প্রোডাক্ট (নিট)", "Top 10 products (net)"), c.products, (r) => r.label, (r) => qf(r.qty)),
+          blank, ...sec(L("সেরা ১০ কাস্টমার (নিট)", "Top 10 customers (net)"), c.parties, (r) => r.label, (r) => String(r.count)),
+        ], foot: null };
     }
     if (view === "cancelled") {
       const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
@@ -483,7 +499,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const summaryRows = () => {
     const k = a.kpi;
     // the abstract carries its own totals block
-    if (view === "abstract") return [];
+    if (view === "abstract" || view === "graph") return [];
     if (view === "register") {
       const ls = a.lines;
       const bills = new Set(ls.map((l) => l.invoiceId)).size;
@@ -567,6 +583,22 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   );
   const bar = (v, max) => <span className="sa-bar" style={{ width: `${max > 0 ? Math.max(2, Math.round((v / max) * 80)) : 0}px` }} />;
   const tableBox = { overflow: "auto", maxHeight: mobile ? undefined : 440 };
+  // the Graph view's charts (Print / Excel and the table switch carry the same numbers)
+  const graphCharts = () => {
+    const c = chartSeries(a, { kind: "sales", top: 10, from, to: to || today });
+    const fmtAxis = (v, axis) => (axis ? Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 }) : `${money(v)} ${cur}`);
+    const empty = L("এই সময়ে কিছু নেই", "Nothing in this period");
+    return (
+      <AnalyticsCharts
+        trend={{ title: L("সময় অনুযায়ী নিট বিক্রি (রিটার্নের পরে)", "Net sales by period (after returns)"), sub: `${cur} · ${period}`, fmt: fmtAxis, empty,
+          rows: c.trend.map((r) => ({ key: r.key, label: periodLabel(r.key), short: r.key.length === 10 ? r.key.slice(8) : periodLabel(r.key), value: r.value, lines: [L(`${r.count}টি বিল`, `${r.count} bill${r.count === 1 ? "" : "s"}`)] })) }}
+        products={{ title: L("সেরা ১০ প্রোডাক্ট (নিট)", "Top 10 products (net)"), sub: cur, fmt: fmtAxis, empty,
+          rows: c.products.map((r) => ({ key: r.key, label: r.label, value: r.value, lines: [`${L("পরিমাণ", "Qty")}: ${qf(r.qty)}`, ...(r.share == null ? [] : [`${L("ভাগ", "Share")}: ${r.share.toFixed(1)}%`])] })) }}
+        parties={{ title: L("সেরা ১০ কাস্টমার (নিট)", "Top 10 customers (net)"), sub: cur, fmt: fmtAxis, empty,
+          rows: c.parties.map((r) => ({ key: r.key, label: r.label, value: r.value, lines: [L(`${r.count}টি বিল`, `${r.count} bill${r.count === 1 ? "" : "s"}`), ...(r.share == null ? [] : [`${L("ভাগ", "Share")}: ${r.share.toFixed(1)}%`])] })) }}
+      />
+    );
+  };
 
   const renderTable = () => {
     const t = table();
@@ -702,6 +734,12 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                   {TOP_SIZES.map((sz) => <option key={sz} value={sz}>{L(`সেরা ${sz}`, `Top ${sz}`)}</option>)}
                 </select>
               )}
+              {view === "graph" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 170 }} value={graphMode} onChange={(e) => setGraphMode(e.target.value)} aria-label={L("দেখান", "Show")}>
+                  <option value="chart">{L("দেখান: চার্ট", "Show: Charts")}</option>
+                  <option value="table">{L("দেখান: টেবিল", "Show: Table")}</option>
+                </select>
+              )}
               {view === "location" && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 210 }} value={locGroup} onChange={(e) => setLocGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
                   <option value="location">{L("দেখান: লোকেশন ধরে", "Show: By location")}</option>
@@ -721,7 +759,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
             </div>
             <fieldset className="pm-panel" style={{ margin: 0 }}>
               <legend className="pm-panel-legend">{table().title}</legend>
-              <div className="si-panel-body" style={tableBox}>{renderTable()}</div>
+              <div className="si-panel-body" style={tableBox}>{view === "graph" && graphMode === "chart" ? graphCharts() : renderTable()}</div>
             </fieldset>
             {view === "customerHistory" && hist && hist.products.length > 0 && (() => {
               const x = table().extra;
@@ -750,6 +788,14 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                 {L(
                   "এই সময়ে বাতিল হওয়া সব সেলস বিল (কোটেশন, ডেলিভারি নোট আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। কাস্টমার ঘরে নাম, মোবাইল বা বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, সেলসম্যান, ধরন আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
                   "Every sales bill cancelled in the period (quotations, delivery notes and opening balances left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The customer box takes a name, mobile or bill no; 'Cancelled by' picks one person. The product, payment, salesman, type and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
+            {view === "graph" && (
+              <div className="si-note">
+                {L(
+                  "এই সময়ের তিনটা চার্ট: সময় অনুযায়ী নিট বিক্রি রিটার্নের পরে (লাভ-ক্ষতি পেজের হিসাব, তাই কলামগুলো যোগ করলে উপরের KPI), আর নিট অনুযায়ী সেরা ১০ প্রোডাক্ট ও সেরা ১০ কাস্টমার। কলাম বা বারে মাউস রাখলে বা Tab দিয়ে গেলে সংখ্যা দেখায়। অনেক দিন হলে মাসে, অনেক মাস হলে বছরে ভাঁজ হয়। উপরের সব ফিল্টার কাজ করে। 'দেখান: টেবিল' বা Print / Excel-এ একই সংখ্যা টেবিলে।",
+                  "Three charts for the period: net sales by period after returns (the P&L figure, so the columns add up to the KPI above), and the top 10 products and top 10 customers by net. Point at a column or bar, or Tab to it, for its figures. Many days fold into months, many months into years. All filters above apply. 'Show: Table' and Print / Excel give the same numbers as a table."
                 )}
               </div>
             )}
