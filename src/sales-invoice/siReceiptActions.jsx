@@ -352,6 +352,9 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
       const result = await offlineUpdate(COL, inv.id, {
         ...inv,
         status:"cancelled",
+        cancelledAt:nowIso,
+        cancelledBy:user?.uid || "",
+        cancelledByName:profile?.personName || profile?.name || user?.displayName || "",
         updatedAt:nowIso,
         updatedBy:user?.uid || "",
       });

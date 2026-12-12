@@ -599,6 +599,9 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
       const nowIso = new Date().toISOString();
       const result = await offlinePatch("purchaseInvoices", inv.id, {
         status:"cancelled",
+        cancelledAt:nowIso,
+        cancelledBy:user?.uid || "",
+        cancelledByName:profile?.personName || profile?.name || user?.displayName || "",
         updatedAt:nowIso,
         updatedBy:user?.uid || "",
       }, inv);

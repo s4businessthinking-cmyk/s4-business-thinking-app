@@ -19,6 +19,7 @@ import { customerProductMatrix, employeeProductMatrix, OTHER_COLUMN } from "./cu
 import { collectionEntries, collectorsOf, employeeCollection } from "./employeeCollection.js";
 import { employeePerformance } from "./employeePerformance.js";
 import { buildSalesReturnReport, NO_REASON_KEY, VALUE_NOTE_KEY } from "./returnReport.js";
+import { cancelledBills } from "./cancelledBills.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qf = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -44,6 +45,7 @@ const VIEWS = [
   { id: "employeeCollection", bn: "কর্মী অনুযায়ী কালেকশন", en: "Employee collection" },
   { id: "employeePerformance", bn: "কর্মীর পারফরম্যান্স", en: "Employee performance" },
   { id: "returns", bn: "সেলস রিটার্ন", en: "Sales returns" },
+  { id: "cancelled", bn: "বাতিল বিল", en: "Cancelled bills" },
 ];
 const KIND_LABEL = { bill: ["বিলের সাথে", "With bill"], receipt: ["রিসিট", "Receipt"], refund: ["রিফান্ড দেওয়া", "Refund paid"] };
 // customer x product cells: amount, quantity or both; the screen and the print show the biggest products as columns
@@ -59,6 +61,7 @@ const MARGIN_SORTS = [
   { id: "margin", bill: ["মার্জিন কম আগে", "Lowest margin first"], product: ["মার্জিন কম আগে", "Lowest margin first"] },
   { id: "pct", bill: ["মার্জিন % কম আগে", "Lowest margin % first"], product: ["মার্জিন % কম আগে", "Lowest margin % first"] },
 ];
+const fmtWhen = (iso) => { const d = new Date(iso || ""); return iso && !Number.isNaN(d.getTime()) ? `${fmtDay(localDay(d))} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : ""; };
 const isMarginView = (v) => v === "billMargin" || v === "productMargin";
 // sales return report groupings (returnReport.js)
 const RETURN_GROUPS = [["list", "রিটার্ন ধরে", "By return"], ["product", "প্রোডাক্ট ধরে", "By product"], ["customer", "কাস্টমার ধরে", "By customer"], ["reason", "কারণ ধরে", "By reason"]];
@@ -90,6 +93,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const [histCustomer, setHistCustomer] = useState("");
   const [matrixShow, setMatrixShow] = useState("net");
   const [retGroup, setRetGroup] = useState("list");
+  const [cancelGroup, setCancelGroup] = useState("list");
+  const [cancelBy, setCancelBy] = useState("");
   const [customer, setCustomer] = useState("");
   const [item, setItem] = useState("");
   const [brand, setBrand] = useState("");
@@ -143,6 +148,17 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const rr = useMemo(() => (rows && !badRange && view === "returns" ? buildSalesReturnReport({ salesInvoices: rows.salesInvoices, salesReturns: rows.extras?.salesReturns || [], products }, filters) : null),
     [rows, products, badRange, view, shopId, from, to, customer, item, brand, category, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
   const retList = () => (!rr ? [] : retGroup === "product" ? rr.byProduct : retGroup === "customer" ? rr.byParty : retGroup === "reason" ? rr.byReason : rr.returns);
+  // cancelled bills with who cancelled them and when (cancelledBills.js); the audit log is read only for this view
+  const [audit, setAudit] = useState(null);
+  useEffect(() => {
+    if (view !== "cancelled") return undefined;
+    let cancelled = false;
+    offlineList("auditLogs").then((r) => { if (!cancelled) setAudit(rowsOf(r)); }).catch((err) => { console.warn("[S4 Cancelled bills] audit log load failed", err); if (!cancelled) setAudit([]); });
+    return () => { cancelled = true; };
+  }, [view, tick]);
+  const cb = useMemo(() => (rows && audit && !badRange && view === "cancelled" ? cancelledBills(rows.salesInvoices, audit, { kind: "sales", shopId, from, to, party: customer, by: cancelBy }) : null),
+    [rows, audit, badRange, view, shopId, from, to, customer, cancelBy]);
+  const cancelList = () => (!cb ? [] : cancelGroup === "user" ? cb.byUser : cb.rows);
   // the salesman picker also lists who took receipts without selling (collectedByName / createdByName)
   const salesmenOpts = useMemo(() => {
     if (!a) return [];
@@ -166,7 +182,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // rows of the open view in the order shown (the margin views can be re-sorted)
   // employees: the ones with bills first (by amount), a returns-only row ("-": returns without a live bill) last
   const employeeRows = () => [...a.bySalesman].sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
-  const viewList = () => (view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (customer history: last and average price per product)
@@ -189,6 +205,22 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
         cols, num: cols.map((_, i) => i).slice(1),
         rows: m.rows.map((r) => [emp && r.key === "-" ? L("(সেলসম্যান নেই)", "(no salesman)") : r.name, ...r.cells.flatMap(cellCols), ...totalCols(r)]),
         foot: [L("মোট", "Total"), ...m.totals.cells.flatMap(cellCols), ...totalCols(m.totals)] };
+    }
+    if (view === "cancelled") {
+      const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
+      const countText = L(`${tt.count}টি বিল`, `${tt.count} bill${tt.count === 1 ? "" : "s"}`);
+      if (cancelGroup === "user") {
+        return { title: L("বাতিল সেলস বিল — কে বাতিল করেছে", "CANCELLED SALES BILLS BY USER"),
+          cols: [L("কে বাতিল করেছে", "Cancelled by"), L("বিল", "Bills"), `${L("মোট", "Total")} (${cur})`, L("ভাগ", "Share")], num: [1, 2, 3],
+          rows: cancelList().map((u) => [u.by || L("(নাম জানা নেই)", "(name not known)"), String(u.count), money(u.total), pct(u.total, tt.total)]),
+          foot: [L("মোট", "Total"), String(tt.count), money(tt.total), ""] };
+      }
+      return { title: L("বাতিল সেলস বিল", "CANCELLED SALES BILLS"),
+        cols: [L("বাতিলের সময়", "Cancelled on"), L("কে বাতিল করেছে", "Cancelled by"), L("বিলের তারিখ", "Bill date"), L("বিল নং", "Bill No"), L("কাস্টমার", "Customer"),
+          `${L("মোট", "Total")} (${cur})`, "VAT", `${L("নিট (VAT ছাড়া)", "Net (excl. VAT)")} (${cur})`, L("বিলে পরিশোধ ছিল", "Paid on the bill"), L("কোথা থেকে", "Source")], num: [5, 6, 7, 8],
+        rows: cancelList().map((r) => [fmtWhen(r.cancelledAt) || fmtDay(r.cancelledDay), r.by || "-", fmtDay(r.billDate), r.no, r.party || "-", money(r.total), money(r.vat), money(r.net), r.paid ? money(r.paid) : "",
+          r.fromAudit ? L("অডিট লগ", "Audit log") : L("বিল থেকে (অডিট লগে নেই)", "From the bill (not in the audit log)")]),
+        foot: [L("মোট", "Total"), countText, "", "", "", money(tt.total), money(tt.vat), money(tt.net), tt.paid ? money(tt.paid) : "", ""] };
     }
     if (view === "returns") {
       const tt = rr?.totals || { count: 0, qty: 0, net: 0, vat: 0, total: 0 };
@@ -340,6 +372,11 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
 
   const summaryRows = () => {
     const k = a.kpi;
+    if (view === "cancelled") {
+      const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
+      return [[L("বাতিল বিল", "Cancelled bills"), String(tt.count)], [L("মোট (VAT সহ)", "Total (incl. VAT)"), money(tt.total)], ["VAT", money(tt.vat)], [L("নিট (VAT ছাড়া)", "Net (excl. VAT)"), money(tt.net)],
+        ...(tt.withoutAudit ? [[L("অডিট লগে নেই", "Not in the audit log"), String(tt.withoutAudit)]] : [])];
+    }
     if (view === "returns") {
       const tt = rr?.totals || { count: 0, valueNotes: 0, qty: 0, net: 0, vat: 0, total: 0 };
       return [[L("রিটার্ন", "Returns"), String(tt.count)], ...(tt.valueNotes ? [[L("মূল্যের নোট (মাল ফেরত নয়)", "Value notes (no goods back)"), String(tt.valueNotes)]] : []),
@@ -418,7 +455,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     const barCol = view === "period" ? maxOf(a.byPeriod, "amount") : view === "customer" ? maxOf(a.byCustomer, "amount") : view === "product" ? maxOf(a.byProduct, "net") : 0;
     const collLines = view === "employeeCollection" && !!salesman;
     const retLines = view === "returns" && retGroup === "list";
-    const open = (view === "invoices" || view === "billMargin" || view === "customerHistory" || collLines || retLines) && onOpenInvoice;
+    // a cancelled bill row is the bill itself (its id opens it)
+    const cancelLines = view === "cancelled" && cancelGroup === "list";
+    const open = (view === "invoices" || view === "billMargin" || view === "customerHistory" || collLines || retLines || cancelLines) && onOpenInvoice;
     const drill = view === "employeeBills" || view === "employeeProduct" || view === "employeePerformance" || (view === "employeeCollection" && !salesman);
     const drillTo = view === "employeeProduct" ? "product" : view === "employeeCollection" ? "employeeCollection" : "invoices";
     const lossRow = (src) => (isMarginView(view) || (view === "employeePerformance" && canSeeCost)) && src && src.margin < 0;
@@ -441,7 +480,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
               </tr>
             );
           })}
-          {!t.rows.length && <tr><td colSpan={t.cols.length + 1} className="si-empty">{view === "returns" && !anyFilter ? L("এই সময়ে কোনো সেলস রিটার্ন নেই", "No sales returns in this period") : view === "customerHistory" && !histCust ? L("উপরে একজন কাস্টমার বাছুন", "Pick a customer above") : anyFilter ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : view === "employeeCollection" ? L("এই সময়ে কোনো কালেকশন নেই", "No money collected in this period") : view === "employeePerformance" ? L("এই সময়ে কোনো বিক্রি বা কালেকশন নেই", "No sales or collection in this period") : L("এই সময়ে কোনো বিক্রি নেই", "No sales in this period")}</td></tr>}
+          {!t.rows.length && <tr><td colSpan={t.cols.length + 1} className="si-empty">{view === "cancelled" && !cb ? L("লোড হচ্ছে…", "Loading…") : view === "cancelled" && !customer && !cancelBy ? L("এই সময়ে কোনো বিল বাতিল হয়নি", "No bills were cancelled in this period") : view === "cancelled" ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : view === "returns" && !anyFilter ? L("এই সময়ে কোনো সেলস রিটার্ন নেই", "No sales returns in this period") : view === "customerHistory" && !histCust ? L("উপরে একজন কাস্টমার বাছুন", "Pick a customer above") : anyFilter ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : view === "employeeCollection" ? L("এই সময়ে কোনো কালেকশন নেই", "No money collected in this period") : view === "employeePerformance" ? L("এই সময়ে কোনো বিক্রি বা কালেকশন নেই", "No sales or collection in this period") : L("এই সময়ে কোনো বিক্রি নেই", "No sales in this period")}</td></tr>}
         </tbody>
         {t.foot && t.rows.length > 0 && <tfoot><tr>{t.foot.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}{barCol > 0 && !mobile && <td />}</tr></tfoot>}
       </table>
@@ -518,6 +557,18 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                   {custOpts.map((o) => <option key={o.key} value={o.key}>{o.name || "-"}{o.customerId ? "" : L(" (নাম দিয়ে)", " (by name)")} · {o.bills}</option>)}
                 </select>
               )}
+              {view === "cancelled" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={cancelGroup} onChange={(e) => setCancelGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
+                  <option value="list">{L("দেখান: বিল ধরে", "Show: By bill")}</option>
+                  <option value="user">{L("দেখান: কে বাতিল করেছে", "Show: By user")}</option>
+                </select>
+              )}
+              {view === "cancelled" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={cancelBy} onChange={(e) => setCancelBy(e.target.value)} aria-label={L("কে বাতিল করেছে", "Cancelled by")}>
+                  <option value="">{L("যে কেউ বাতিল করেছে", "Cancelled by anyone")}</option>
+                  {(cb?.users || []).map((u) => <option key={u} value={u}>{u}</option>)}
+                </select>
+              )}
               {view === "returns" && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={retGroup} onChange={(e) => setRetGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
                   {RETURN_GROUPS.map(([id, b, e]) => <option key={id} value={id}>{L("দেখান: ", "Show: ")}{L(b, e)}</option>)}
@@ -547,6 +598,14 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                 </fieldset>
               );
             })()}
+            {view === "cancelled" && (
+              <div className="si-note">
+                {L(
+                  "এই সময়ে বাতিল হওয়া সব সেলস বিল (কোটেশন, ডেলিভারি নোট আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। কাস্টমার ঘরে নাম, মোবাইল বা বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, সেলসম্যান, ধরন আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
+                  "Every sales bill cancelled in the period (quotations, delivery notes and opening balances left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The customer box takes a name, mobile or bill no; 'Cancelled by' picks one person. The product, payment, salesman, type and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
             {view === "returns" && (
               <div className="si-note">
                 {L(

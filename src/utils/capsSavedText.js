@@ -25,7 +25,7 @@ const EXPENSE_CATEGORY_KEYS = new Set([
 
 const SKIP_KEY = new Set([
   "id", "uid", "shopid", "owneruid", "localuserid", "documentid", "docid",
-  "createdby", "updatedby", "dispatchedby", "approvedby", "rejectedby",
+  "createdby", "updatedby", "dispatchedby", "approvedby", "rejectedby", "cancelledby",
   "status", "prevstatus", "chequestatus",
   ...ENUM_KEYS,
   "country", "reason", "source",

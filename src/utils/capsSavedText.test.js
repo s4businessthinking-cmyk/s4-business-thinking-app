@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { capsSavedText, repairSystemEnums } from "./capsSavedText.js";
 
 describe("capsSavedText", () => {
+  it("keeps the uid of who cancelled a document; the name is text", () => {
+    const out = capsSavedText({ status: "cancelled", cancelledBy: "AuNgpvWMhM5k", cancelledByName: "rafiq" });
+    assert.deepEqual([out.status, out.cancelledBy, out.cancelledByName], ["cancelled", "AuNgpvWMhM5k", "RAFIQ"]);
+  });
+
   it("uppercases typed names, codes, addresses and notes", () => {
     const out = capsSavedText({
       customerName: "rahim stores",

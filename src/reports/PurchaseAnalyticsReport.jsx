@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
-import { loadInvoiceRows } from "../inventory/stockFromInvoices";
+import { loadInvoiceRows, rowsOf } from "../inventory/stockFromInvoices";
+import { offlineList } from "../offline/offlineRepository";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
@@ -15,6 +16,7 @@ import { PI_PAY_METHODS } from "../purchase/purchaseShared.js";
 import { vendorOptions, vendorProductHistory } from "./vendorHistory.js";
 import { purchaseRateAnalysis } from "./purchaseRates.js";
 import { buildPurchaseReturnReport, NO_REASON_KEY, VALUE_NOTE_KEY } from "./returnReport.js";
+import { cancelledBills } from "./cancelledBills.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const cost4 = (v) => (Number(v) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -35,7 +37,9 @@ const VIEWS = [
   { id: "vendorHistory", bn: "সাপ্লায়ারের প্রোডাক্ট হিস্ট্রি", en: "Supplier history", cost: true },
   { id: "rateAnalysis", bn: "ক্রয় রেট বিশ্লেষণ", en: "Rate analysis", cost: true },
   { id: "returns", bn: "পারচেজ রিটার্ন", en: "Purchase returns" },
+  { id: "cancelled", bn: "বাতিল বিল", en: "Cancelled bills" },
 ];
+const fmtWhen = (iso) => { const d = new Date(iso || ""); return iso && !Number.isNaN(d.getTime()) ? `${fmtDay(localDay(d))} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : ""; };
 // purchase return report groupings (returnReport.js)
 const RETURN_GROUPS = [["list", "রিটার্ন ধরে", "By return"], ["product", "প্রোডাক্ট ধরে", "By product"], ["vendor", "সাপ্লায়ার ধরে", "By supplier"], ["reason", "কারণ ধরে", "By reason"]];
 // rate analysis: months shown as columns on the screen and the print (the newest); the export has every month
@@ -72,6 +76,8 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const [status, setStatus] = useState("");
   const [histVendor, setHistVendor] = useState("");
   const [retGroup, setRetGroup] = useState("list");
+  const [cancelGroup, setCancelGroup] = useState("list");
+  const [cancelBy, setCancelBy] = useState("");
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -116,6 +122,17 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const rr = useMemo(() => (rows && !badRange && view === "returns" ? buildPurchaseReturnReport({ purchaseInvoices: rows.purchaseInvoices, purchaseReturns: rows.extras?.purchaseReturns || [], products }, filters) : null),
     [rows, products, badRange, view, shopId, from, to, vendor, item, brand, category, method, user, status]); // eslint-disable-line react-hooks/exhaustive-deps
   const retList = () => (!rr ? [] : retGroup === "product" ? rr.byProduct : retGroup === "vendor" ? rr.byParty : retGroup === "reason" ? rr.byReason : rr.returns);
+  // cancelled bills with who cancelled them and when (cancelledBills.js); the audit log is read only for this view
+  const [audit, setAudit] = useState(null);
+  useEffect(() => {
+    if (view !== "cancelled") return undefined;
+    let cancelled = false;
+    offlineList("auditLogs").then((r) => { if (!cancelled) setAudit(rowsOf(r)); }).catch((err) => { console.warn("[S4 Cancelled bills] audit log load failed", err); if (!cancelled) setAudit([]); });
+    return () => { cancelled = true; };
+  }, [view, tick]);
+  const cb = useMemo(() => (rows && audit && !badRange && view === "cancelled" ? cancelledBills(rows.purchaseInvoices, audit, { kind: "purchase", shopId, from, to, party: vendor, by: cancelBy }) : null),
+    [rows, audit, badRange, view, shopId, from, to, vendor, cancelBy]);
+  const cancelList = () => (!cb ? [] : cancelGroup === "user" ? cb.byUser : cb.rows);
   const anyFilter = !!(vendor || item || brand || category || method || user || status);
   const clearFilters = () => { setVendor(""); setItem(""); setBrand(""); setCategory(""); setMethod(""); setUser(""); setStatus(""); };
 
@@ -128,7 +145,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
 
   // rows of the open view in the order shown
-  const viewList = () => (view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (supplier history: last and average landing cost)
@@ -137,6 +154,22 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const table = ({ full = false, compact = false } = {}) => {
     const k = a.kpi;
     const amountCol = `${L("টাকা (VAT সহ)", "Amount (incl. VAT)")} (${cur})`, netCol = `${L("নিট (VAT ছাড়া)", "Net (excl. VAT)")} (${cur})`;
+    if (view === "cancelled") {
+      const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
+      const countText = L(`${tt.count}টি বিল`, `${tt.count} bill${tt.count === 1 ? "" : "s"}`);
+      if (cancelGroup === "user") {
+        return { title: L("বাতিল পারচেজ বিল — কে বাতিল করেছে", "CANCELLED PURCHASE BILLS BY USER"),
+          cols: [L("কে বাতিল করেছে", "Cancelled by"), L("বিল", "Bills"), `${L("মোট", "Total")} (${cur})`, L("ভাগ", "Share")], num: [1, 2, 3],
+          rows: cancelList().map((u) => [u.by || L("(নাম জানা নেই)", "(name not known)"), String(u.count), money(u.total), pct(u.total, tt.total)]),
+          foot: [L("মোট", "Total"), String(tt.count), money(tt.total), ""] };
+      }
+      return { title: L("বাতিল পারচেজ বিল", "CANCELLED PURCHASE BILLS"),
+        cols: [L("বাতিলের সময়", "Cancelled on"), L("কে বাতিল করেছে", "Cancelled by"), L("বিলের তারিখ", "Bill date"), L("বিল নং", "Bill No"), L("সাপ্লায়ারের বিল নং", "Supplier bill no"), L("সাপ্লায়ার", "Supplier"),
+          `${L("মোট", "Total")} (${cur})`, "VAT", `${L("নিট (VAT ছাড়া)", "Net (excl. VAT)")} (${cur})`, L("বিলে পরিশোধ ছিল", "Paid on the bill"), L("কোথা থেকে", "Source")], num: [6, 7, 8, 9],
+        rows: cancelList().map((r) => [fmtWhen(r.cancelledAt) || fmtDay(r.cancelledDay), r.by || "-", fmtDay(r.billDate), r.no, r.supplierNo || "", r.party || "-", money(r.total), money(r.vat), money(r.net), r.paid ? money(r.paid) : "",
+          r.fromAudit ? L("অডিট লগ", "Audit log") : L("বিল থেকে (অডিট লগে নেই)", "From the bill (not in the audit log)")]),
+        foot: [L("মোট", "Total"), countText, "", "", "", "", money(tt.total), money(tt.vat), money(tt.net), tt.paid ? money(tt.paid) : "", ""] };
+    }
     if (view === "returns") {
       const tt = rr?.totals || { count: 0, qty: 0, net: 0, vat: 0, total: 0 };
       const money3 = (r) => [money(r.net), money(r.vat), money(r.total)];
@@ -243,6 +276,11 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
 
   const summaryRows = () => {
     const k = a.kpi;
+    if (view === "cancelled") {
+      const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
+      return [[L("বাতিল বিল", "Cancelled bills"), String(tt.count)], [L("মোট (VAT সহ)", "Total (incl. VAT)"), money(tt.total)], ["VAT", money(tt.vat)], [L("নিট (VAT ছাড়া)", "Net (excl. VAT)"), money(tt.net)],
+        ...(tt.withoutAudit ? [[L("অডিট লগে নেই", "Not in the audit log"), String(tt.withoutAudit)]] : [])];
+    }
     if (view === "returns") {
       const tt = rr?.totals || { count: 0, valueNotes: 0, qty: 0, net: 0, vat: 0, total: 0 };
       return [[L("রিটার্ন", "Returns"), String(tt.count)], ...(tt.valueNotes ? [[L("মূল্যের নোট (মাল ফেরত নয়)", "Value notes (no goods back)"), String(tt.valueNotes)]] : []),
@@ -317,7 +355,9 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     const maxOf = (list, key) => list.reduce((m, r) => Math.max(m, r[key] || 0), 0);
     const barCol = view === "period" ? maxOf(a.byPeriod, "amount") : view === "vendor" ? maxOf(a.byVendor, "amount") : view === "product" ? maxOf(a.byProduct, "net") : 0;
     const retLines = view === "returns" && retGroup === "list";
-    const open = (view === "invoices" || view === "vendorHistory" || retLines) && onOpenInvoice;
+    // a cancelled bill row is the bill itself (its id opens it)
+    const cancelLines = view === "cancelled" && cancelGroup === "list";
+    const open = (view === "invoices" || view === "vendorHistory" || retLines || cancelLines) && onOpenInvoice;
     const list = viewList();
     return (
       <table className="pa-table">
@@ -333,7 +373,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
               </tr>
             );
           })}
-          {!t.rows.length && <tr><td colSpan={t.cols.length + 1} className="si-empty">{view === "returns" && !anyFilter ? L("এই সময়ে কোনো পারচেজ রিটার্ন নেই", "No purchase returns in this period") : view === "vendorHistory" && !histVend && !item.trim() ? L("উপরে একজন সাপ্লায়ার বাছুন বা প্রোডাক্ট ঘরে লিখুন", "Pick a supplier above or type a product in the product box") : anyFilter ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : L("এই সময়ে কোনো ক্রয় নেই", "No purchases in this period")}</td></tr>}
+          {!t.rows.length && <tr><td colSpan={t.cols.length + 1} className="si-empty">{view === "cancelled" && !cb ? L("লোড হচ্ছে…", "Loading…") : view === "cancelled" && !vendor && !cancelBy ? L("এই সময়ে কোনো বিল বাতিল হয়নি", "No bills were cancelled in this period") : view === "cancelled" ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : view === "returns" && !anyFilter ? L("এই সময়ে কোনো পারচেজ রিটার্ন নেই", "No purchase returns in this period") : view === "vendorHistory" && !histVend && !item.trim() ? L("উপরে একজন সাপ্লায়ার বাছুন বা প্রোডাক্ট ঘরে লিখুন", "Pick a supplier above or type a product in the product box") : anyFilter ? L("এই ফিল্টারে কিছু নেই", "Nothing matches these filters") : L("এই সময়ে কোনো ক্রয় নেই", "No purchases in this period")}</td></tr>}
         </tbody>
         {t.foot && t.rows.length > 0 && <tfoot><tr>{t.foot.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}{barCol > 0 && !mobile && <td />}</tr></tfoot>}
       </table>
@@ -395,6 +435,18 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
               {views.map((v) => (
                 <button key={v.id} type="button" className={`pm-btn-secondary${view === v.id ? " is-active" : ""}`} onClick={() => setView(v.id)}>{bn ? v.bn : v.en}</button>
               ))}
+              {view === "cancelled" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={cancelGroup} onChange={(e) => setCancelGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
+                  <option value="list">{L("দেখান: বিল ধরে", "Show: By bill")}</option>
+                  <option value="user">{L("দেখান: কে বাতিল করেছে", "Show: By user")}</option>
+                </select>
+              )}
+              {view === "cancelled" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={cancelBy} onChange={(e) => setCancelBy(e.target.value)} aria-label={L("কে বাতিল করেছে", "Cancelled by")}>
+                  <option value="">{L("যে কেউ বাতিল করেছে", "Cancelled by anyone")}</option>
+                  {(cb?.users || []).map((u) => <option key={u} value={u}>{u}</option>)}
+                </select>
+              )}
               {view === "returns" && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={retGroup} onChange={(e) => setRetGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
                   {RETURN_GROUPS.map(([id, b, e]) => <option key={id} value={id}>{L("দেখান: ", "Show: ")}{L(b, e)}</option>)}
@@ -425,6 +477,14 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                 </fieldset>
               );
             })()}
+            {view === "cancelled" && (
+              <div className="si-note">
+                {L(
+                  "এই সময়ে বাতিল হওয়া সব পারচেজ বিল (ব্রাঞ্চ ট্রান্সফার আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। সাপ্লায়ার ঘরে নাম, মোবাইল, বিল নং বা সাপ্লায়ারের বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, ইউজার আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
+                  "Every purchase bill cancelled in the period (branch-transfer and opening-balance bills left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The supplier box takes a name, mobile, bill no or the supplier's bill no; 'Cancelled by' picks one person. The product, payment, user and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
             {view === "returns" && (
               <div className="si-note">
                 {L(
