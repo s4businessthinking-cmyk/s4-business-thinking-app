@@ -7,6 +7,8 @@
 // Margin: each line's cost is the cost saved on it when the bill was saved (saleCost.js costAtSale x base qty); a line
 // saved before that field existed is valued at the product's cost today and counted as estimated. Service lines and
 // lines without a product have no cost. Returns take their cost back the same way.
+// Item register (lines): every line of the counted bills with its share of the bill (settleLines), so the register adds
+// up to the bills' totals.
 import { n, r2, dayOf, inRange, liveSalesOf, liveReturnsOf } from "./reportFilters.js";
 import { periodUnit } from "./cashFlow.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
@@ -18,6 +20,20 @@ export { billMoney };
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
 const lineNet = (it) => Math.max(0, n(it.lineTotal) - n(it.vatAmt));
+
+/**
+ * Item register lines of one bill: each line's share of the bill's net (by the lines' net) and of its VAT (by the
+ * lines' own VAT, so a 0% line carries none), the last line taking the rounding so the lines add up to the bill's
+ * figures exactly. lines: [{ ..., net, vat }] in bill order -> the same lines with total = net + vat.
+ */
+export function settleLines(lines, net, vat) {
+  if (!lines.length) return lines;
+  const last = lines[lines.length - 1];
+  last.net = r2(last.net + r2(net) - r2(lines.reduce((t, l) => t + l.net, 0)));
+  last.vat = r2(last.vat + r2(vat) - r2(lines.reduce((t, l) => t + l.vat, 0)));
+  lines.forEach((l) => { l.total = r2(l.net + l.vat); });
+  return lines;
+}
 
 /** Status as the user sees it on the bill list: paid, partial or unpaid. */
 export const payStatus = (inv) => (inv.status === "paid" ? "paid" : inv.status === "partial" ? "partial" : "unpaid");
@@ -89,7 +105,7 @@ export function buildSalesAnalytics(data, filters = {}) {
   const byCustomerProduct = new Map();
   // employee (salesman) x product: the same line shares, so a salesman's cells add up to their net
   const bySalesmanProduct = new Map();
-  const invoices = [];
+  const invoices = [], lines = [];
   let gross = 0, vat = 0, discount = 0, paid = 0, credit = 0, balance = 0, qty = 0, cost = 0, estimatedLines = 0, unknownLines = 0;
   const allReturns = liveReturnsOf(data?.salesReturns, shopId);
   const firstDate = sales.reduce((d, inv) => (!d || dayOf(inv.invoiceDate) < d ? dayOf(inv.invoiceDate) : d), "");
@@ -102,9 +118,12 @@ export function buildSalesAnalytics(data, filters = {}) {
     const shareOf = (it) => (weightAll > 0 ? lineNet(it) / weightAll : items.length ? 1 / items.length : 0);
     const matched = lineFilter ? items.filter(lineMatches) : items;
     if (lineFilter && !matched.length) return;
-    // With a product filter only the matching lines' share of the bill counts.
+    // With a product filter only the matching lines' share of the bill counts: the net by the lines' net, the VAT by the
+    // lines' own VAT (a 0% line takes none of the bill's VAT).
+    const vatAll = items.reduce((t, it) => t + n(it.vatAmt), 0);
     const part = lineFilter ? matched.reduce((t, it) => t + shareOf(it), 0) : 1;
-    const amount = r2(n(inv.grandTotal) * part), tax = r2(n(inv.totalVat) * part), net = r2(amount - tax);
+    const vatPart = !lineFilter ? 1 : vatAll > 0 ? matched.reduce((t, it) => t + n(it.vatAmt), 0) / vatAll : part;
+    const net = r2(invNet * part), tax = r2(n(inv.totalVat) * vatPart), amount = r2(net + tax);
     gross += amount; vat += tax;
     const money = billMoney(inv, allReturns);
     if (!lineFilter) { discount += n(inv.totalDiscount); paid += money.paid; credit += money.credit; balance += money.balance; }
@@ -124,9 +143,15 @@ export function buildSalesAnalytics(data, filters = {}) {
     bump(byPeriod, period, periodRow(period), (row) => { count(row); row.vat = r2(row.vat + tax); });
 
     let lineQty = 0, billCost = 0, billEstimated = false, billUnknown = false;
+    const billLines = [];
     matched.forEach((it) => {
       const lnNet = r2(invNet * shareOf(it));
       const lineCost = costOfLine(it);
+      const pr = productById.get(it.productId);
+      billLines.push({ invoiceId: inv.id, date: dayOf(inv.invoiceDate), no: inv.invoiceNo || "", party: cust, salesman: salesmanOf(inv), productId: it.productId || "",
+        code: it.code || pr?.code || "", name: it.name || pr?.name || "", brand: brandOf(it), category: catOf(it), qty: q4(it.qty), unit: it.unit || pr?.unit || "", baseQty: q4(lineCost.qty),
+        rate: r2(it.unitPrice), discount: r2(it.discountAmt), net: lnNet, vat: r2(n(inv.totalVat) * (vatAll > 0 ? n(it.vatAmt) / vatAll : shareOf(it))),
+        cost: r2(lineCost.cost), estimated: lineCost.estimated, unknown: lineCost.unknown });
       const q = lineCost.qty;
       lineQty += q;
       billCost += lineCost.cost;
@@ -144,6 +169,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     });
     qty += lineQty;
     cost += billCost;
+    settleLines(billLines, net, tax).forEach((l) => lines.push(Object.assign(l, marginOf(l.net, l.cost))));
     bump(bySalesman, sm, salesmanRow(sm), (row) => { row.salesCost += billCost; row.estimated ||= billEstimated; row.unknown ||= billUnknown; });
     invoices.push({
       id: inv.id, no: inv.invoiceNo || "", date: d, customer: cust, salesman: salesmanOf(inv), method: inv.paymentMethod || "", type: inv.invoiceType || "",
@@ -212,6 +238,7 @@ export function buildSalesAnalytics(data, filters = {}) {
   return {
     kpi, unit, options, lineFilter,
     invoices: invoices.sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true })),
+    lines: lines.sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true })),
     byPeriod: [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period)),
     byCustomer: [...byCustomer.values()].sort(byAmount),
     byProduct: [...byProduct.values()].sort(byNet),

@@ -4,9 +4,11 @@
 // bills and no party opening balances; net purchases = purchases - returns - (VAT on purchases - VAT on returns).
 // Product amounts: a bill's net (without VAT) is shared over its lines in proportion to each line's net, so bill
 // discount and adjustments are spread over the lines and product totals add up to the bill totals.
+// Item register (lines): every line of the counted bills with its share of the bill (salesAnalytics.js settleLines).
 import { n, r2, dayOf, inRange, livePurchasesOf, liveReturnsOf } from "./reportFilters.js";
 import { periodUnit } from "./cashFlow.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
+import { settleLines } from "./salesAnalytics.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
@@ -52,7 +54,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netPurchases: 0 });
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byVendor = new Map(), byMethod = new Map(), byUser = new Map(), byPeriod = new Map();
-  const invoices = [];
+  const invoices = [], lines = [];
   let gross = 0, vat = 0, discount = 0, paid = 0, balance = 0, qty = 0;
   const firstDate = bills.reduce((d, inv) => (!d || dayOf(inv.invoiceDate) < d ? dayOf(inv.invoiceDate) : d), "");
   const unit = periodUnit(from, to || today, firstDate);
@@ -64,9 +66,12 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     const shareOf = (it) => (weightAll > 0 ? lineNet(it) / weightAll : items.length ? 1 / items.length : 0);
     const matched = lineFilter ? items.filter(lineMatches) : items;
     if (lineFilter && !matched.length) return;
-    // With a product filter only the matching lines' share of the bill counts.
+    // With a product filter only the matching lines' share of the bill counts: the net by the lines' net, the VAT by the
+    // lines' own VAT (a 0% line takes none of the bill's VAT).
+    const vatAll = items.reduce((t, it) => t + n(it.taxAmt), 0);
     const part = lineFilter ? matched.reduce((t, it) => t + shareOf(it), 0) : 1;
-    const amount = r2(n(inv.grandTotal) * part), tax = r2(n(inv.totalTax) * part), net = r2(amount - tax);
+    const vatPart = !lineFilter ? 1 : vatAll > 0 ? matched.reduce((t, it) => t + n(it.taxAmt), 0) / vatAll : part;
+    const net = r2(invNet * part), tax = r2(n(inv.totalTax) * vatPart), amount = r2(net + tax);
     gross += amount; vat += tax;
     if (!lineFilter) { discount += n(inv.totalDiscount); paid += n(inv.amountPaid); balance += Math.max(0, n(inv.balanceDue)); }
 
@@ -81,9 +86,14 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     bump(byPeriod, period, periodRow(period), (row) => { count(row); row.vat = r2(row.vat + tax); });
 
     let lineQty = 0;
+    const billLines = [];
     matched.forEach((it) => {
       const lnNet = r2(invNet * shareOf(it));
       const q = itemBaseQty(it, productById.get(it.productId));
+      const pr = productById.get(it.productId);
+      billLines.push({ invoiceId: inv.id, date: dayOf(inv.invoiceDate), no: inv.invoiceNo || "", supplierNo: inv.supplierInvoiceNo || "", party: vend, user: enteredBy(inv),
+        productId: it.productId || "", code: it.code || pr?.code || "", name: it.name || pr?.name || "", brand: brandOf(it), category: catOf(it), qty: q4(it.qty), unit: it.unit || pr?.unit || "",
+        baseQty: q4(q), rate: r2(it.unitCost), discount: r2(it.discountAmt), net: lnNet, vat: r2(n(inv.totalTax) * (vatAll > 0 ? n(it.taxAmt) / vatAll : shareOf(it))) });
       lineQty += q;
       const key = it.productId || `n:${lc(it.code || it.name)}`;
       const p = productById.get(it.productId);
@@ -94,6 +104,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
       bump(byCategory, c, () => ({ key: c, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
     });
     qty += lineQty;
+    settleLines(billLines, net, tax).forEach((l) => lines.push(l));
     invoices.push({
       id: inv.id, no: inv.invoiceNo || "", supplierNo: inv.supplierInvoiceNo || "", date: d, vendor: vend, user: enteredBy(inv), method: inv.paymentMethod || "",
       status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : r2(n(inv.amountPaid)), balance: lineFilter ? null : r2(Math.max(0, n(inv.balanceDue))), qty: q4(lineQty),
@@ -137,6 +148,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
   return {
     kpi, unit, options, lineFilter,
     invoices: invoices.sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true })),
+    lines: lines.sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true })),
     byPeriod: [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period)),
     byVendor: [...byVendor.values()].sort(byAmount),
     byProduct: [...byProduct.values()].sort(byNet),

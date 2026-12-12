@@ -273,3 +273,22 @@ test("billMoney: credit from another bill's return (advance), FX write-off, neve
   assert.deepEqual(billMoney({ id: "b", amountPaid: 4, balanceDue: 0 }, [{ invoiceId: "b", appliedToInvoice: 9 }]), { paid: 0, credit: 4, balance: 0 });
   assert.deepEqual(billMoney({ id: "b", amountPaid: 20, balanceDue: 5 }, []), { paid: 20, credit: 0, balance: 5 });
 });
+
+test("item register: every line with its share of the bill, adding up to the bills under any filter", () => {
+  const sum = (list, k) => Math.round(list.reduce((t, l) => t + l[k], 0) * 100) / 100;
+  const a = buildSalesAnalytics(data, NOV);
+  assert.deepEqual(a.lines.map((l) => [l.no, l.code, l.qty, l.unit, l.baseQty, l.net, l.vat, l.total]), [
+    ["SI-2", "F-100", 1, "Box", 10, 270, 13.5, 283.5],
+    ["SI-1", "F-100", 2, "Pcs", 2, 60, 3, 63],
+    ["SI-1", "B-200", 1, "Pcs", 1, 40, 2, 42],
+  ]);
+  assert.deepEqual([sum(a.lines, "net"), sum(a.lines, "vat"), sum(a.lines, "total")], [a.kpi.net, a.kpi.vat, a.kpi.gross]);
+  const f = buildSalesAnalytics(data, { ...NOV, item: "brake" });
+  assert.deepEqual([f.lines.length, sum(f.lines, "total"), f.kpi.gross], [1, 42, 42]);
+  // a 0% line carries no VAT; the rounding goes to the bill's last line
+  const odd = { ...data, salesInvoices: [{ id: "z", shopId: S, status: "paid", invoiceNo: "SI-9", invoiceDate: "2026-11-09", grandTotal: 100.01, totalVat: 0.01,
+    items: [it("p1", 1, 33.34, 0.01), it("p2", 1, 33.33, 0), it("p2", 1, 33.33, 0)] }], salesReturns: [] };
+  const o = buildSalesAnalytics(odd, NOV);
+  assert.deepEqual(o.lines.map((l) => [l.net, l.vat]).sort(), [[33.33, 0.01], [33.33, 0], [33.34, 0]].sort());
+  assert.deepEqual([sum(o.lines, "net"), sum(o.lines, "vat")], [100, 0.01]);
+});

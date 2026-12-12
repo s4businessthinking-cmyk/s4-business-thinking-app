@@ -131,3 +131,26 @@ test("the period rows add up to the KPIs, returns included, under any filter", (
     assert.equal(a.invoices.reduce((t, r) => t + r.amount, 0).toFixed(2), a.kpi.gross.toFixed(2));
   });
 });
+
+test("item register: every purchase line with its share, adding up to the bills", () => {
+  const sum = (list, k) => Math.round(list.reduce((t, l) => t + l[k], 0) * 100) / 100;
+  const a = buildPurchaseAnalytics(data, NOV);
+  assert.deepEqual(a.lines.map((l) => [l.no, l.supplierNo, l.party, l.code, l.baseQty, l.net, l.vat]), [
+    ["PI-2", "", "Star Parts", "B-200", 10, 380, 19],
+    ["PI-1", "GT-778", "Gulf Traders", "F-100", 10, 120, 6],
+    ["PI-1", "GT-778", "Gulf Traders", "B-200", 2, 80, 4],
+  ]);
+  assert.deepEqual([sum(a.lines, "net"), sum(a.lines, "vat"), sum(a.lines, "total")], [a.kpi.net, a.kpi.vat, a.kpi.gross]);
+  assert.deepEqual(buildPurchaseAnalytics(data, { ...NOV, item: "filter" }).lines.map((l) => l.no), ["PI-1"]);
+});
+
+test("a product filter on a 0% VAT line takes none of the bill's VAT", () => {
+  // 30 + 1.50 VAT on the filter line, 20 at 0% on the pad line
+  const bill = { id: "v", shopId: S, status: "paid", invoiceNo: "PI-9", invoiceDate: "2026-11-09", vendorName: "Gulf Traders", grandTotal: 51.5, totalTax: 1.5,
+    items: [it("p1", 10, 31.5, 1.5), it("p2", 4, 20, 0)] };
+  const f = buildPurchaseAnalytics({ purchaseInvoices: [bill], purchaseReturns: [], products }, { ...NOV, item: "brake" });
+  assert.deepEqual([f.kpi.gross, f.kpi.vat, f.kpi.net], [20, 0, 20]);
+  assert.deepEqual(f.lines.map((l) => [l.net, l.vat, l.total]), [[20, 0, 20]]);
+  const g = buildPurchaseAnalytics({ purchaseInvoices: [bill], purchaseReturns: [], products }, { ...NOV, item: "filter" });
+  assert.deepEqual([g.kpi.gross, g.kpi.vat, g.kpi.net], [31.5, 1.5, 30]);
+});

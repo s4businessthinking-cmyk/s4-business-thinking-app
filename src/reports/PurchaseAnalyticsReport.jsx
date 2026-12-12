@@ -34,6 +34,7 @@ const VIEWS = [
   { id: "group", bn: "ব্র্যান্ড / ক্যাটাগরি", en: "Brand / category" },
   { id: "payment", bn: "পেমেন্ট / ইউজার", en: "Payment / user" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
+  { id: "register", bn: "বিল অনুযায়ী প্রোডাক্ট", en: "Bill wise products" },
   { id: "vendorHistory", bn: "সাপ্লায়ারের প্রোডাক্ট হিস্ট্রি", en: "Supplier history", cost: true },
   { id: "rateAnalysis", bn: "ক্রয় রেট বিশ্লেষণ", en: "Rate analysis", cost: true },
   { id: "returns", bn: "পারচেজ রিটার্ন", en: "Purchase returns" },
@@ -145,7 +146,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
 
   // rows of the open view in the order shown
-  const viewList = () => (view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (supplier history: last and average landing cost)
@@ -154,6 +155,18 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const table = ({ full = false, compact = false } = {}) => {
     const k = a.kpi;
     const amountCol = `${L("টাকা (VAT সহ)", "Amount (incl. VAT)")} (${cur})`, netCol = `${L("নিট (VAT ছাড়া)", "Net (excl. VAT)")} (${cur})`;
+    if (view === "register") {
+      const ls = a.lines;
+      const bills = new Set(ls.map((l) => l.invoiceId)).size;
+      const sum = (key) => ls.reduce((t, l) => t + (Number(l[key]) || 0), 0);
+      return { title: L("বিল অনুযায়ী প্রোডাক্ট (আইটেম রেজিস্টার)", "BILL WISE PRODUCT ANALYSIS (ITEM REGISTER)"),
+        cols: [L("তারিখ", "Date"), L("বিল নং", "Bill No"), L("সাপ্লায়ারের বিল নং", "Supplier bill no"), L("সাপ্লায়ার", "Supplier"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("ব্র্যান্ড", "Brand"),
+          L("পরিমাণ", "Qty"), L("ইউনিট", "Unit"), L("বেস পরিমাণ", "Base qty"), ...(canSeeCost ? [L("রেট", "Rate")] : []), L("ডিসকাউন্ট", "Discount"), netCol, "VAT", `${L("মোট", "Total")} (${cur})`], num: (canSeeCost ? [7, 9, 10, 11, 12, 13, 14] : [7, 9, 10, 11, 12, 13]),
+        rows: ls.map((l) => [fmtDay(l.date), l.no, l.supplierNo, l.party, l.code, l.name, l.brand, qf(l.qty), l.unit, qf(l.baseQty), ...(canSeeCost ? [money(l.rate)] : []), l.discount ? money(l.discount) : "",
+          money(l.net), money(l.vat), money(l.total)]),
+        foot: [L("মোট", "Total"), L(`${bills}টি বিল`, `${bills} bill${bills === 1 ? "" : "s"}`), "", "", "", L(`${ls.length}টি লাইন`, `${ls.length} line${ls.length === 1 ? "" : "s"}`), "", "", "", qf(sum("baseQty")), ...(canSeeCost ? [""] : []), "",
+          money(sum("net")), money(sum("vat")), money(sum("total"))] };
+    }
     if (view === "cancelled") {
       const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
       const countText = L(`${tt.count}টি বিল`, `${tt.count} bill${tt.count === 1 ? "" : "s"}`);
@@ -276,6 +289,13 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
 
   const summaryRows = () => {
     const k = a.kpi;
+    if (view === "register") {
+      const ls = a.lines;
+      const bills = new Set(ls.map((l) => l.invoiceId)).size;
+      const sum = (key) => ls.reduce((t, l) => t + l[key], 0);
+      return [[L("লাইন", "Lines"), String(ls.length)], [L("বিল", "Bills"), String(bills)], [L("পরিমাণ (বেস ইউনিট)", "Qty (base units)"), qf(sum("baseQty"))],
+        [L("নিট (VAT ছাড়া)", "Net (excl. VAT)"), money(sum("net"))], ["VAT", money(sum("vat"))], [L("মোট (VAT সহ)", "Total (incl. VAT)"), money(sum("total"))]];
+    }
     if (view === "cancelled") {
       const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
       return [[L("বাতিল বিল", "Cancelled bills"), String(tt.count)], [L("মোট (VAT সহ)", "Total (incl. VAT)"), money(tt.total)], ["VAT", money(tt.vat)], [L("নিট (VAT ছাড়া)", "Net (excl. VAT)"), money(tt.net)],
@@ -357,7 +377,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     const retLines = view === "returns" && retGroup === "list";
     // a cancelled bill row is the bill itself (its id opens it)
     const cancelLines = view === "cancelled" && cancelGroup === "list";
-    const open = (view === "invoices" || view === "vendorHistory" || retLines || cancelLines) && onOpenInvoice;
+    const open = (view === "invoices" || view === "vendorHistory" || view === "register" || retLines || cancelLines) && onOpenInvoice;
     const list = viewList();
     return (
       <table className="pa-table">
@@ -477,6 +497,14 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                 </fieldset>
               );
             })()}
+            {view === "register" && (
+              <div className="si-note">
+                {L(
+                  "সময়সীমার প্রতিটা বিলের প্রতিটা লাইন (শুধু confirmed / আংশিক / পরিশোধিত বিল, লাভ-ক্ষতি পেজের মতো)। নিট = বিলের নিট (ডিসকাউন্ট, অ্যাডজাস্টমেন্ট আর রাউন্ড অফের পরে, VAT ছাড়া) লাইনগুলোর নিটের অনুপাতে ভাগ; VAT = বিলের VAT লাইনগুলোর নিজের VAT-এর অনুপাতে ভাগ — ০% লাইনে VAT পড়ে না; পয়সার হেরফের বিলের শেষ লাইনে। তাই লাইনের যোগফল বিলের আর উপরের KPI-এর যোগফলের সমান। রেট আর ডিসকাউন্ট বিলে যেমন লেখা (লাইনের ইউনিটে); বেস পরিমাণ বেস ইউনিটে। রেট ক্রয়মূল্য, তাই শুধু খরচ দেখার অনুমতি থাকলে দেখায়। উপরের সব ফিল্টার কাজ করে; প্রোডাক্ট ফিল্টারে শুধু মেলা লাইন আসে। Excel-এ সব লাইন। লাইনে ক্লিক করলে বিল খোলে।",
+                  "Every line of every bill in the period (confirmed / partial / paid bills only, as on the P&L page). Net = the bill's net (after discount, adjustment and round off, without VAT) shared over its lines by their net; VAT = the bill's VAT shared by the lines' own VAT — a 0% line carries none; the cents left over go on the bill's last line. So the lines add up to the bills and to the KPIs above. Rate and discount are as written on the bill (in the line's unit); base qty is in base units. The rate is the purchase cost, so it shows only with cost permission. All filters above apply; a product filter keeps only the matching lines. Excel has every line. Click a line to open its bill."
+                )}
+              </div>
+            )}
             {view === "cancelled" && (
               <div className="si-note">
                 {L(
