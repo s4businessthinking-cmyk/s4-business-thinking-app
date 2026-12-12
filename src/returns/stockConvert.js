@@ -10,7 +10,8 @@ export const CONVERT_KINDS = {
 };
 
 // costOf (productId -> cost of 1 unit): when given for a loosening, the opened product's cost is spread over the
-// pieces it gives, so the conversion moves no value in or out of stock (accountsCalc stockEffects reads unitCost).
+// pieces it gives; for a bundling, the kit costs what its parts cost (saved only when every part has a cost). Either
+// way the conversion moves no value in or out of stock (accountsCalc stockEffects reads unitCost).
 export function buildConvertItems(kind, single, singleQty, lines, stockMap, costOf = null) {
   const meta = CONVERT_KINDS[kind];
   if (!meta) return { error: "kind" };
@@ -31,6 +32,8 @@ export function buildConvertItems(kind, single, singleQty, lines, stockMap, cost
   const singleCost = kind === "loosen" && costOf ? n2(costOf(single.productId)) : 0;
   const pieces = used.reduce((t, l) => t + lineQty(l), 0);
   const pieceCost = singleCost > 0 && pieces > 0 ? q4((singleCost * sq) / pieces) : null;
+  const partCosts = kind === "bundle" && costOf ? used.map((l) => n2(costOf(l.productId))) : [];
+  const kitCost = partCosts.length && partCosts.every((c) => c > 0) ? q4(used.reduce((t, l, i) => t + lineQty(l) * partCosts[i], 0) / sq) : null;
   const item = (l, role, direction, qty, per = null, unitCost = null) => ({
     productId: l.productId, name: l.name || "", code: l.code || "", unit: l.unit || "Pcs", unitFactor: 1,
     direction, qty: q4(qty), role, ...(per != null ? { perUnit: q4(per) } : {}), stockBefore: stockOf(l.productId),
@@ -38,8 +41,8 @@ export function buildConvertItems(kind, single, singleQty, lines, stockMap, cost
   });
   return {
     items: [
-      item(single, "single", meta.singleDirection, sq, null, pieceCost != null ? q4(singleCost) : null),
-      ...used.map((l) => item(l, "part", otherDirection, lineQty(l), lineQty(l) / sq, pieceCost)),
+      item(single, "single", meta.singleDirection, sq, null, pieceCost != null ? q4(singleCost) : kitCost),
+      ...used.map((l, i) => item(l, "part", otherDirection, lineQty(l), lineQty(l) / sq, kitCost != null ? q4(partCosts[i]) : pieceCost)),
     ],
   };
 }

@@ -1,7 +1,7 @@
 // Product loosening / bundling list report. Per entry: the single side (the product opened, or the kit made) and its
 // quantity, the other side (pieces got, or parts used) and its quantity, and the cost moved - the single side's saved
-// unit cost x its quantity, which the conversion spreads over the other side (stockConvert.js buildConvertItems), so a
-// conversion moves no value in or out of stock. Entries saved before costs were kept carry no value (null).
+// unit cost x its quantity: the opened product's cost spread over its pieces, or the kit's cost summed from its parts
+// (stockConvert.js buildConvertItems), so a conversion moves no value in or out of stock. Entries saved before costs were kept carry no value (null).
 // The same by single product, with totals and the CSV rows. Cancelled entries count in `count` only.
 import { hasConvertCost } from "./stockConvert.js";
 

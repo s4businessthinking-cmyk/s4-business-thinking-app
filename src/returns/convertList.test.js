@@ -40,3 +40,13 @@ test("CSV rows for loosening and bundling, with and without cost", () => {
   assert.equal(kit[5][1], "3 bundle(s)");
   assert.equal(convertFileName("bundle", "2026-12-01", ""), "product-bundling-2026-12-01_today.csv");
 });
+
+test("a bundle: the kit is the single side and its cost is what the parts cost", () => {
+  const b = { id: "PB-1", adjustNo: "PB-1", kind: "bundle", adjustDate: "2026-12-06", status: "confirmed", items: [
+    { role: "single", productId: "kit", name: "Service Kit", unit: "Set", direction: "in", qty: 3, unitCost: 40 },
+    { role: "part", productId: "f", name: "Filter", unit: "Pcs", direction: "out", qty: 3, unitCost: 30 },
+    { role: "part", productId: "o", name: "Oil", unit: "Ltr", direction: "out", qty: 12, unitCost: 2.5 }] };
+  const r = [{ doc: b, ...convertRow(b) }];
+  assert.deepEqual([r[0].single.name, r[0].single.qty, r[0].partsQty, r[0].value], ["Service Kit", 3, 15, 120]);
+  assert.deepEqual(convertCsvRows(r, { kind: "bundle" })[1], ["2026-12-06", "PB-1", "Service Kit", "3", "Set", "Filter 3 Pcs + Oil 12 Ltr", "15", "120.00", "", "", "", "Active"]);
+});

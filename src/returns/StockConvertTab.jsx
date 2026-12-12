@@ -782,7 +782,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
       foot: [L("মোট", "Total"), L(`${listTot.liveCount}টি`, `${listTot.liveCount} entr${listTot.liveCount === 1 ? "y" : "ies"}`), "", fq(listTot.singleQty), "", fq(listTot.partsQty), ...(canSeeCost ? [money(listTot.value)] : []), "", ""],
       summaryLines: [
         ...byProduct.map((g) => `${g.name}: ${g.times} · ${fq(g.singleQty)} ${g.unit} → ${g.parts.map((p) => `${p.name} ${fq(p.qty)}`).join(" + ")}${canSeeCost ? ` · ${money(g.value)}` : ""}`),
-        ...(canSeeCost && listTot.uncosted ? [L(`${listTot.uncosted}টি পুরনো এন্ট্রিতে খরচ রাখা নেই`, `${listTot.uncosted} older entr${listTot.uncosted === 1 ? "y has" : "ies have"} no cost saved`)] : []),
+        ...(canSeeCost && listTot.uncosted ? [L(`${listTot.uncosted}টি এন্ট্রিতে খরচ রাখা নেই (পুরনো, বা সেভের সময় কোনো পণ্যের ক্রয়মূল্য ছিল না)`, `${listTot.uncosted} entr${listTot.uncosted === 1 ? "y has" : "ies have"} no cost saved (older, or a product had no purchase cost when saved)`)] : []),
       ],
     }), { lang });
   };
@@ -809,7 +809,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
         <div className="si-kpi"><span>{L("এন্ট্রি", "Entries")}</span><b>{listTot.liveCount}</b></div>
         <div className="si-kpi"><span>{QL.singleQty}</span><b style={{ color: ACCENT }}>{fq(listTot.singleQty)}</b></div>
         <div className="si-kpi"><span>{QL.partsQty}</span><b>{fq(listTot.partsQty)}</b></div>
-        {canSeeCost && <div className="si-kpi" title={L("খোলা / বানানো পণ্যের ক্রয়মূল্য, যা অন্য দিকে ভাগ হয়েছে", "Purchase cost of the single side, spread over the other side")}><span>{L("খরচ সরলো", "Cost moved")}</span><b>{money(listTot.value)}</b></div>}
+        {canSeeCost && <div className="si-kpi" title={kind === "loosen" ? L("খোলা পণ্যের ক্রয়মূল্য, যা পাওয়া পিসগুলোতে ভাগ হয়েছে", "Purchase cost of what was opened, spread over the pieces got") : L("লাগা পার্টসের ক্রয়মূল্য, যা বানানো কিটের খরচ হয়েছে", "Purchase cost of the parts used, which became the cost of the kits made")}><span>{L("খরচ সরলো", "Cost moved")}</span><b>{money(listTot.value)}</b></div>}
       </div>
       {byProduct.length > 0 && (
         <div className="si-hint" style={{ padding: "2px 6px", display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
@@ -855,7 +855,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
                     <td title={summary(r)}>{summary(r)}</td>
                     <td className="si-num">{fq(s.qty)} {s.unit}</td>
                     <td className="si-num">{fq(partsQty)}</td>
-                    {canSeeCost && <td className="si-num" title={value == null && r.status !== "cancelled" ? L("পুরনো এন্ট্রি: খরচ রাখা নেই", "Older entry: no cost saved") : undefined}>{value == null ? "-" : money(value)}</td>}
+                    {canSeeCost && <td className="si-num" title={value == null && r.status !== "cancelled" ? L("খরচ রাখা নেই: পুরনো এন্ট্রি, বা সেভের সময় কোনো পণ্যের ক্রয়মূল্য ছিল না", "No cost saved: an older entry, or a product had no purchase cost when saved") : undefined}>{value == null ? "-" : money(value)}</td>}
                     <td>{r.employeeName || ""}</td>
                     <td title={r.note || ""}>{r.note || ""}</td>
                     <td>{r.createdByName || ""}</td>

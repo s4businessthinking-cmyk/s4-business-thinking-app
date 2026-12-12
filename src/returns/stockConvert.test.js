@@ -49,11 +49,23 @@ test("loosening spreads the box cost over the pieces it gives", () => {
   assert.equal(out, into);
 });
 
-test("no cost split without a box cost, a cost lookup, or for bundling", () => {
+test("no cost split without a box cost or a cost lookup", () => {
   const line = [{ ...pcs, per: "24" }];
   assert.ok(buildConvertItems("loosen", box, 1, line, null).items.every((it) => !("unitCost" in it)));
   assert.ok(buildConvertItems("loosen", box, 1, line, null, () => 0).items.every((it) => !("unitCost" in it)));
-  assert.ok(buildConvertItems("bundle", box, 1, line, null, () => 50).items.every((it) => !("unitCost" in it)));
+  assert.ok(buildConvertItems("bundle", box, 1, line, null).items.every((it) => !("unitCost" in it)));
+});
+
+test("bundling costs the kit what its parts cost; no cost when a part has none", () => {
+  const kit = { productId: "kit", name: "Kit" };
+  const parts = [{ productId: "f", name: "Filter", per: 1 }, { productId: "o", name: "Oil", per: 4 }];
+  const cost = { f: 30, o: 2.5, kit: 999 };
+  const r = buildConvertItems("bundle", kit, 3, parts, null, (id) => cost[id]);
+  assert.deepEqual(r.items.map((it) => [it.productId, it.direction, it.qty, it.unitCost]), [["kit", "in", 3, 40], ["f", "out", 3, 30], ["o", "out", 12, 2.5]]);
+  const out = r.items.filter((it) => it.direction === "out").reduce((t, it) => t + it.qty * it.unitCost, 0);
+  const into = r.items.filter((it) => it.direction === "in").reduce((t, it) => t + it.qty * it.unitCost, 0);
+  assert.equal(out, into);
+  assert.ok(buildConvertItems("bundle", kit, 3, parts, null, (id) => (id === "o" ? 0 : cost[id])).items.every((it) => !("unitCost" in it)));
 });
 
 test("per is read from a Selling Rates conversion on either product", () => {
