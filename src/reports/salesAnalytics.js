@@ -14,6 +14,7 @@ import { periodUnit } from "./cashFlow.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
 import { lineCostOf } from "./saleCost.js";
 import { billMoney } from "../returns/returnApplied.js";
+import { MAIN_LOCATION_ID } from "../inventory/stockLocations.js";
 
 export { billMoney };
 
@@ -34,6 +35,11 @@ export function settleLines(lines, net, vat) {
   lines.forEach((l) => { l.total = r2(l.net + l.vat); });
   return lines;
 }
+
+/** The godown / location a bill takes stock from (inventory/billLocation.js); a bill without one is the main location. */
+export const locationOf = (doc) => String(doc?.locationId || "").trim() || MAIN_LOCATION_ID;
+/** A return's location: its bill's (a return follows its bill, as for the salesman), else its own. */
+export const returnLocationOf = (ret, bill) => (bill ? locationOf(bill) : locationOf(ret));
 
 /** Status as the user sees it on the bill list: paid, partial or unpaid. */
 export const payStatus = (inv) => (inv.status === "paid" ? "paid" : inv.status === "partial" ? "partial" : "unpaid");
@@ -65,11 +71,11 @@ function bump(map, key, init, add) {
 
 /**
  * data: { salesInvoices, salesReturns, products }.
- * filters: { shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status }
+ * filters: { shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status, location }
  *   customer: name / mobile text; item: product code / name / brand text; others exact.
  */
 export function buildSalesAnalytics(data, filters = {}) {
-  const { shopId = "", from = "", to = "", today = "", customer = "", item = "", brand = "", category = "", productGroup = "", method = "", salesman = "", type = "", status = "" } = filters;
+  const { shopId = "", from = "", to = "", today = "", customer = "", item = "", brand = "", category = "", productGroup = "", method = "", salesman = "", type = "", status = "", location = "" } = filters;
   const productById = new Map((data?.products || []).filter((p) => p?.id).map((p) => [p.id, p]));
   const catOf = (it) => String(productById.get(it.productId)?.category || "").trim();
   const groupOf = (it) => String(productById.get(it.productId)?.productGroup || "").trim();
@@ -88,14 +94,15 @@ export function buildSalesAnalytics(data, filters = {}) {
     methods: [...new Set(allSales.map((i) => i.paymentMethod).filter(Boolean))].sort(),
     salesmen: [...new Set(allSales.map(salesmanOf).filter(Boolean))].sort(),
     types: [...new Set(allSales.map((i) => i.invoiceType).filter(Boolean))].sort(),
+    locations: [...new Set(allSales.map(locationOf))].sort(),
     brands: [...new Set(allSales.flatMap((i) => (i.items || []).map(brandOf)).filter(Boolean))].sort(),
     categories: [...new Set(allSales.flatMap((i) => (i.items || []).map(catOf)).filter(Boolean))].sort(),
     groups: [...new Set(allSales.flatMap((i) => (i.items || []).map(groupOf)).filter(Boolean))].sort(),
   };
 
-  const billFilter = !!(method || salesman || type || status);
+  const billFilter = !!(method || salesman || type || status || location);
   const billMatches = (inv) => (!method || inv.paymentMethod === method) && (!salesman || salesmanOf(inv) === salesman)
-    && (!type || inv.invoiceType === type) && (!status || payStatus(inv) === status);
+    && (!type || inv.invoiceType === type) && (!status || payStatus(inv) === status) && (!location || locationOf(inv) === location);
   const sales = allSales.filter((inv) => inRange(dayOf(inv.invoiceDate), from, to) && custMatches(inv.customerName, inv.customerMobile) && billMatches(inv));
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netSales: 0 });
@@ -107,6 +114,10 @@ export function buildSalesAnalytics(data, filters = {}) {
   const byCustomerProduct = new Map();
   // employee (salesman) x product: the same line shares, so a salesman's cells add up to their net
   const bySalesmanProduct = new Map();
+  // location (godown) rows: the bills' net and the returns made against them; location x product: the same line shares
+  const locationRow = (key) => () => ({ key, savedName: "", count: 0, amount: 0, net: 0, qty: 0, cost: 0, returns: 0, returnsVat: 0, returnsCount: 0, returnsCost: 0, netSales: 0,
+    estimated: false, unknown: false });
+  const byLocation = new Map(), byLocationProduct = new Map();
   const invoices = [], lines = [];
   let gross = 0, vat = 0, discount = 0, paid = 0, credit = 0, balance = 0, qty = 0, cost = 0, estimatedLines = 0, unknownLines = 0;
   const allReturns = liveReturnsOf(data?.salesReturns, shopId);
@@ -136,6 +147,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     bump(byCustomer, custKey, () => ({ key: custKey, name: cust, count: 0, amount: 0, net: 0, balance: 0 }), (row) => { count(row); if (!lineFilter) row.balance = r2(row.balance + Math.max(0, n(inv.balanceDue))); });
     bump(byMethod, inv.paymentMethod || "-", () => ({ key: inv.paymentMethod || "-", count: 0, amount: 0, net: 0 }), count);
     const sm = salesmanOf(inv) || "-";
+    const loc = locationOf(inv);
     bump(bySalesman, sm, salesmanRow(sm), (row) => {
       count(row);
       row.vat = r2(row.vat + tax);
@@ -169,11 +181,18 @@ export function buildSalesAnalytics(data, filters = {}) {
       bump(byGroup, g, () => ({ key: g, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(byCustomerProduct, `${custKey}\t${key}`, () => ({ row: custKey, product: key, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
       bump(bySalesmanProduct, `${sm}\t${key}`, () => ({ row: sm, product: key, qty: 0, net: 0 }), (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); });
+      bump(byLocationProduct, `${loc}\t${key}`, () => ({ key: `${loc}\t${key}`, locationId: loc, productId: it.productId || "", code: it.code || p?.code || "", name: it.name || p?.name || "", brand: brandOf(it),
+        qty: 0, net: 0, bills: 0, cost: 0, estimated: false, unknown: false }),
+      (row) => { row.qty = q4(row.qty + q); row.net = r2(row.net + lnNet); row.bills += 1; row.cost += lineCost.cost; row.estimated ||= lineCost.estimated; row.unknown ||= lineCost.unknown; });
     });
     qty += lineQty;
     cost += billCost;
     settleLines(billLines, net, tax).forEach((l) => lines.push(Object.assign(l, marginOf(l.net, l.cost))));
     bump(bySalesman, sm, salesmanRow(sm), (row) => { row.salesCost += billCost; row.estimated ||= billEstimated; row.unknown ||= billUnknown; });
+    bump(byLocation, loc, locationRow(loc), (row) => {
+      count(row); row.qty = q4(row.qty + lineQty); row.cost += billCost; row.estimated ||= billEstimated; row.unknown ||= billUnknown;
+      if (!row.savedName) row.savedName = String(inv.locationName || "").trim();
+    });
     invoices.push({
       id: inv.id, no: inv.invoiceNo || "", date: d, customer: cust, salesman: salesmanOf(inv), method: inv.paymentMethod || "", type: inv.invoiceType || "",
       status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : money.paid, credit: lineFilter ? null : money.credit, balance: lineFilter ? null : money.balance, qty: q4(lineQty),
@@ -205,9 +224,12 @@ export function buildSalesAnalytics(data, filters = {}) {
     returnsTotal += total; returnsVat += tax; returnsCount += 1;
     const rsm = (bill && salesmanOf(bill)) || "-";
     bump(bySalesman, rsm, salesmanRow(rsm), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); row.returnsCount += 1; });
+    const rloc = returnLocationOf(ret, bill);
+    bump(byLocation, rloc, locationRow(rloc), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); row.returnsCount += 1; });
     costLines.forEach((it) => {
       const c = costOfLine(it);
       returnsCost += c.cost;
+      bump(byLocation, rloc, locationRow(rloc), (row) => { row.returnsCost += c.cost; row.estimated ||= c.estimated; row.unknown ||= c.unknown; });
       bump(bySalesman, rsm, salesmanRow(rsm), (row) => { row.returnsCost += c.cost; row.estimated ||= c.estimated; row.unknown ||= c.unknown; });
       if (c.estimated) estimatedLines += 1;
       if (c.unknown) unknownLines += 1;
@@ -236,6 +258,9 @@ export function buildSalesAnalytics(data, filters = {}) {
   // margin on net sales after returns: cost = what was sold less what came back, each at the cost it was sold at
   Object.assign(kpi, marginOf(kpi.netSales, cost - returnsCost));
   byProduct.forEach((row) => Object.assign(row, marginOf(row.net, row.cost)));
+  byLocationProduct.forEach((row) => Object.assign(row, marginOf(row.net, row.cost)));
+  // a location's margin is on its net sales after returns, like the KPI
+  byLocation.forEach((row) => { row.netSales = r2(row.net - (row.returns - row.returnsVat)); Object.assign(row, marginOf(row.netSales, row.cost - row.returnsCost)); });
   const byAmount = (a, b) => b.amount - a.amount || String(a.name || a.key).localeCompare(String(b.name || b.key));
   const byNet = (a, b) => b.net - a.net || String(a.name || a.key).localeCompare(String(b.name || b.key));
   return {
@@ -252,5 +277,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     bySalesman: [...bySalesman.values()].sort(byAmount),
     byCustomerProduct: [...byCustomerProduct.values()],
     bySalesmanProduct: [...bySalesmanProduct.values()],
+    byLocation: [...byLocation.values()].sort((a, b) => b.netSales - a.netSales || a.key.localeCompare(b.key)),
+    byLocationProduct: [...byLocationProduct.values()].sort(byNet),
   };
 }

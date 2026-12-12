@@ -6,7 +6,7 @@
 // back without goods) is a row of its own. Quantities are in base units.
 import { n, r2, dayOf, inRange, liveSalesOf, livePurchasesOf, liveReturnsOf } from "./reportFilters.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
-import { payStatus, salesmanOf } from "./salesAnalytics.js";
+import { locationOf, payStatus, salesmanOf } from "./salesAnalytics.js";
 import { enteredBy, payStatus as purchasePayStatus } from "./purchaseAnalytics.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
@@ -103,40 +103,40 @@ function buildReturnReport(returnDocs, bills, opts) {
 
 /**
  * Sales returns. data: { salesReturns, salesInvoices, products }.
- * filters: as buildSalesAnalytics { shopId, from, to, customer, item, brand, category, productGroup, method, salesman, type, status }
+ * filters: as buildSalesAnalytics { shopId, from, to, customer, item, brand, category, productGroup, method, salesman, type, status, location }
  * -> { returns: [{ id, date, no, invoiceId, billNo, party, reason, valueNote, qty, net, vat, total }],
  *      byProduct: [{ key, code, name, brand, count, qty, net, vat, total }], byParty: [{ key, name, count, ... }],
  *      byReason: [{ key, reason, count, ... }], totals: { count, valueNotes, qty, net, vat, total }, lineFilter }
  * Rows are sorted by total, largest first; returns newest first.
  */
 export function buildSalesReturnReport(data, filters = {}) {
-  const { customer = "", method = "", salesman = "", type = "", status = "" } = filters;
+  const { customer = "", method = "", salesman = "", type = "", status = "", location = "" } = filters;
   const custQ = lc(customer);
   const custMatches = (name, mobile) => !custQ || lc(name).includes(custQ) || lc(mobile).includes(custQ);
   return buildReturnReport(data?.salesReturns, liveSalesOf(data?.salesInvoices, filters.shopId || ""), {
     ...filters, products: data?.products,
     partyMatches: (ret, bill) => custMatches(ret.partyName, ret.partyMobile) || !!(bill && custMatches(bill.customerName, bill.customerMobile)),
-    billFilter: !!(method || salesman || type || status),
-    billMatches: (inv) => (!method || inv.paymentMethod === method) && (!salesman || salesmanOf(inv) === salesman) && (!type || inv.invoiceType === type) && (!status || payStatus(inv) === status),
+    billFilter: !!(method || salesman || type || status || location),
+    billMatches: (inv) => (!method || inv.paymentMethod === method) && (!salesman || salesmanOf(inv) === salesman) && (!type || inv.invoiceType === type) && (!status || payStatus(inv) === status) && (!location || locationOf(inv) === location),
     partyOfBill: (bill) => bill?.customerName,
   });
 }
 
 /**
  * Purchase returns. data: { purchaseReturns, purchaseInvoices, products }.
- * filters: as buildPurchaseAnalytics { shopId, from, to, vendor, item, brand, category, productGroup, method, user, status }
+ * filters: as buildPurchaseAnalytics { shopId, from, to, vendor, item, brand, category, productGroup, method, user, status, location }
  *   vendor: supplier name / mobile / supplier bill no. -> the same shape as buildSalesReturnReport, each return also
  *   carrying supplierBillNo.
  */
 export function buildPurchaseReturnReport(data, filters = {}) {
-  const { vendor = "", method = "", user = "", status = "" } = filters;
+  const { vendor = "", method = "", user = "", status = "", location = "" } = filters;
   const vendQ = lc(vendor);
   const vendMatches = (...fields) => !vendQ || fields.some((v) => lc(v).includes(vendQ));
   return buildReturnReport(data?.purchaseReturns, livePurchasesOf(data?.purchaseInvoices, filters.shopId || ""), {
     ...filters, products: data?.products,
     partyMatches: (ret, bill) => vendMatches(ret.partyName, ret.partyMobile, ret.supplierInvoiceNo) || !!(bill && vendMatches(bill.vendorName, bill.vendorMobile, bill.supplierInvoiceNo)),
-    billFilter: !!(method || user || status),
-    billMatches: (inv) => (!method || inv.paymentMethod === method) && (!user || enteredBy(inv) === user) && (!status || purchasePayStatus(inv) === status),
+    billFilter: !!(method || user || status || location),
+    billMatches: (inv) => (!method || inv.paymentMethod === method) && (!user || enteredBy(inv) === user) && (!status || purchasePayStatus(inv) === status) && (!location || locationOf(inv) === location),
     partyOfBill: (bill) => bill?.vendorName,
   });
 }

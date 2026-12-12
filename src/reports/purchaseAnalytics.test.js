@@ -163,3 +163,14 @@ test("product group rows and filter, returns included", () => {
   const f = buildPurchaseAnalytics({ ...data, products: grouped }, { ...NOV, productGroup: "Chassis" });
   assert.deepEqual([f.kpi.net, f.kpi.returnsTotal], [460, 42]);
 });
+
+test("location wise purchases: the bill's godown and a location filter that returns follow", () => {
+  const godown = { ...data, purchaseInvoices: purchaseInvoices.map((i) => (i.id === "b" ? { ...i, locationId: "g1", locationName: "Godown 1" } : i)),
+    purchaseReturns: purchaseReturns.map((r) => (r.id === "r1" ? { ...r, invoiceId: "b" } : r)) };
+  const a = buildPurchaseAnalytics(godown, NOV);
+  assert.deepEqual(a.byLocation.map((l) => [l.key, l.count, l.net, l.returns, l.netPurchases]), [["g1", 1, 380, 42, 340], ["main", 1, 200, 0, 200]]);
+  assert.equal(a.byLocation.reduce((t, l) => t + l.netPurchases, 0), a.kpi.netPurchases);
+  const f = buildPurchaseAnalytics(godown, { ...NOV, location: "main" });
+  assert.deepEqual([f.kpi.count, f.kpi.net, f.kpi.returnsTotal], [1, 200, 0]);
+  assert.deepEqual(f.byLocationProduct.map((r) => [r.code, r.net]), [["F-100", 120], ["B-200", 80]]);
+});

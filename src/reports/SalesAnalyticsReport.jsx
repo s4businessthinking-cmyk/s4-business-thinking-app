@@ -10,6 +10,7 @@ import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { r2 } from "./reportFilters.js";
+import { MAIN_LOCATION_ID, locationPath, normalizeLocations } from "../inventory/stockLocations.js";
 import { buildSalesAnalytics, sortMarginRows } from "./salesAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
@@ -34,6 +35,7 @@ const VIEWS = [
   { id: "customer", bn: "কাস্টমার", en: "Customers" },
   { id: "product", bn: "প্রোডাক্ট", en: "Products" },
   { id: "group", bn: "ব্র্যান্ড / ক্যাটাগরি / গ্রুপ", en: "Brand / category / group" },
+  { id: "location", bn: "লোকেশন অনুযায়ী", en: "Location wise" },
   { id: "payment", bn: "পেমেন্ট / সেলসম্যান", en: "Payment / salesman" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "register", bn: "বিল অনুযায়ী প্রোডাক্ট", en: "Bill wise products" },
@@ -84,7 +86,7 @@ const SA_CSS = `
 .sa-bar { display: inline-block; height: 6px; background: #93b4e8; border-radius: 2px; vertical-align: middle; }
 `;
 
-export default function SalesAnalyticsReport({ lang = "en", shopId, products = [], shopName = "", cur = "AED", toast, canPrint = false, canSeeCost = false, onOpenInvoice }) {
+export default function SalesAnalyticsReport({ lang = "en", shopId, products = [], shopName = "", cur = "AED", toast, canPrint = false, canSeeCost = false, onOpenInvoice, stockLocations }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [from, setFrom] = useState(monthStart);
@@ -95,6 +97,11 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const [matrixShow, setMatrixShow] = useState("net");
   const [retGroup, setRetGroup] = useState("list");
   const [cancelGroup, setCancelGroup] = useState("list");
+  const [location, setLocation] = useState("");
+  const [locGroup, setLocGroup] = useState("location");
+  const locs = useMemo(() => normalizeLocations(stockLocations), [stockLocations]);
+  // a godown that was removed later still shows by the name saved on its bills
+  const locName = (id, saved = "") => locationPath(locs, id, bn) || saved || id;
   const [cancelBy, setCancelBy] = useState("");
   const [customer, setCustomer] = useState("");
   const [item, setItem] = useState("");
@@ -130,9 +137,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
 
   const today = localDay();
   const badRange = !!(from && to && from > to);
-  const filters = { shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status };
+  const filters = { shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status, location };
   const a = useMemo(() => (rows && !badRange ? buildSalesAnalytics({ salesInvoices: rows.salesInvoices, salesReturns: rows.extras?.salesReturns || [], products }, filters) : null),
-    [rows, products, badRange, shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, products, badRange, shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status, location]); // eslint-disable-line react-hooks/exhaustive-deps
   // Customer history: the customer picked here (not the text filter), the product text filter and the dates
   const custOpts = useMemo(() => (rows ? customerOptions(rows.salesInvoices, shopId) : []), [rows, shopId]);
   const histCust = custOpts.find((o) => o.key === histCustomer) || null;
@@ -148,7 +155,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const perf = useMemo(() => (a && coll && view === "employeePerformance" ? employeePerformance(a, coll) : null), [a, coll, view]);
   // sales returns of the period by return, product, customer and reason; the same filters as the bills
   const rr = useMemo(() => (rows && !badRange && view === "returns" ? buildSalesReturnReport({ salesInvoices: rows.salesInvoices, salesReturns: rows.extras?.salesReturns || [], products }, filters) : null),
-    [rows, products, badRange, view, shopId, from, to, customer, item, brand, category, productGroup, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, products, badRange, view, shopId, from, to, customer, item, brand, category, productGroup, method, salesman, type, status, location]); // eslint-disable-line react-hooks/exhaustive-deps
   const retList = () => (!rr ? [] : retGroup === "product" ? rr.byProduct : retGroup === "customer" ? rr.byParty : retGroup === "reason" ? rr.byReason : rr.returns);
   // cancelled bills with who cancelled them and when (cancelledBills.js); the audit log is read only for this view
   const [audit, setAudit] = useState(null);
@@ -167,8 +174,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     if (!rows) return a.options.salesmen;
     return [...new Set([...a.options.salesmen, ...collectorsOf({ salesInvoices: rows.salesInvoices, receipts: rows.receipts, salesReturns: rows.extras?.salesReturns || [] }, shopId)])].sort();
   }, [a, rows, shopId]);
-  const anyFilter = !!(customer || item || brand || category || productGroup || method || salesman || type || status);
-  const clearFilters = () => { setCustomer(""); setItem(""); setBrand(""); setCategory(""); setProductGroup(""); setMethod(""); setSalesman(""); setType(""); setStatus(""); };
+  const anyFilter = !!(customer || item || brand || category || productGroup || method || salesman || type || status || location);
+  const clearFilters = () => { setCustomer(""); setItem(""); setBrand(""); setCategory(""); setProductGroup(""); setLocation(""); setMethod(""); setSalesman(""); setType(""); setStatus(""); };
 
   const pick = (map, k) => { const x = map[k]; return x ? L(x[0], x[1]) : k || "-"; };
   const methodName = (k) => payMethodLabel(k, { table: SI_PAY, bn });
@@ -176,7 +183,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const typeName = (k) => pick(TYPE_LABEL, k);
   const period = `${from ? fmtDay(from) : L("শুরু", "Start")} — ${to ? fmtDay(to) : L("আজ", "Today")}`;
   const filterLine = [customer && `${L("কাস্টমার", "Customer")}: ${customer}`, item && `${L("প্রোডাক্ট", "Product")}: ${item}`, brand && `${L("ব্র্যান্ড", "Brand")}: ${brand}`,
-    category && `${L("ক্যাটাগরি", "Category")}: ${category}`, productGroup && `${L("প্রোডাক্ট গ্রুপ", "Product group")}: ${productGroup}`, method && methodName(method), salesman && `${L("সেলসম্যান", "Salesman")}: ${salesman}`, type && typeName(type), status && statusName(status)].filter(Boolean).join(" · ");
+    category && `${L("ক্যাটাগরি", "Category")}: ${category}`, productGroup && `${L("প্রোডাক্ট গ্রুপ", "Product group")}: ${productGroup}`, location && `${L("লোকেশন", "Location")}: ${locName(location)}`, method && methodName(method), salesman && `${L("সেলসম্যান", "Salesman")}: ${salesman}`, type && typeName(type), status && statusName(status)].filter(Boolean).join(" · ");
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
   const views = VIEWS.filter((v) => !v.cost || canSeeCost);
   const marginPct = (v) => (v == null ? "" : `${v.toFixed(2)}%`);
@@ -184,7 +191,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // rows of the open view in the order shown (the margin views can be re-sorted)
   // employees: the ones with bills first (by amount), a returns-only row ("-": returns without a live bill) last
   const employeeRows = () => [...a.bySalesman].sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
-  const viewList = () => (view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (customer history: last and average price per product)
@@ -220,6 +227,26 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
           money(l.net), money(l.vat), money(l.total), ...(canSeeCost ? [money(l.cost), money(l.margin), marginPct(l.marginPct) || "-"] : [])]),
         foot: [L("মোট", "Total"), L(`${bills}টি বিল`, `${bills} bill${bills === 1 ? "" : "s"}`), "", "", "", L(`${ls.length}টি লাইন`, `${ls.length} line${ls.length === 1 ? "" : "s"}`), "", "", "", qf(sum("baseQty")), "", "",
           money(sum("net")), money(sum("vat")), money(sum("total")), ...(canSeeCost ? [money(sum("cost")), money(sum("net") - sum("cost")), sum("net") ? marginPct(((sum("net") - sum("cost")) / sum("net")) * 100) : ""] : [])] };
+    }
+    if (view === "location") {
+      const sum = (list, key) => list.reduce((t, r) => t + (Number(r[key]) || 0), 0);
+      if (locGroup === "product") {
+        const list = a.byLocationProduct;
+        const locNet = new Map(a.byLocation.map((r) => [r.key, r.net]));
+        return { title: L("লোকেশন × প্রোডাক্ট অনুযায়ী বিক্রি", "SALES BY LOCATION AND PRODUCT"),
+          cols: [L("লোকেশন", "Location"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("ব্র্যান্ড", "Brand"), L("পরিমাণ", "Qty"), L("বিল", "Bills"), netCol, L("লোকেশনে ভাগ", "Share of location"), ...(canSeeCost ? [`${L("খরচ", "Cost")} (${cur})`, `${L("মার্জিন", "Margin")} (${cur})`, L("মার্জিন %", "Margin %")] : [])],
+          num: [4, 5, 6, 7, ...(canSeeCost ? [8, 9, 10] : [])],
+          rows: list.map((r) => [locName(r.locationId), r.code, r.name, r.brand, qf(r.qty), String(r.bills), money(r.net), pct(r.net, locNet.get(r.locationId) || 0), ...(canSeeCost ? [money(r.cost), money(r.margin), marginPct(r.marginPct) || "-"] : [])]),
+          foot: [L("মোট", "Total"), "", L(`${list.length}টি সারি`, `${list.length} row${list.length === 1 ? "" : "s"}`), "", qf(sum(list, "qty")), "", money(sum(list, "net")), "", ...(canSeeCost ? [money(sum(list, "cost")), money(sum(list, "net") - sum(list, "cost")), sum(list, "net") ? marginPct(((sum(list, "net") - sum(list, "cost")) / sum(list, "net")) * 100) : ""] : [])] };
+      }
+      const list = a.byLocation;
+      const tAfter = sum(list, "netSales");
+      const tCost = list.reduce((t, r) => t + r.cost - r.returnsCost, 0);
+      return { title: L("লোকেশন (গুদাম) অনুযায়ী বিক্রি", "SALES BY LOCATION (GODOWN)"),
+        cols: [L("লোকেশন", "Location"), L("বিল", "Bills"), L("পরিমাণ", "Qty"), netCol, `${L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)")} (${cur})`, `${L("নিট বিক্রি (রিটার্নের পরে)", "Net sales (after returns)")} (${cur})`, L("ভাগ", "Share"), ...(canSeeCost ? [`${L("খরচ", "Cost")} (${cur})`, `${L("মার্জিন", "Margin")} (${cur})`, L("মার্জিন %", "Margin %")] : [])],
+        num: [1, 2, 3, 4, 5, 6, ...(canSeeCost ? [7, 8, 9] : [])],
+        rows: list.map((r) => [locName(r.key, r.savedName), String(r.count), qf(r.qty), money(r.net), r.returns ? money(r.returns) : "", money(r.netSales), pct(r.netSales, tAfter), ...(canSeeCost ? [money(r.cost - r.returnsCost), money(r.margin), marginPct(r.marginPct) || "-"] : [])]),
+        foot: [L("মোট", "Total"), String(sum(list, "count")), qf(sum(list, "qty")), money(sum(list, "net")), sum(list, "returns") ? money(sum(list, "returns")) : "", money(tAfter), "", ...(canSeeCost ? [money(tCost), money(tAfter - tCost), tAfter ? marginPct(((tAfter - tCost) / tAfter) * 100) : ""] : [])] };
     }
     if (view === "cancelled") {
       const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
@@ -483,7 +510,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     const open = (view === "invoices" || view === "billMargin" || view === "customerHistory" || view === "register" || collLines || retLines || cancelLines) && onOpenInvoice;
     const drill = view === "employeeBills" || view === "employeeProduct" || view === "employeePerformance" || (view === "employeeCollection" && !salesman);
     const drillTo = view === "employeeProduct" ? "product" : view === "employeeCollection" ? "employeeCollection" : "invoices";
-    const lossRow = (src) => (isMarginView(view) || ((view === "employeePerformance" || view === "register") && canSeeCost)) && src && src.margin < 0;
+    const lossRow = (src) => (isMarginView(view) || ((view === "employeePerformance" || view === "register" || view === "location") && canSeeCost)) && src && src.margin < 0;
     const list = viewList();
     return (
       <table className="sa-table">
@@ -538,6 +565,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
         {a && a.options.brands.length > 0 && select(brand, setBrand, L("সব ব্র্যান্ড", "All brands"), a.options.brands)}
         {a && a.options.categories.length > 0 && select(category, setCategory, L("সব ক্যাটাগরি", "All categories"), a.options.categories)}
         {a && a.options.groups.length > 0 && select(productGroup, setProductGroup, L("সব প্রোডাক্ট গ্রুপ", "All product groups"), a.options.groups)}
+        {a && (locs.length > 1 || a.options.locations.some((id) => id !== MAIN_LOCATION_ID)) && select(location, setLocation, L("সব লোকেশন", "All locations"), a.options.locations, (id) => locName(id), 150)}
         {a && a.options.methods.length > 1 && select(method, setMethod, L("সব পেমেন্ট", "All payments"), a.options.methods, methodName, 130)}
         {a && salesmenOpts.length > 1 && select(salesman, setSalesman, L("সব সেলসম্যান", "All salesmen"), salesmenOpts)}
         {a && a.options.types.length > 1 && select(type, setType, L("সব বিলের ধরন", "All bill types"), a.options.types, typeName, 130)}
@@ -593,6 +621,12 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                   {(cb?.users || []).map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
               )}
+              {view === "location" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 210 }} value={locGroup} onChange={(e) => setLocGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
+                  <option value="location">{L("দেখান: লোকেশন ধরে", "Show: By location")}</option>
+                  <option value="product">{L("দেখান: লোকেশন × প্রোডাক্ট", "Show: Location × product")}</option>
+                </select>
+              )}
               {view === "returns" && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={retGroup} onChange={(e) => setRetGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
                   {RETURN_GROUPS.map(([id, b, e]) => <option key={id} value={id}>{L("দেখান: ", "Show: ")}{L(b, e)}</option>)}
@@ -635,6 +669,14 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                 {L(
                   "এই সময়ে বাতিল হওয়া সব সেলস বিল (কোটেশন, ডেলিভারি নোট আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। কাস্টমার ঘরে নাম, মোবাইল বা বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, সেলসম্যান, ধরন আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
                   "Every sales bill cancelled in the period (quotations, delivery notes and opening balances left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The customer box takes a name, mobile or bill no; 'Cancelled by' picks one person. The product, payment, salesman, type and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
+            {view === "location" && (
+              <div className="si-note">
+                {L(
+                  "প্রতিটা বিল যে গুদাম / লোকেশন থেকে মাল দেয় (বিলে বাছা লোকেশন; না থাকলে মূল দোকান) সেই অনুযায়ী। রিটার্ন তার বিলের লোকেশনে বসে (বিল না থাকলে রিটার্নের নিজের লোকেশনে), তাই লোকেশনগুলোর নিট যোগ করলে উপরের KPI হয়। মার্জিন রিটার্নের পরের নিটের উপর। লোকেশন × প্রোডাক্টে শুধু বিলের লাইন (রিটার্ন বাদ), লাইনের ভাগ প্রোডাক্ট view-এর মতো। উপরের লোকেশন ফিল্টার বিল ধরে কাজ করে, রিটার্ন তার বিল অনুসরণ করে। গুদাম না থাকলে সব মূল দোকানে।",
+                  "By the godown / location each bill takes stock from (picked on the bill; none means the main store). A return counts under its bill's location (a return without a bill under its own), so the locations' net adds up to the KPIs above. The margin is on net sales after returns. Location x product has the bill lines only (no returns), shared as in the product view. The location filter above works on the bill; returns follow their bill. A shop without godowns has everything under the main store."
                 )}
               </div>
             )}

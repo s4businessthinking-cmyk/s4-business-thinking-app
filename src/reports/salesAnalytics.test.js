@@ -307,3 +307,19 @@ test("product group: from the product master, its own rows in the group view and
   assert.equal(f.kpi.returnsTotal, 31.5);
   assert.equal(buildSalesAnalytics({ ...data, products: grouped }, { ...NOV, productGroup: "Body" }).kpi.count, 0);
 });
+
+test("location wise: the bill's godown (main when it has none), returns under their bill's, a bill-level filter", () => {
+  const godown = { ...data, salesInvoices: salesInvoices.map((i) => (i.id === "b" ? { ...i, locationId: "g1", locationName: "Godown 1" } : i)),
+    salesReturns: [...salesReturns, { id: "r3", shopId: S, status: "confirmed", returnDate: "2026-11-21", invoiceId: "b", partyName: "Star Garage", total: 21, totalVat: 1,
+      items: [{ productId: "p1", code: "F-100", name: "Oil Filter", amount: 21, vatAmt: 1 }] }] };
+  const a = buildSalesAnalytics(godown, NOV);
+  assert.deepEqual(a.options.locations, ["g1", "main"]);
+  // g1: SI-2 270 less the 20 returned on it; main: SI-1 100 less the 30 of a return without a bill
+  assert.deepEqual(a.byLocation.map((l) => [l.key, l.savedName, l.count, l.qty, l.net, l.returns, l.returnsVat, l.netSales]),
+    [["g1", "Godown 1", 1, 10, 270, 21, 1, 250], ["main", "", 1, 3, 100, 31.5, 1.5, 70]]);
+  assert.equal(a.byLocation.reduce((t, l) => t + l.netSales, 0), a.kpi.netSales);
+  assert.deepEqual(a.byLocationProduct.map((r) => [r.locationId, r.code, r.qty, r.net]), [["g1", "F-100", 10, 270], ["main", "F-100", 2, 60], ["main", "B-200", 1, 40]]);
+  const f = buildSalesAnalytics(godown, { ...NOV, location: "g1" });
+  assert.deepEqual([f.kpi.count, f.kpi.net, f.kpi.returnsTotal, f.kpi.netSales], [1, 270, 21, 250]);
+  assert.deepEqual(buildSalesAnalytics(godown, { ...NOV, location: "main" }).invoices.map((i) => i.no), ["SI-1"]);
+});

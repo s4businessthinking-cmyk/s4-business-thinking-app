@@ -9,6 +9,7 @@ import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { r2 } from "./reportFilters.js";
+import { MAIN_LOCATION_ID, locationPath, normalizeLocations } from "../inventory/stockLocations.js";
 import { buildPurchaseAnalytics } from "./purchaseAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
@@ -32,6 +33,7 @@ const VIEWS = [
   { id: "vendor", bn: "সাপ্লায়ার", en: "Suppliers" },
   { id: "product", bn: "প্রোডাক্ট", en: "Products" },
   { id: "group", bn: "ব্র্যান্ড / ক্যাটাগরি / গ্রুপ", en: "Brand / category / group" },
+  { id: "location", bn: "লোকেশন অনুযায়ী", en: "Location wise" },
   { id: "payment", bn: "পেমেন্ট / ইউজার", en: "Payment / user" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "register", bn: "বিল অনুযায়ী প্রোডাক্ট", en: "Bill wise products" },
@@ -62,7 +64,7 @@ const PA_CSS = `
 .pa-bar { display: inline-block; height: 6px; background: #e8b493; border-radius: 2px; vertical-align: middle; }
 `;
 
-export default function PurchaseAnalyticsReport({ lang = "en", shopId, products = [], shopName = "", cur = "AED", toast, canPrint = false, canSeeCost = false, onOpenInvoice }) {
+export default function PurchaseAnalyticsReport({ lang = "en", shopId, products = [], shopName = "", cur = "AED", toast, canPrint = false, canSeeCost = false, onOpenInvoice, stockLocations }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [from, setFrom] = useState(monthStart);
@@ -79,6 +81,11 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const [histVendor, setHistVendor] = useState("");
   const [retGroup, setRetGroup] = useState("list");
   const [cancelGroup, setCancelGroup] = useState("list");
+  const [location, setLocation] = useState("");
+  const [locGroup, setLocGroup] = useState("location");
+  const locs = useMemo(() => normalizeLocations(stockLocations), [stockLocations]);
+  // a godown that was removed later still shows by the name saved on its bills
+  const locName = (id, saved = "") => locationPath(locs, id, bn) || saved || id;
   const [cancelBy, setCancelBy] = useState("");
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
@@ -105,9 +112,9 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
 
   const today = localDay();
   const badRange = !!(from && to && from > to);
-  const filters = { shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status };
+  const filters = { shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status, location };
   const a = useMemo(() => (rows && !badRange ? buildPurchaseAnalytics({ purchaseInvoices: rows.purchaseInvoices, purchaseReturns: rows.extras?.purchaseReturns || [], products }, filters) : null),
-    [rows, products, badRange, shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status]); // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, products, badRange, shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status, location]); // eslint-disable-line react-hooks/exhaustive-deps
   // Supplier history: the supplier picked here (or none, to see one product across suppliers), the product text filter
   // and the dates; landing cost is a cost figure, so only users who may see cost get this view
   const views = VIEWS.filter((v) => !v.cost || canSeeCost);
@@ -122,7 +129,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     : null), [rows, products, canSeeCost, view, badRange, shopId, item, brand, category, productGroup, from, to]);
   // purchase returns of the period by return, product, supplier and reason; the same filters as the bills
   const rr = useMemo(() => (rows && !badRange && view === "returns" ? buildPurchaseReturnReport({ purchaseInvoices: rows.purchaseInvoices, purchaseReturns: rows.extras?.purchaseReturns || [], products }, filters) : null),
-    [rows, products, badRange, view, shopId, from, to, vendor, item, brand, category, productGroup, method, user, status]); // eslint-disable-line react-hooks/exhaustive-deps
+    [rows, products, badRange, view, shopId, from, to, vendor, item, brand, category, productGroup, method, user, status, location]); // eslint-disable-line react-hooks/exhaustive-deps
   const retList = () => (!rr ? [] : retGroup === "product" ? rr.byProduct : retGroup === "vendor" ? rr.byParty : retGroup === "reason" ? rr.byReason : rr.returns);
   // cancelled bills with who cancelled them and when (cancelledBills.js); the audit log is read only for this view
   const [audit, setAudit] = useState(null);
@@ -135,19 +142,19 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const cb = useMemo(() => (rows && audit && !badRange && view === "cancelled" ? cancelledBills(rows.purchaseInvoices, audit, { kind: "purchase", shopId, from, to, party: vendor, by: cancelBy }) : null),
     [rows, audit, badRange, view, shopId, from, to, vendor, cancelBy]);
   const cancelList = () => (!cb ? [] : cancelGroup === "user" ? cb.byUser : cb.rows);
-  const anyFilter = !!(vendor || item || brand || category || productGroup || method || user || status);
-  const clearFilters = () => { setVendor(""); setItem(""); setBrand(""); setCategory(""); setProductGroup(""); setMethod(""); setUser(""); setStatus(""); };
+  const anyFilter = !!(vendor || item || brand || category || productGroup || method || user || status || location);
+  const clearFilters = () => { setVendor(""); setItem(""); setBrand(""); setCategory(""); setProductGroup(""); setLocation(""); setMethod(""); setUser(""); setStatus(""); };
 
   const pick = (map, k) => { const x = map[k]; return x ? L(x[0], x[1]) : k || "-"; };
   const methodName = (k) => payMethodLabel(k, { table: PI_PAY_METHODS, bn });
   const statusName = (k) => pick(STATUS_LABEL, k);
   const period = `${from ? fmtDay(from) : L("শুরু", "Start")} — ${to ? fmtDay(to) : L("আজ", "Today")}`;
   const filterLine = [vendor && `${L("সাপ্লায়ার", "Supplier")}: ${vendor}`, item && `${L("প্রোডাক্ট", "Product")}: ${item}`, brand && `${L("ব্র্যান্ড", "Brand")}: ${brand}`,
-    category && `${L("ক্যাটাগরি", "Category")}: ${category}`, productGroup && `${L("প্রোডাক্ট গ্রুপ", "Product group")}: ${productGroup}`, method && methodName(method), user && `${L("ইউজার", "User")}: ${user}`, status && statusName(status)].filter(Boolean).join(" · ");
+    category && `${L("ক্যাটাগরি", "Category")}: ${category}`, productGroup && `${L("প্রোডাক্ট গ্রুপ", "Product group")}: ${productGroup}`, location && `${L("লোকেশন", "Location")}: ${locName(location)}`, method && methodName(method), user && `${L("ইউজার", "User")}: ${user}`, status && statusName(status)].filter(Boolean).join(" · ");
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
 
   // rows of the open view in the order shown
-  const viewList = () => (view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (supplier history: last and average landing cost)
@@ -167,6 +174,25 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
           money(l.net), money(l.vat), money(l.total)]),
         foot: [L("মোট", "Total"), L(`${bills}টি বিল`, `${bills} bill${bills === 1 ? "" : "s"}`), "", "", "", L(`${ls.length}টি লাইন`, `${ls.length} line${ls.length === 1 ? "" : "s"}`), "", "", "", qf(sum("baseQty")), ...(canSeeCost ? [""] : []), "",
           money(sum("net")), money(sum("vat")), money(sum("total"))] };
+    }
+    if (view === "location") {
+      const sum = (list, key) => list.reduce((t, r) => t + (Number(r[key]) || 0), 0);
+      if (locGroup === "product") {
+        const list = a.byLocationProduct;
+        const locNet = new Map(a.byLocation.map((r) => [r.key, r.net]));
+        return { title: L("লোকেশন × প্রোডাক্ট অনুযায়ী ক্রয়", "PURCHASES BY LOCATION AND PRODUCT"),
+          cols: [L("লোকেশন", "Location"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("ব্র্যান্ড", "Brand"), L("পরিমাণ", "Qty"), L("বিল", "Bills"), netCol, L("লোকেশনে ভাগ", "Share of location")],
+          num: [4, 5, 6, 7],
+          rows: list.map((r) => [locName(r.locationId), r.code, r.name, r.brand, qf(r.qty), String(r.bills), money(r.net), pct(r.net, locNet.get(r.locationId) || 0)]),
+          foot: [L("মোট", "Total"), "", L(`${list.length}টি সারি`, `${list.length} row${list.length === 1 ? "" : "s"}`), "", qf(sum(list, "qty")), "", money(sum(list, "net")), ""] };
+      }
+      const list = a.byLocation;
+      const tAfter = sum(list, "netPurchases");
+      return { title: L("লোকেশন (গুদাম) অনুযায়ী ক্রয়", "PURCHASES BY LOCATION (GODOWN)"),
+        cols: [L("লোকেশন", "Location"), L("বিল", "Bills"), L("পরিমাণ", "Qty"), netCol, `${L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)")} (${cur})`, `${L("নিট ক্রয় (রিটার্নের পরে)", "Net purchases (after returns)")} (${cur})`, L("ভাগ", "Share")],
+        num: [1, 2, 3, 4, 5, 6],
+        rows: list.map((r) => [locName(r.key, r.savedName), String(r.count), qf(r.qty), money(r.net), r.returns ? money(r.returns) : "", money(r.netPurchases), pct(r.netPurchases, tAfter)]),
+        foot: [L("মোট", "Total"), String(sum(list, "count")), qf(sum(list, "qty")), money(sum(list, "net")), sum(list, "returns") ? money(sum(list, "returns")) : "", money(tAfter), ""] };
     }
     if (view === "cancelled") {
       const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
@@ -430,6 +456,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
         {a && a.options.brands.length > 0 && select(brand, setBrand, L("সব ব্র্যান্ড", "All brands"), a.options.brands)}
         {a && a.options.categories.length > 0 && select(category, setCategory, L("সব ক্যাটাগরি", "All categories"), a.options.categories)}
         {a && a.options.groups.length > 0 && select(productGroup, setProductGroup, L("সব প্রোডাক্ট গ্রুপ", "All product groups"), a.options.groups)}
+        {a && (locs.length > 1 || a.options.locations.some((id) => id !== MAIN_LOCATION_ID)) && select(location, setLocation, L("সব লোকেশন", "All locations"), a.options.locations, (id) => locName(id), 150)}
         {a && a.options.methods.length > 1 && select(method, setMethod, L("সব পেমেন্ট", "All payments"), a.options.methods, methodName, 130)}
         {a && a.options.users.length > 1 && select(user, setUser, L("সব ইউজার", "All users"), a.options.users)}
         {select(status, setStatus, L("সব অবস্থা", "Any status"), ["paid", "partial", "unpaid"], statusName, 120)}
@@ -468,6 +495,12 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                 <select className="pm-input" style={{ width: mobile ? "100%" : 190 }} value={cancelBy} onChange={(e) => setCancelBy(e.target.value)} aria-label={L("কে বাতিল করেছে", "Cancelled by")}>
                   <option value="">{L("যে কেউ বাতিল করেছে", "Cancelled by anyone")}</option>
                   {(cb?.users || []).map((u) => <option key={u} value={u}>{u}</option>)}
+                </select>
+              )}
+              {view === "location" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 210 }} value={locGroup} onChange={(e) => setLocGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
+                  <option value="location">{L("দেখান: লোকেশন ধরে", "Show: By location")}</option>
+                  <option value="product">{L("দেখান: লোকেশন × প্রোডাক্ট", "Show: Location × product")}</option>
                 </select>
               )}
               {view === "returns" && (
@@ -513,6 +546,14 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                 {L(
                   "এই সময়ে বাতিল হওয়া সব পারচেজ বিল (ব্রাঞ্চ ট্রান্সফার আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। সাপ্লায়ার ঘরে নাম, মোবাইল, বিল নং বা সাপ্লায়ারের বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, ইউজার আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
                   "Every purchase bill cancelled in the period (branch-transfer and opening-balance bills left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The supplier box takes a name, mobile, bill no or the supplier's bill no; 'Cancelled by' picks one person. The product, payment, user and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
+            {view === "location" && (
+              <div className="si-note">
+                {L(
+                  "প্রতিটা বিল যে গুদাম / লোকেশনে মাল তোলে (বিলে বাছা লোকেশন; না থাকলে মূল দোকান) সেই অনুযায়ী। রিটার্ন তার বিলের লোকেশনে বসে (বিল না থাকলে রিটার্নের নিজের লোকেশনে), তাই লোকেশনগুলোর নিট যোগ করলে উপরের KPI হয়। লোকেশন × প্রোডাক্টে শুধু বিলের লাইন (রিটার্ন বাদ), লাইনের ভাগ প্রোডাক্ট view-এর মতো। উপরের লোকেশন ফিল্টার বিল ধরে কাজ করে, রিটার্ন তার বিল অনুসরণ করে। গুদাম না থাকলে সব মূল দোকানে।",
+                  "By the godown / location each bill puts stock into (picked on the bill; none means the main store). A return counts under its bill's location (a return without a bill under its own), so the locations' net adds up to the KPIs above. Location x product has the bill lines only (no returns), shared as in the product view. The location filter above works on the bill; returns follow their bill. A shop without godowns has everything under the main store."
                 )}
               </div>
             )}

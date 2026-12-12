@@ -100,3 +100,9 @@ test("the product group filter keeps only the matching return lines", () => {
   assert.deepEqual(r.returns.map((x) => x.no), ["SR-1"]);
   assert.deepEqual(r.byProduct.map((x) => x.code), ["B-200"]);
 });
+
+test("the location filter keeps the returns made against that location's bills", () => {
+  const godown = { ...data, salesInvoices: salesInvoices.map((b) => (b.id === "2" ? { ...b, locationId: "g1" } : b)) };
+  assert.deepEqual(buildSalesReturnReport(godown, { ...F, location: "g1" }).returns.map((x) => x.no), ["SR-2"]);
+  assert.deepEqual(buildSalesReturnReport(godown, { ...F, location: "main" }).returns.map((x) => x.no).sort(), ["SR-1", "SR-3"]);
+});
