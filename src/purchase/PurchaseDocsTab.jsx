@@ -27,6 +27,7 @@ import { orderLines, orderProgress, billOfReceipt, docTotals, pendingProductCoun
 import { approvalLimitOf, approvalOf, approvalOnCreate, approvalOnEdit, decisionPatch, orderIsReleased, releaseBlockReason } from "./poApproval.js";
 import { poEmailParts } from "./poMessage.js";
 import { orderPending, poListCsvRows, poListFileName, poListTotals } from "./poList.js";
+import { grnBilling, grnListCsvRows, grnListFileName, grnListTotals } from "./grnList.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { csvText } from "../reports/vatExport.js";
 import { customerEmail, mailtoUrl } from "../share/reminderChannels.js";
@@ -493,7 +494,28 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
   const poTot = useMemo(() => poListTotals(poRows), [poRows]);
   const pendingValueAll = useMemo(() => (isPO ? poListTotals(liveRows.map(({ r }) => orderPending(r, bills, receipts))).pendingValue : 0), [isPO, liveRows, bills, receipts]);
   const APPROVAL_LABEL = { pending: [L("অনুমোদন বাকি", "Needs approval"), "#b45309"], approved: [L("অনুমোদিত", "Approved"), "#15803d"], rejected: [L("অনুমোদন হয়নি", "Rejected"), "#b91c1c"] };
-  const FILTER_LABEL = { active: L("চালু", "Active"), pending: L("বাকি আছে", "Pending"), invoiced: L("ইনভয়েস হয়েছে", "Invoiced"), approval: L("অনুমোদন বাকি", "Needs approval"), cancelled: L("বাতিল", "Cancelled"), cancelledToo: L("সব (বাতিলসহ)", "All (with cancelled)") };
+  // goods received note list report (grnList.js): received against billed per shown note, totals, print, Excel
+  const isGrn = kind === "grn";
+  const grnRows = useMemo(() => (isGrn ? filtered.map(({ r }) => ({ grn: r, ...grnBilling(r, bills, rows) })) : []), [isGrn, filtered, bills, rows]);
+  const grnTot = useMemo(() => grnListTotals(grnRows), [grnRows]);
+  const notBilledAll = useMemo(() => (isGrn ? grnListTotals(liveRows.map(({ r }) => grnBilling(r, bills, rows))).notBilledValue : 0), [isGrn, liveRows, bills, rows]);
+  const printGrnList = () => {
+    printWithSettings(generateStatementHTML({
+      shopName, title: L("মাল গ্রহণ (GRN) তালিকা", "GOODS RECEIVED NOTES"), subtitle: listPeriod,
+      partyLine: [FILTER_LABEL[filter], search.trim() && `${L("খোঁজ", "Search")}: ${search.trim()}`].filter(Boolean).join(" · "),
+      cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("সাপ্লায়ার", "Supplier") }, { label: L("সাপ্লায়ার DN", "Supplier DN") },
+        { label: `${L("এসেছে", "Received")} (${cur})`, align: "right" }, { label: L("বিল হয়েছে", "Billed"), align: "right" }, { label: L("বিল হয়নি", "Not billed"), align: "right" },
+        { label: L("দামের পার্থক্য", "Rate difference"), align: "right" }, { label: L("বিল", "Bill") }],
+      rows: grnRows.map((r) => [fmtDay(r.grn.receiveDate), r.grn.grnNo || "", r.grn.vendorName || "", r.grn.supplierRef || "", fm(r.receivedValue),
+        r.state === "billed" ? fm(r.billedValue) : "", r.notBilledValue ? fm(r.notBilledValue) : "", r.rateDiff ? fm(r.rateDiff) : "",
+        r.state === "cancelled" ? L("বাতিল", "Cancelled") : r.bill?.no || ""]),
+      foot: [L("মোট", "Total"), L(`${grnTot.liveCount}টি`, `${grnTot.liveCount} note(s)`), "", "", fm(grnTot.receivedValue), fm(grnTot.billedValue), fm(grnTot.notBilledValue), fm(grnTot.rateDiff), ""],
+    }), { lang });
+  };
+  const exportGrnList = async () => {
+    try { await saveTextFile(grnListFileName(dFrom, dTo), csvText(grnListCsvRows(grnRows))); } catch { /* the save dialog was closed */ }
+  };
+  const FILTER_LABEL = { active: L("চালু", "Active"), pending: isPO ? L("বাকি আছে", "Pending") : L("বিল হয়নি", "Not billed"), invoiced: isPO ? L("ইনভয়েস হয়েছে", "Invoiced") : L("বিল হয়েছে", "Billed"), approval: L("অনুমোদন বাকি", "Needs approval"), cancelled: L("বাতিল", "Cancelled"), cancelledToo: L("সব (বাতিলসহ)", "All (with cancelled)") };
   const listPeriod = `${dFrom ? fmtDay(dFrom) : L("শুরু", "Start")} — ${dTo ? fmtDay(dTo) : L("আজ", "Today")}`;
   const printPoList = () => {
     const stateName = (r) => { const x = STATUS[r.state] || STATUS.open; return bn ? x[0] : x[1]; };
@@ -567,6 +589,8 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
               <DocDateRange from={dFrom} to={dTo} onFrom={setDFrom} onTo={setDTo} lang={lang} mobile={mobile} />
               {isPO && canPrint && <button type="button" className="pm-btn-secondary" onClick={printPoList} disabled={!poRows.length}>{L("প্রিন্ট", "Print")}</button>}
               {isPO && canPrint && <button type="button" className="pm-btn-secondary" onClick={exportPoList} disabled={!poRows.length}>Excel</button>}
+              {isGrn && canPrint && <button type="button" className="pm-btn-secondary" onClick={printGrnList} disabled={!grnRows.length}>{L("প্রিন্ট", "Print")}</button>}
+              {isGrn && canPrint && <button type="button" className="pm-btn-secondary" onClick={exportGrnList} disabled={!grnRows.length}>Excel</button>}
               <div className="si-search"style={{ minWidth: mobile ? "100%" : 240 }}>
                 <input ref={listSearchRef} className="pm-input"value={search} onChange={(e) => setSearch(e.target.value)} placeholder={L(`নম্বর, সাপ্লায়ার বা পণ্য…${hintFind()}`, `Number, supplier or item…${hintFind()}`)} />
                 {search && <button type="button"onClick={() => setSearch("")}>✕</button>}
@@ -579,6 +603,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
               {isPO && approvalCount > 0 && <div className="si-kpi"><span>{L("অনুমোদন বাকি", "Needs approval")}</span><b style={{ color: "#b45309" }}>{approvalCount}</b></div>}
               <div className="si-kpi"><span>{isPO ? L("ইনভয়েস হয়েছে", "Invoiced") : L("বিল হয়েছে", "Billed")}</span><b style={{ color: "#15803d" }}>{invoicedCount}</b></div>
               <div className="si-kpi"><span>{L("মূল্য", "Value")}</span><b>{cur} {fm(value)}</b></div>
+              {isGrn && <div className="si-kpi"><span>{L("বিল না হওয়া মালের মূল্য", "Value not billed yet")}</span><b style={{ color: "#b45309" }}>{cur} {fm(notBilledAll)}</b></div>}
               {isPO && <div className="si-kpi"><span>{L("আসতে বাকি মালের মূল্য", "Value still to come")}</span><b style={{ color: "#b45309" }}>{cur} {fm(pendingValueAll)}</b></div>}
             </div>
             {combinable && combineSel.size > 0 && (
@@ -616,6 +641,10 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                       <th style={{ width: 110 }}>{isPO ? L("কবে আসবে", "Expected") : L("সাপ্লায়ার DN", "Supplier DN")}</th>
                       <th style={{ width: 90 }} className="si-center">{L("লাইন", "Lines")}</th>
                       <th style={{ width: 110 }} className="si-num">{L("মূল্য", "Value")}</th>
+                      {isGrn && <th style={{ width: 100 }} className="si-num">{L("বিল হয়েছে", "Billed")}</th>}
+                      {isGrn && <th style={{ width: 100 }} className="si-num">{L("বিল হয়নি", "Not billed")}</th>}
+                      {isGrn && <th style={{ width: 100 }} className="si-num" title={L("বিলে যে দাম ধরা হয়েছে − GRN-এর দাম (একই পরিমাণে)", "What the bill charged − the note's value (same quantity)")}>{L("দামের পার্থক্য", "Rate diff")}</th>}
+                      {isGrn && <th style={{ width: 90 }}>{L("বিল", "Bill")}</th>}
                       {isPO && <th style={{ width: 90 }} className="si-num">{L("বাকি পরিমাণ", "Pending qty")}</th>}
                       {isPO && <th style={{ width: 110 }} className="si-num">{L("বাকি মূল্য", "Pending value")}</th>}
                       <th style={{ width: 120 }} className="si-center">{L("অবস্থা", "Status")}</th>
@@ -639,6 +668,10 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                           <td>{isPO ? fmtDay(r.expectedDate) : (r.supplierRef || "")}</td>
                           <td className="si-center">{(r.items || []).length}{isPO && poRows[ri]?.pendingLines > 0 ? <span style={{ color: "#b45309" }}> · {poRows[ri].pendingLines} {L("বাকি", "left")}</span> : null}</td>
                           <td className="si-num">{fm(r.grandTotal)}</td>
+                          {isGrn && <td className="si-num">{grnRows[ri]?.state === "billed" ? fm(grnRows[ri].billedValue) : ""}</td>}
+                          {isGrn && <td className="si-num" style={{ color: "#b45309" }} title={grnRows[ri]?.notBilledQty ? L(`${grnRows[ri].notBilledQty} পরিমাণ`, `${grnRows[ri].notBilledQty} qty`) : undefined}>{grnRows[ri]?.notBilledValue ? fm(grnRows[ri].notBilledValue) : ""}</td>}
+                          {isGrn && <td className="si-num" style={{ color: grnRows[ri]?.rateDiff > 0 ? "#b91c1c" : grnRows[ri]?.rateDiff < 0 ? "#15803d" : undefined }}>{grnRows[ri]?.rateDiff ? fm(grnRows[ri].rateDiff) : ""}</td>}
+                          {isGrn && <td>{grnRows[ri]?.bill?.no || ""}</td>}
                           {isPO && <td className="si-num">{poRows[ri]?.pendingQty ? poRows[ri].pendingQty : ""}</td>}
                           {isPO && <td className="si-num" style={{ color: "#b45309" }}>{poRows[ri]?.pendingValue ? fm(poRows[ri].pendingValue) : ""}</td>}
                           <td className="si-center">{badge(r, { withApproval: !isPO })}</td>
@@ -646,6 +679,16 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                         </tr>
                       ))}
                     </tbody>
+                    {isGrn && filtered.length > 0 && (
+                      <tfoot><tr>
+                        <td colSpan={combinable ? 6 : 5} className="si-strong">{L(`মোট ${grnTot.liveCount}টি নোট`, `Total ${grnTot.liveCount} note(s)`)}{grnTot.count > grnTot.liveCount ? L(` (বাতিল ${grnTot.count - grnTot.liveCount}টি বাদে)`, ` (${grnTot.count - grnTot.liveCount} cancelled left out)`) : ""}</td>
+                        <td className="si-num si-strong">{fm(grnTot.receivedValue)}</td>
+                        <td className="si-num si-strong">{fm(grnTot.billedValue)}</td>
+                        <td className="si-num si-strong" style={{ color: "#b45309" }}>{fm(grnTot.notBilledValue)}</td>
+                        <td className="si-num si-strong">{fm(grnTot.rateDiff)}</td>
+                        <td colSpan={2} />
+                      </tr></tfoot>
+                    )}
                     {isPO && filtered.length > 0 && (
                       <tfoot><tr>
                         <td colSpan={5} className="si-strong">{L(`মোট ${poTot.liveCount}টি অর্ডার`, `Total ${poTot.liveCount} order(s)`)}{poTot.count > poTot.liveCount ? L(` (বাতিল ${poTot.count - poTot.liveCount}টি বাদে)`, ` (${poTot.count - poTot.liveCount} cancelled left out)`) : ""}</td>
