@@ -501,7 +501,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="stockAdjust"&&(isOwner||can("stockAdjust"))&&(
         <StockAdjustmentTab lang={lang} th={th} shopId={shopId} user={user} profile={profile} products={products}
           isOwner={isOwner} canManage={isOwner||can("stockAdjust")} canDelete={isOwner||can("deleteStock")} canPrint={isOwner||can("printStock")} isDesktop={isDesktop} wideDesktop={windowWidth >= 1100} toast={toast}
-          shopName={localShop?.companyName||""} makeNo={makeShopNo} leaveGuard={billLeaveGuard} />
+          shopName={localShop?.companyName||""} makeNo={makeShopNo} leaveGuard={billLeaveGuard} canSeeCost={canSeeProductCost} shop={localShop} />
       )}
       {tab==="reminders"&&(
         <RemindersTab leaveGuard={billLeaveGuard} lang={lang} shopId={shopId} user={user} profile={profile} isOwner={isOwner} team={team} toast={toast}

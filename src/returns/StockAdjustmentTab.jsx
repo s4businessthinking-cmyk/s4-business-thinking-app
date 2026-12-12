@@ -16,6 +16,11 @@ import { countDraftKey, countSheetRows, countSummary, groupValues } from "./stoc
 import DateField from "../components/DateField.jsx";
 import { useFormSaveShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintSave } from "../utils/desktopFormShortcuts.js";
+import { stockLedgerEntries } from "../ledger/stockLedger.js";
+import { valuationMethodOf } from "../reports/stockValuation.js";
+import { adjustmentCsvRows, adjustmentFileName, adjustmentRow, adjustmentTotals, adjustmentValues, adjustmentsByReason } from "./adjustmentList.js";
+import { saveTextFile } from "../utils/saveTextFile.js";
+import { csvText } from "../reports/vatExport.js";
 
 function readCountDraft(shopId) {
   try { return JSON.parse(localStorage.getItem(countDraftKey(shopId)) || "null") || null; } catch { return null; }
@@ -40,7 +45,7 @@ export const ADJUST_REASONS = [
 
 const ACCENT = "#0891b2";
 
-export default function StockAdjustmentTab({ lang = "en", th, shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], isDesktop, wideDesktop = false, toast, shopName = "", makeNo, leaveGuard = null }) {
+export default function StockAdjustmentTab({ lang = "en", th, shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, canSeeCost = false, shop = null, products = [], isDesktop, wideDesktop = false, toast, shopName = "", makeNo, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const reasonLabel = (key) => (ADJUST_REASONS.find((r) => r.key === key) || ADJUST_REASONS[ADJUST_REASONS.length - 1])[bn ? "bn" : "en"];
@@ -160,6 +165,17 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
     if (!q) return true;
     return [r.adjustNo, r.note, reasonLabel(r.reason), ...(r.items || []).map((it) => `${it.name} ${it.code || ""}`)].join(" ").toLowerCase().includes(q);
   }), [sorted, showCancelled, from, to, search]);
+
+  // Value of each adjustment, the ledger's own figure (ledger/stockLedger.js): only for users who may see cost.
+  const [adjValues, setAdjValues] = useState(null);
+  useEffect(() => {
+    if (view !== "list" || !canSeeCost || !products.length) { setAdjValues(null); return undefined; }
+    let cancelled = false;
+    loadInvoiceRows()
+      .then((r) => { if (!cancelled) setAdjValues(adjustmentValues(stockLedgerEntries(r, { shopId, products, method: valuationMethodOf(shop) }))); })
+      .catch((err) => console.warn("[S4 Adjust] value load failed", err));
+    return () => { cancelled = true; };
+  }, [view, canSeeCost, products, shopId, shop?.stockValuationMethod, stockRev, rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const prodMatches = useMemo(() => {
     if (!prodQ.trim()) return [];
@@ -414,6 +430,34 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
     const liveShown = filtered.filter((r) => r.status !== "cancelled");
     const sumDir = (dir) => liveShown.reduce((t, r) => t + (r.items || []).filter((it) => it.direction === dir).length, 0);
     const openDetail = (r) => { setSel(r); setView("detail"); };
+    // list report of the shown adjustments: quantity out / in, value and the same by reason (adjustmentList.js)
+    const showValue = canSeeCost && !!adjValues;
+    const listRows = filtered.map((a) => ({ adj: a, ...adjustmentRow(a, adjValues || new Map()) }));
+    const listTot = adjustmentTotals(listRows);
+    const REASON_KEYS = ADJUST_REASONS.map((x) => x.key);
+    const byReason = adjustmentsByReason(listRows, REASON_KEYS);
+    const money = (v) => n2(v).toFixed(2);
+    const periodText = from || to ? `${from ? fmtDay(from) : L("শুরু", "Start")} - ${to ? fmtDay(to) : L("আজ", "Today")}` : L("সব তারিখ", "All dates");
+    const printList = () => {
+      const num = (label) => ({ label, align: "right" });
+      printWithSettings(generateStatementHTML({
+        shopName, title: L("স্টক সমন্বয় তালিকা", "STOCK ADJUSTMENTS"), subtitle: periodText,
+        partyLine: [showCancelled && L("বাতিলসহ", "Cancelled shown"), search.trim() && `${L("খোঁজ", "Search")}: ${search.trim()}`].filter(Boolean).join(" · "),
+        cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("কারণ", "Reason") }, { label: L("নোট", "Note") }, num(L("লাইন", "Lines")),
+          num(L("কমেছে", "Qty out")), num(L("বেড়েছে", "Qty in")), ...(showValue ? [num(L("মূল্য (ক্ষতি +)", "Value (loss +)"))] : []), { label: L("অবস্থা", "Status") }],
+        rows: listRows.map((x) => [fmtDay(x.adj.adjustDate), x.adj.adjustNo || "", reasonLabel(x.adj.reason), x.adj.note || "", String(x.lines),
+          x.qtyOut ? fq(x.qtyOut) : "", x.qtyIn ? fq(x.qtyIn) : "", ...(showValue ? [money(x.value)] : []), x.state === "cancelled" ? L("বাতিল", "Cancelled") : ""]),
+        foot: [L("মোট", "Total"), L(`${listTot.liveCount}টি`, `${listTot.liveCount} adjustment(s)`), "", "", "", fq(listTot.qtyOut), fq(listTot.qtyIn), ...(showValue ? [money(listTot.value)] : []), ""],
+        summaryLines: [
+          ...byReason.map((g) => `${reasonLabel(g.reason)}: ${g.count} · ${L("কমেছে", "out")} ${fq(g.qtyOut)} · ${L("বেড়েছে", "in")} ${fq(g.qtyIn)}${showValue ? ` · ${money(g.value)}` : ""}`),
+          ...(showValue ? [L(`ক্ষতি ${money(listTot.loss)} · পাওয়া ${money(listTot.gain)} · নিট ${money(listTot.value)} (ক্রয়মূল্যে, লেজারের সমান)`,
+            `Loss ${money(listTot.loss)} · found ${money(listTot.gain)} · net ${money(listTot.value)} (at purchase cost, as in the ledger)`)] : []),
+        ],
+      }), { lang });
+    };
+    const exportList = async () => {
+      try { await saveTextFile(adjustmentFileName(from, to), csvText(adjustmentCsvRows(listRows, { reasonName: reasonLabel, reasonKeys: REASON_KEYS, withValue: showValue }))); } catch { /* the save dialog was closed */ }
+    };
     const itemSummary = (r) => `${(r.items || []).slice(0, 3).map((it) => `${it.name} ${it.direction === "out" ? "−" : "+"}${fq(it.qty)}`).join(" · ")}${(r.items || []).length > 3 ? ` +${r.items.length - 3}` : ""}`;
     return (
       <>
@@ -422,6 +466,8 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
             <div className="si-toolbar">
               {canManage && <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {L("নতুন সমন্বয়", "New Adjustment")}</button>}
               {canManage && <button type="button"className="pm-btn-secondary"onClick={openCount}> {L("ফিজিক্যাল স্টক গণনা", "Physical stock count")}{readCountDraft(shopId) ? " •" : ""}</button>}
+              {canPrint && <button type="button"className="pm-btn-secondary"onClick={printList} disabled={!listRows.length}>{L("প্রিন্ট", "Print")}</button>}
+              {canPrint && <button type="button"className="pm-btn-secondary"onClick={exportList} disabled={!listRows.length}>Excel</button>}
               <span className="si-toolbar-gap" />
               <div className="si-pills">
                 {quick.map(([key, label, f, t]) => (
@@ -431,12 +477,21 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
               <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={from} onChange={(e) => setFrom(e.target.value)} />
               <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={to} onChange={(e) => setTo(e.target.value)} />
             </div>
-            <div className="si-kpis">
+            <div className="si-kpis"style={showValue && !mobile ? { gridTemplateColumns: "repeat(6, minmax(0, 1fr))" } : undefined}>
               <div className="si-kpi"><span>{L("সমন্বয়", "Adjustments")}</span><b>{liveShown.length}</b></div>
               <div className="si-kpi"><span>{L("পণ্য লাইন", "Item lines")}</span><b>{liveShown.reduce((t, r) => t + (r.items || []).length, 0)}</b></div>
               <div className="si-kpi"><span>{L("কমানো লাইন", "Reduced lines")}</span><b style={{ color: "#b91c1c" }}>{sumDir("out")}</b></div>
               <div className="si-kpi"><span>{L("বাড়ানো লাইন", "Added lines")}</span><b style={{ color: "#15803d" }}>{sumDir("in")}</b></div>
+              {showValue && <div className="si-kpi" title={L("ক্রয়মূল্যে, লেজারের Stock Adjustment-এর সমান", "At purchase cost, the same as the ledger's Stock Adjustment")}><span>{L("ক্ষতির মূল্য", "Loss value")}</span><b style={{ color: "#b91c1c" }}>{money(listTot.loss)}</b></div>}
+              {showValue && <div className="si-kpi"><span>{L("পাওয়া মালের মূল্য", "Found value")}</span><b style={{ color: "#15803d" }}>{money(listTot.gain)}</b></div>}
             </div>
+            {byReason.length > 0 && (
+              <div className="si-hint" style={{ padding: "2px 6px", display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
+                {byReason.map((g) => (
+                  <span key={g.reason}><b>{reasonLabel(g.reason)}</b> {g.count} · −{fq(g.qtyOut)} +{fq(g.qtyIn)}{showValue ? ` · ${money(g.value)}` : ""}</span>
+                ))}
+              </div>
+            )}
             <div className="si-filters">
               <div className="si-search">
                 <input className="pm-input"value={search} onChange={(e) => setSearch(e.target.value)} placeholder={L("নম্বর, কারণ, নোট বা পণ্য…", "Number, reason, note or item…")} />
@@ -460,24 +515,39 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
                       <th style={{ width: 170 }}>{L("কারণ", "Reason")}</th>
                       <th>{L("পণ্য", "Items")}</th>
                       <th style={{ width: 56 }} className="si-center">{L("লাইন", "Lines")}</th>
+                      <th style={{ width: 64 }} className="si-num">{L("কমেছে", "Qty out")}</th>
+                      <th style={{ width: 64 }} className="si-num">{L("বেড়েছে", "Qty in")}</th>
+                      {showValue && <th style={{ width: 90 }} className="si-num" title={L("ক্ষতি যোগ, পাওয়া মাল বিয়োগ; ক্রয়মূল্যে", "Loss plus, found minus; at purchase cost")}>{L("মূল্য", "Value")}</th>}
                       <th style={{ width: 160 }}>{L("নোট", "Note")}</th>
                       <th style={{ width: 100 }}>{L("লিখেছেন", "By")}</th>
                       <th style={{ width: 76 }} className="si-center">{L("অবস্থা", "Status")}</th>
                     </tr></thead>
                     <tbody>
-                      {filtered.map((r) => (
+                      {listRows.map(({ adj: r, qtyOut, qtyIn, value }) => (
                         <tr key={r.id} className="pm-clickable"onClick={() => openDetail(r)} style={r.status === "cancelled" ? { color: "#6b7280" } : undefined}>
                           <td>{fmtDay(r.adjustDate)}</td>
                           <td className="si-strong"style={{ color: r.status === "cancelled" ? undefined : ACCENT }}>{r.adjustNo}</td>
                           <td>{reasonLabel(r.reason)}</td>
                           <td title={itemSummary(r)}>{itemSummary(r)}</td>
                           <td className="si-center">{(r.items || []).length}</td>
+                          <td className="si-num" style={{ color: qtyOut ? "#b91c1c" : undefined }}>{qtyOut ? `−${fq(qtyOut)}` : "-"}</td>
+                          <td className="si-num" style={{ color: qtyIn ? "#15803d" : undefined }}>{qtyIn ? `+${fq(qtyIn)}` : "-"}</td>
+                          {showValue && <td className="si-num">{r.status === "cancelled" ? "-" : money(value)}</td>}
                           <td title={r.note || ""}>{r.note || ""}</td>
                           <td>{r.createdByName || ""}</td>
                           <td className="si-center">{badge(r)}</td>
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="si-strong">
+                        <td colSpan={5}>{L(`মোট · ${listTot.liveCount}টি সমন্বয়`, `Total · ${listTot.liveCount} adjustment(s)`)}</td>
+                        <td className="si-num">{listTot.qtyOut ? `−${fq(listTot.qtyOut)}` : "-"}</td>
+                        <td className="si-num">{listTot.qtyIn ? `+${fq(listTot.qtyIn)}` : "-"}</td>
+                        {showValue && <td className="si-num">{money(listTot.value)}</td>}
+                        <td colSpan={3} />
+                      </tr>
+                    </tfoot>
                   </table>
                 )}
                 {!filtered.length && (
