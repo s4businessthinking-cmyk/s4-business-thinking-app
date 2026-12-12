@@ -593,7 +593,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
             )}
             <div className="si-main is-all">
               <div className="si-box">
-                {filtered.length > 0 && (mobile ? filtered.map(({ r, st }) => (
+                {filtered.length > 0 && (mobile ? filtered.map(({ r, st }, ri) => (
                   <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 2 }}>
                     {combinable && st === "confirmed" && r.status !== "cancelled" && (
                       <input type="checkbox"style={{ marginLeft: 8, width: 18, height: 18, flexShrink: 0 }}
@@ -603,7 +603,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                     )}
                     <button type="button"className="si-mrow"style={{ flex: 1, ...(r.status === "cancelled" ? { opacity: 0.6 } : undefined) }} onClick={() => { setSel(r); setView("detail"); }}>
                       <div className="si-mrow-top"><span style={{ color: K.accent }}>{noOf(r)}</span>{badge(r)}</div>
-                      <div className="si-mrow-sub"><span>{fmtDay(r[K.dateKey])} · {r.vendorName || (r.sourceOrderNo ? L("সাপ্লায়ার বাছুন", "Pick supplier") : "")}{isPO && pendingProductCount(r, bills, receipts) > 0 ? ` · ${pendingProductCount(r, bills, receipts)} ${L("পাওয়া যায়নি", "not received")}` : ""}</span><span>{cur} {fm(r.grandTotal)}</span></div>
+                      <div className="si-mrow-sub"><span>{fmtDay(r[K.dateKey])} · {r.vendorName || (r.sourceOrderNo ? L("সাপ্লায়ার বাছুন", "Pick supplier") : "")}{isPO && poRows[ri]?.pendingLines > 0 ? ` · ${poRows[ri].pendingLines} ${L("পাওয়া যায়নি", "not received")} (${cur} ${fm(poRows[ri].pendingValue)})` : ""}</span><span>{cur} {fm(r.grandTotal)}</span></div>
                     </button>
                   </div>
                 )) : (
