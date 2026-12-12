@@ -123,8 +123,11 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
     // sales orders / delivery notes: still to deliver / not invoiced of the shown documents (soList.js, dnList.js)
     const soSum = listReport ? listReport.totalsOf(allRows) : null;
     const soOf = (inv) => listReport?.byId?.get(inv.id) || null;
-    const repDN = listReport?.kind==="delivery";
-    const RT = repDN
+    const repDN = listReport?.kind==="delivery", repQT = listReport?.kind==="quotation";
+    const RT = repQT
+      ? { qty:["মেয়াদ","Validity"], val:["বিল হয়েছে","Billed"], qtyTip:["মেয়াদের আর কত দিন বাকি / কত দিন আগে শেষ","Days left / days since the quotation expired"], valTip:["রূপান্তরের পর যে ইনভয়েস হয়েছে তার মোট","Total of the invoice it became"],
+          docs:["কোটেশন","quotation(s)"] }
+      : repDN
       ? { qty:["ইনভয়েস বাকি","Not inv. qty"], val:["ইনভয়েস বাকি মূল্য","Not inv. value"], qtyTip:["এখনো ইনভয়েস হয়নি (পরিমাণ)","Not invoiced yet (quantity)"], valTip:["এখনো ইনভয়েস হয়নি (মূল্য, VAT ছাড়া)","Not invoiced yet (value, without VAT)"],
           pend:["ইনভয়েস বাকি","Not invoiced"], short:["বিল হয়নি","Not billed"], docs:["নোট","note(s)"] }
       : { qty:["বাকি পরিমাণ","Undeliv. qty"], val:["বাকি মূল্য","Undeliv. value"], qtyTip:["এখনো ডেলিভারি হয়নি (পরিমাণ)","Not delivered yet (quantity)"], valTip:["এখনো ডেলিভারি হয়নি (মূল্য)","Not delivered yet (value)"],
@@ -132,6 +135,8 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
     const rt = (k) => (bnL ? RT[k][0] : RT[k][1]);
     const shortText = (r) => `${rt("short")} ${r.shortQty}${r.shortValue>0?` (${siFmt2(r.shortValue)})`:""}`;
     const ageText = (r) => (r.ageDays!=null ? (bnL?`${r.ageDays} দিন ধরে বাকি`:`${r.ageDays} day(s) out`) : "");
+    const validityText = (r) => (r.daysLeft==null ? "" : r.daysLeft<0 ? (bnL?`${-r.daysLeft} দিন আগে শেষ`:`expired ${-r.daysLeft}d ago`) : (bnL?`${r.daysLeft} দিন বাকি`:`${r.daysLeft}d left`));
+    const pct = (v) => (v==null ? "-" : `${v}%`);
     const showParties = siGroupMode==="folders" && (!siMobile || !openGroup);
     const showInvoices = siGroupMode==="all" || !siMobile || !!openGroup;
     const newLabel = isSO ? (bnL?"+ নতুন সেলস অর্ডার":"+ New Sales Order") : isQuote ? (bnL?"+ নতুন কোটেশন":"+ New Quotation") : isDN ? (bnL?"+ নতুন ডেলিভারি নোট":"+ New Delivery Note") : (bnL?"+ নতুন ইনভয়েস":"+ New Invoice");
@@ -314,6 +319,7 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
                         {due>0.01 ? <span className="si-due">{bnL?"বাকি":"Due"} {siFmt2(due)}</span>
                           : (isQuote||isDN)&&inv.convertedInvoiceNo ? <span style={{ color:"#15803d" }}>→ {inv.convertedInvoiceNo}</span> : null}
                       </div>
+                      {repQT&&soOf(inv)&&(soOf(inv).daysLeft!=null||soOf(inv).billedValue>0)&&<div className="si-mrow-sub"><span style={soOf(inv).daysLeft<0?{ color:"#b91c1c" }:undefined}>{validityText(soOf(inv))}</span>{soOf(inv).billedValue>0&&<b>{rt("val")} {siFmt2(soOf(inv).billedValue)}</b>}</div>}
                       {soOf(inv)?.pendingQty>0&&<div className="si-mrow-sub"><span>{rt("pend")}: {soOf(inv).pendingQty}{soOf(inv).ageDays!=null?` · ${ageText(soOf(inv))}`:""}</span><b style={{ color:"#b45309" }}>{t.cur} {siFmt2(soOf(inv).pendingValue)}</b></div>}
                       {soOf(inv)?.shortQty>0&&<div className="si-mrow-sub"><span style={{ color:"#b45309" }}>{shortText(soOf(inv))}</span></div>}
                       {matchBlock(inv)}
@@ -324,7 +330,7 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
                   <table className="pm-table">
                     <colgroup>
                       <col style={{ width:96 }} /><col style={{ width:78 }} /><col style={{ width:140 }} />
-                      {listReport&&<><col style={{ width:70 }} /><col style={{ width:92 }} /></>}
+                      {listReport&&<><col style={{ width:repQT?104:70 }} /><col style={{ width:92 }} /></>}
                       {Object.keys(STATUSES).map(st=><col key={st} style={{ width:74 }} />)}
                       {(isQuote||isDN) ? <col style={{ width:110 }} /> : <><col style={{ width:42 }} /><col style={{ width:84 }} /><col style={{ width:84 }} /></>}
                       <col style={{ width:88 }} />
@@ -348,7 +354,8 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
                             <td className="si-strong"style={{ color:siAccent }}>{inv.invoiceNo}</td>
                             <td>{fmtDate(inv.invoiceDate)}</td>
                             <td title={inv.customerName||""}>{inv.customerName||"—"}{matches}</td>
-                            {listReport&&<><td className="si-num">{soOf(inv)?.pendingQty>0?soOf(inv).pendingQty:"-"}</td><td className="si-num"style={soOf(inv)?.pendingValue>0?{ color:"#b45309", fontWeight:700 }:undefined}>{soOf(inv)?.pendingValue>0?siFmt2(soOf(inv).pendingValue):"-"}</td></>}
+                            {repQT&&<><td className="si-num"style={soOf(inv)?.daysLeft<0?{ color:"#b91c1c" }:undefined}>{validityText(soOf(inv)||{})||"-"}</td><td className="si-num">{soOf(inv)?.billedValue>0?siFmt2(soOf(inv).billedValue):"-"}</td></>}
+                            {listReport&&!repQT&&<><td className="si-num">{soOf(inv)?.pendingQty>0?soOf(inv).pendingQty:"-"}</td><td className="si-num"style={soOf(inv)?.pendingValue>0?{ color:"#b45309", fontWeight:700 }:undefined}>{soOf(inv)?.pendingValue>0?siFmt2(soOf(inv).pendingValue):"-"}</td></>}
                             {Object.keys(STATUSES).map(st=>(
                               <td key={st} className="si-center">
                                 {inv.status===st && <span style={{ color:STATUSES[st]?.color, fontWeight:900, fontSize:12 }}>{invoiceStatusLabel(inv, lang, STATUSES) || STATUSES[st]?.[lang]||st}</span>}
@@ -375,11 +382,19 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
                     {soSum&&rows.length>0&&(
                       <tfoot>
                         <tr className="si-strong">
+                          {repQT ? <>
+                          <td colSpan={3}>{bnL?`মোট · ${soSum.count}টি কোটেশন · খোলা ${soSum.open.count} · মেয়াদ শেষ ${soSum.expired.count}`:`Total · ${soSum.count} quotation(s) · ${soSum.open.count} open · ${soSum.expired.count} expired`}</td>
+                          <td />
+                          <td className="si-num">{siFmt2(soSum.converted.billedValue)}</td>
+                          <td colSpan={Object.keys(STATUSES).length + 1}>{bnL?`রূপান্তর ${soSum.converted.count}টি · হার ${pct(soSum.rate)}`:`Converted ${soSum.converted.count} · rate ${pct(soSum.rate)}`}</td>
+                          <td className="si-num">{siFmt2(soSum.open.value + soSum.expired.value + soSum.converted.value)}</td>
+                          </> : <>
                           <td colSpan={3}>{bnL?`মোট · ${soSum.liveCount}টি ${RT.docs[0]}`:`Total · ${soSum.liveCount} ${RT.docs[1]}`}</td>
                           <td className="si-num">{soSum.pendingQty||"-"}</td>
                           <td className="si-num">{soSum.pendingValue>0?siFmt2(soSum.pendingValue):"-"}</td>
                           <td colSpan={Object.keys(STATUSES).length + 1}>{soSum.shortQty>0?shortText(soSum):""}</td>
                           <td className="si-num">{siFmt2(soSum.value)}</td>
+                          </>}
                         </tr>
                       </tfoot>
                     )}
@@ -392,7 +407,8 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
         <div className="si-statusbar">
           <span>{bnL?"দেখানো":"Showing"}: <b>{rows.length}</b>{openGroup?` · ${groupName(openGroup)}`:""}</span>
           <span>{bnL?"মোট":"Total"}: <b>{t.cur} {siFmt2(rowsSum.total)}</b></span>
-          {soSum&&<span>{rt("pend")}: <b style={{ color:soSum.pendingValue>0.009?"#b45309":undefined }}>{soSum.pendingQty} · {t.cur} {siFmt2(soSum.pendingValue)}</b></span>}
+          {soSum&&repQT&&<span>{bnL?"রূপান্তর":"Converted"}: <b>{soSum.converted.count} · {pct(soSum.rate)}</b> · {bnL?"মেয়াদ শেষ":"Expired"}: <b style={{ color:soSum.expired.count?"#b91c1c":undefined }}>{soSum.expired.count} · {t.cur} {siFmt2(soSum.expired.value)}</b></span>}
+          {soSum&&!repQT&&<span>{rt("pend")}: <b style={{ color:soSum.pendingValue>0.009?"#b45309":undefined }}>{soSum.pendingQty} · {t.cur} {siFmt2(soSum.pendingValue)}</b></span>}
           {!isQuote&&!isDN&&<span>{bnL?"বাকি":"Due"}: <b style={{ color:rowsSum.due>0.01?"#b91c1c":undefined }}>{t.cur} {siFmt2(rowsSum.due)}</b></span>}
           {rowsSum.drafts>0&&<span style={{ color:"#b45309" }}>{bnL?`${rowsSum.drafts}টি ড্রাফট মোটে ধরা হয়নি`:`${rowsSum.drafts} draft(s) not counted in totals`}</span>}
         </div>

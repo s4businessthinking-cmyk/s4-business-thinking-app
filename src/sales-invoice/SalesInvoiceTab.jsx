@@ -62,6 +62,7 @@ import { billMoney } from "../returns/returnApplied.js";
 import { rowsOf } from "../inventory/stockFromInvoices";
 import { orderDelivery, soListCsvRows, soListFileName, soListTotals } from "./soList.js";
 import { dnInvoicing, dnListCsvRows, dnListFileName, dnListTotals } from "./dnList.js";
+import { quoteListCsvRows, quoteListFileName, quoteOutcome, quoteSummary } from "./qtList.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { csvText } from "../reports/vatExport.js";
@@ -302,30 +303,38 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     ? [{l:lang==="bn"?"মোট কোটেশন":"Quotations",v:siKPIs.total,c:"#a1a1aa",pre:""},{l:lang==="bn"?"মোট মূল্য":"Total Value",v:siFmt2(siKPIs.amount),c:"#f59e0b",pre:t.cur+" "},{l:QT_STATUSES.open[lang],v:siKPIs.open,c:"#06b6d4",pre:""},{l:QT_STATUSES.converted[lang],v:siKPIs.converted,c:"#22c55e",pre:""}]
     : [{l:t.si_totalInvoices,v:siKPIs.total,c:"#a1a1aa",pre:""},{l:t.si_totalSales,v:siFmt2(siKPIs.amount),c:"#22c55e",pre:t.cur+" "},{l:siKPIs.credit>0.009?(lang==="bn"?`পাওয়া টাকা (রিটার্ন ক্রেডিট ${siFmt2(siKPIs.credit)} আলাদা)`:`Money received (return credit ${siFmt2(siKPIs.credit)} apart)`):t.si_totalPaid,v:siFmt2(siKPIs.paid),c:"#06b6d4",pre:t.cur+" "},{l:t.si_totalDue,v:siFmt2(siKPIs.due),c:siKPIs.due>0?"#ef4444":"#22c55e",pre:t.cur+" "}];
 
-  // Sales orders and delivery notes: what went out / was billed against each document (sales-invoice/soList.js,
-  // dnList.js) for the still-to-deliver / not-invoiced columns, the KPI and the list print / Excel.
-  const hasListReport = isSO || isDN;
+  // Sales orders, delivery notes and quotations: what went out / was billed against each document (sales-invoice/
+  // soList.js, dnList.js, qtList.js) for the still-to-deliver / not-invoiced / validity columns, the KPI and the list
+  // print / Excel.
+  const isQT = isQuote && !isSO;
+  const hasListReport = isSO || isDN || isQT;
   const [soOutDocs,setSoOutDocs] = useState({ dns:[], sis:[] });
   useEffect(() => {
     if (!hasListReport || siView!=="list") return undefined;
     let live = true;
     const mine = (res) => rowsOf(res).filter((d) => d && d.shopId===shopId);
-    Promise.all([isSO ? offlineList("deliveryNotes").catch(() => null) : null, offlineList("salesInvoices").catch(() => null)])
+    Promise.all([isSO || isQT ? offlineList("deliveryNotes").catch(() => null) : null, offlineList("salesInvoices").catch(() => null)])
       .then(([dn, si]) => { if (live) setSoOutDocs({ dns:dn ? mine(dn) : [], sis:mine(si) }); });
     return () => { live = false; };
-  }, [hasListReport, isSO, siView, shopId, syncRefreshKey, invoices]);
+  }, [hasListReport, isSO, isQT, siView, shopId, syncRefreshKey, invoices]);
   const reportToday = localIsoDate();
-  const reportOf = (doc) => (isSO ? orderDelivery(doc, soOutDocs.dns, soOutDocs.sis) : dnInvoicing(doc, soOutDocs.sis, reportToday));
+  const reportOf = (doc) => (isSO ? orderDelivery(doc, soOutDocs.dns, soOutDocs.sis)
+    : isQT ? quoteOutcome(doc, { salesInvoices:soOutDocs.sis, deliveryNotes:soOutDocs.dns }, reportToday)
+    : dnInvoicing(doc, soOutDocs.sis, reportToday));
   const soById = useMemo(() => (hasListReport ? new Map(invoices.map((o) => [o.id, reportOf(o)])) : null), [hasListReport, invoices, soOutDocs]); // eslint-disable-line react-hooks/exhaustive-deps
   // the documents the list shows (filters, search and an opened customer) -> report rows
-  const soRowsOf = (docs) => (soById ? docs.map((o) => ({ [isSO ? "order" : "note"]:o, ...(soById.get(o.id) || reportOf(o)) })) : []);
-  const totalsOf = isSO ? soListTotals : dnListTotals;
-  const soAll = useMemo(() => (soById ? (isSO ? soListTotals : dnListTotals)([...soById.values()]) : null), [soById, isSO]);
-  if (soAll) kpiCards.push(isSO
+  const soRowsOf = (docs) => (soById ? docs.map((o) => ({ [isSO ? "order" : isQT ? "quote" : "note"]:o, ...(soById.get(o.id) || reportOf(o)) })) : []);
+  const totalsOf = isSO ? soListTotals : isQT ? quoteSummary : dnListTotals;
+  const soAll = useMemo(() => (soById ? (isSO ? soListTotals : isQT ? quoteSummary : dnListTotals)([...soById.values()]) : null), [soById, isSO, isQT]);
+  if (soAll && isQT) kpiCards.push(
+    { l:lang==="bn"?`মেয়াদ শেষ (${soAll.expired.count})`:`Expired (${soAll.expired.count})`, v:siFmt2(soAll.expired.value), c:soAll.expired.count?"#b91c1c":"#22c55e", pre:t.cur+" " },
+    { l:lang==="bn"?"রূপান্তরের হার":"Conversion rate", v:soAll.rate==null?"-":`${soAll.rate}%`, c:"#15803d", pre:"" });
+  else if (soAll) kpiCards.push(isSO
     ? { l:lang==="bn"?"ডেলিভারি বাকি (মূল্য)":"Still to deliver", v:siFmt2(soAll.pendingValue), c:soAll.pendingValue>0.009?"#b45309":"#22c55e", pre:t.cur+" " }
     : { l:lang==="bn"?"ইনভয়েস বাকি (মূল্য)":"Not invoiced value", v:siFmt2(soAll.pendingValue), c:soAll.pendingValue>0.009?"#b45309":"#22c55e", pre:t.cur+" " });
   const DN_STATE = { notInvoiced:{ bn:"ইনভয়েস বাকি", en:"Not invoiced" }, invoiced:DN_STATUSES.invoiced, draft:DN_STATUSES.draft, cancelled:DN_STATUSES.cancelled };
-  const soStateName = (st) => (isSO ? SO_STATUSES : DN_STATE)[st]?.[lang] || st;
+  const QT_STATE = { ...QT_STATUSES, expired:{ bn:"মেয়াদ শেষ", en:"Expired" } };
+  const soStateName = (st) => (isSO ? SO_STATUSES : isQT ? QT_STATE : DN_STATE)[st]?.[lang] || st;
   const soPrintList = (docs) => {
     const rows = soRowsOf(docs), tot = totalsOf(rows);
     const L = (bn, en) => (lang==="bn" ? bn : en);
@@ -333,7 +342,21 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     const period = siFrom || siTo ? `${siFrom || L("শুরু", "Start")} - ${siTo || L("আজ", "Today")}` : L("সব তারিখ", "All dates");
     const partyLine = [siStatusF!=="ALL" && (STATUSES[siStatusF]?.[lang] || siStatusF), siSearch.trim() && `${L("খোঁজ", "Search")}: ${siSearch.trim()}`].filter(Boolean).join(" · ");
     const num = (label) => ({ label, align: "right" });
-    printWithSettings(generateStatementHTML(isSO ? {
+    const pct = (v) => (v == null ? "-" : `${v}%`);
+    printWithSettings(generateStatementHTML(isQT ? {
+      shopName: shop?.companyName || "", title: L("কোটেশন তালিকা", "QUOTATIONS"), subtitle: period, partyLine,
+      cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("কাস্টমার", "Customer") }, { label: L("মেয়াদ", "Valid until") }, num(L("দিন বাকি", "Days left")),
+        num(`${L("মূল্য", "Value")} (${t.cur})`), { label: L("ইনভয়েস", "Converted to") }, num(L("বিল হয়েছে", "Billed")), { label: L("অবস্থা", "Status") }],
+      rows: rows.map((r) => [String(r.quote.invoiceDate || "").slice(0, 10), r.quote.invoiceNo || "", r.quote.customerName || "", String(r.quote.validUntil || "").slice(0, 10),
+        r.daysLeft == null ? "" : String(r.daysLeft), siFmt2(r.value), r.convertedTo.map((d) => d.no).join(" "), mn(r.billedValue), soStateName(r.state)]),
+      summaryLines: [
+        L(`রূপান্তর হয়েছে: ${tot.converted.count}টি · ${t.cur} ${siFmt2(tot.converted.value)} (বিল হয়েছে ${siFmt2(tot.converted.billedValue)})`, `Converted: ${tot.converted.count} · ${t.cur} ${siFmt2(tot.converted.value)} (billed ${siFmt2(tot.converted.billedValue)})`),
+        L(`খোলা: ${tot.open.count}টি · ${t.cur} ${siFmt2(tot.open.value)}`, `Open: ${tot.open.count} · ${t.cur} ${siFmt2(tot.open.value)}`),
+        L(`মেয়াদ শেষ: ${tot.expired.count}টি · ${t.cur} ${siFmt2(tot.expired.value)}`, `Expired: ${tot.expired.count} · ${t.cur} ${siFmt2(tot.expired.value)}`),
+        L(`রূপান্তরের হার: সংখ্যায় ${pct(tot.rate)}, মূল্যে ${pct(tot.valueRate)}`, `Conversion rate: ${pct(tot.rate)} by count, ${pct(tot.valueRate)} by value`),
+        L(`ড্রাফট ${tot.drafts}টি, বাতিল ${tot.cancelled}টি (হারে ধরা হয়নি)`, `Drafts ${tot.drafts}, cancelled ${tot.cancelled} (not in the rate)`),
+      ],
+    } : isSO ? {
       shopName: shop?.companyName || "", title: L("সেলস অর্ডার তালিকা", "SALES ORDERS"), subtitle: period, partyLine,
       cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("কাস্টমার", "Customer") }, { label: L("ডেলিভারির তারিখ", "Delivery by") }, num(`${L("মূল্য", "Value")} (${t.cur})`),
         num(L("অর্ডার", "Ordered")), num(L("ডেলিভারি হয়েছে", "Delivered")), num(L("বাকি পরিমাণ", "Undelivered qty")), num(L("বাকি মূল্য", "Undelivered value")), num(L("কম গেছে", "Short")), { label: L("অবস্থা", "Status") }],
@@ -352,10 +375,10 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     }), { lang });
   };
   const soExportList = async (docs) => {
-    const csv = isSO ? soListCsvRows(soRowsOf(docs)) : dnListCsvRows(soRowsOf(docs));
-    try { await saveTextFile((isSO ? soListFileName : dnListFileName)(siFrom, siTo), csvText(csv)); } catch { /* the save dialog was closed */ }
+    const csv = (isSO ? soListCsvRows : isQT ? quoteListCsvRows : dnListCsvRows)(soRowsOf(docs));
+    try { await saveTextFile((isSO ? soListFileName : isQT ? quoteListFileName : dnListFileName)(siFrom, siTo), csvText(csv)); } catch { /* the save dialog was closed */ }
   };
-  const listReport = hasListReport ? { kind:isSO ? "salesOrder" : "delivery", byId:soById, totalsOf:(docs) => totalsOf(soRowsOf(docs)), print:soPrintList, exportCsv:soExportList } : null;
+  const listReport = hasListReport ? { kind:isSO ? "salesOrder" : isQT ? "quotation" : "delivery", byId:soById, totalsOf:(docs) => totalsOf(soRowsOf(docs)), print:soPrintList, exportCsv:soExportList } : null;
 
   const formIsDelivery = isDN || (kind==="sales" && siForm.invoiceType==="delivery");
   const mobileTypeOptions = (isDN||isQuote) ? [] : [
