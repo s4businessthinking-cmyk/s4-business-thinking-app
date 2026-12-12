@@ -61,6 +61,7 @@ import { billSnapshot, isDisplayOpen, showOnDisplay } from "../counter/customerD
 import { billMoney } from "../returns/returnApplied.js";
 import { rowsOf } from "../inventory/stockFromInvoices";
 import { orderDelivery, soListCsvRows, soListFileName, soListTotals } from "./soList.js";
+import { dnInvoicing, dnListCsvRows, dnListFileName, dnListTotals } from "./dnList.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { csvText } from "../reports/vatExport.js";
@@ -301,42 +302,60 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     ? [{l:lang==="bn"?"মোট কোটেশন":"Quotations",v:siKPIs.total,c:"#a1a1aa",pre:""},{l:lang==="bn"?"মোট মূল্য":"Total Value",v:siFmt2(siKPIs.amount),c:"#f59e0b",pre:t.cur+" "},{l:QT_STATUSES.open[lang],v:siKPIs.open,c:"#06b6d4",pre:""},{l:QT_STATUSES.converted[lang],v:siKPIs.converted,c:"#22c55e",pre:""}]
     : [{l:t.si_totalInvoices,v:siKPIs.total,c:"#a1a1aa",pre:""},{l:t.si_totalSales,v:siFmt2(siKPIs.amount),c:"#22c55e",pre:t.cur+" "},{l:siKPIs.credit>0.009?(lang==="bn"?`পাওয়া টাকা (রিটার্ন ক্রেডিট ${siFmt2(siKPIs.credit)} আলাদা)`:`Money received (return credit ${siFmt2(siKPIs.credit)} apart)`):t.si_totalPaid,v:siFmt2(siKPIs.paid),c:"#06b6d4",pre:t.cur+" "},{l:t.si_totalDue,v:siFmt2(siKPIs.due),c:siKPIs.due>0?"#ef4444":"#22c55e",pre:t.cur+" "}];
 
-  // Sales orders: what went out against each order (its delivery notes, and invoices made from it) for the
-  // undelivered quantity / value columns, the KPI and the list print / Excel (sales-invoice/soList.js).
+  // Sales orders and delivery notes: what went out / was billed against each document (sales-invoice/soList.js,
+  // dnList.js) for the still-to-deliver / not-invoiced columns, the KPI and the list print / Excel.
+  const hasListReport = isSO || isDN;
   const [soOutDocs,setSoOutDocs] = useState({ dns:[], sis:[] });
   useEffect(() => {
-    if (!isSO || siView!=="list") return undefined;
+    if (!hasListReport || siView!=="list") return undefined;
     let live = true;
     const mine = (res) => rowsOf(res).filter((d) => d && d.shopId===shopId);
-    Promise.all([offlineList("deliveryNotes").catch(() => null), offlineList("salesInvoices").catch(() => null)])
-      .then(([dn, si]) => { if (live) setSoOutDocs({ dns:mine(dn), sis:mine(si) }); });
+    Promise.all([isSO ? offlineList("deliveryNotes").catch(() => null) : null, offlineList("salesInvoices").catch(() => null)])
+      .then(([dn, si]) => { if (live) setSoOutDocs({ dns:dn ? mine(dn) : [], sis:mine(si) }); });
     return () => { live = false; };
-  }, [isSO, siView, shopId, syncRefreshKey, invoices]);
-  const soById = useMemo(() => (isSO ? new Map(invoices.map((o) => [o.id, orderDelivery(o, soOutDocs.dns, soOutDocs.sis)])) : null), [isSO, invoices, soOutDocs]);
-  // the orders the list shows (filters, search and an opened customer) -> report rows
-  const soRowsOf = (orders) => (soById ? orders.map((o) => ({ order:o, ...(soById.get(o.id) || orderDelivery(o, soOutDocs.dns, soOutDocs.sis)) })) : []);
-  const soAll = useMemo(() => (soById ? soListTotals([...soById.values()]) : null), [soById]);
-  if (isSO && soAll) kpiCards.push({ l:lang==="bn"?"ডেলিভারি বাকি (মূল্য)":"Still to deliver", v:siFmt2(soAll.pendingValue), c:soAll.pendingValue>0.009?"#b45309":"#22c55e", pre:t.cur+" " });
-  const soStateName = (st) => SO_STATUSES[st]?.[lang] || st;
-  const soPrintList = (orders) => {
-    const soRows = soRowsOf(orders), soTot = soListTotals(soRows);
+  }, [hasListReport, isSO, siView, shopId, syncRefreshKey, invoices]);
+  const reportToday = localIsoDate();
+  const reportOf = (doc) => (isSO ? orderDelivery(doc, soOutDocs.dns, soOutDocs.sis) : dnInvoicing(doc, soOutDocs.sis, reportToday));
+  const soById = useMemo(() => (hasListReport ? new Map(invoices.map((o) => [o.id, reportOf(o)])) : null), [hasListReport, invoices, soOutDocs]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the documents the list shows (filters, search and an opened customer) -> report rows
+  const soRowsOf = (docs) => (soById ? docs.map((o) => ({ [isSO ? "order" : "note"]:o, ...(soById.get(o.id) || reportOf(o)) })) : []);
+  const totalsOf = isSO ? soListTotals : dnListTotals;
+  const soAll = useMemo(() => (soById ? (isSO ? soListTotals : dnListTotals)([...soById.values()]) : null), [soById, isSO]);
+  if (soAll) kpiCards.push(isSO
+    ? { l:lang==="bn"?"ডেলিভারি বাকি (মূল্য)":"Still to deliver", v:siFmt2(soAll.pendingValue), c:soAll.pendingValue>0.009?"#b45309":"#22c55e", pre:t.cur+" " }
+    : { l:lang==="bn"?"ইনভয়েস বাকি (মূল্য)":"Not invoiced value", v:siFmt2(soAll.pendingValue), c:soAll.pendingValue>0.009?"#b45309":"#22c55e", pre:t.cur+" " });
+  const DN_STATE = { notInvoiced:{ bn:"ইনভয়েস বাকি", en:"Not invoiced" }, invoiced:DN_STATUSES.invoiced, draft:DN_STATUSES.draft, cancelled:DN_STATUSES.cancelled };
+  const soStateName = (st) => (isSO ? SO_STATUSES : DN_STATE)[st]?.[lang] || st;
+  const soPrintList = (docs) => {
+    const rows = soRowsOf(docs), tot = totalsOf(rows);
     const L = (bn, en) => (lang==="bn" ? bn : en);
+    const qn = (v) => (v ? String(v) : ""), mn = (v) => (v ? siFmt2(v) : "");
     const period = siFrom || siTo ? `${siFrom || L("শুরু", "Start")} - ${siTo || L("আজ", "Today")}` : L("সব তারিখ", "All dates");
-    printWithSettings(generateStatementHTML({
-      shopName: shop?.companyName || "", title: L("সেলস অর্ডার তালিকা", "SALES ORDERS"), subtitle: period,
-      partyLine: [siStatusF!=="ALL" && soStateName(siStatusF), siSearch.trim() && `${L("খোঁজ", "Search")}: ${siSearch.trim()}`].filter(Boolean).join(" · "),
-      cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("কাস্টমার", "Customer") }, { label: L("ডেলিভারির তারিখ", "Delivery by") }, { label: `${L("মূল্য", "Value")} (${t.cur})`, align: "right" },
-        { label: L("অর্ডার", "Ordered"), align: "right" }, { label: L("ডেলিভারি হয়েছে", "Delivered"), align: "right" }, { label: L("বাকি পরিমাণ", "Undelivered qty"), align: "right" },
-        { label: L("বাকি মূল্য", "Undelivered value"), align: "right" }, { label: L("কম গেছে", "Short"), align: "right" }, { label: L("অবস্থা", "Status") }],
-      rows: soRows.map((r) => [String(r.order.invoiceDate || "").slice(0, 10), r.order.invoiceNo || "", r.order.customerName || "", String(r.order.validUntil || "").slice(0, 10), siFmt2(r.value),
-        String(r.orderedQty), r.deliveredQty ? String(r.deliveredQty) : "", r.pendingQty ? String(r.pendingQty) : "", r.pendingValue ? siFmt2(r.pendingValue) : "", r.shortQty ? String(r.shortQty) : "", soStateName(r.state)]),
-      foot: [L("মোট", "Total"), L(`${soTot.liveCount}টি`, `${soTot.liveCount} order(s)`), "", "", siFmt2(soTot.value), String(soTot.orderedQty), String(soTot.deliveredQty), String(soTot.pendingQty), siFmt2(soTot.pendingValue), String(soTot.shortQty), ""],
+    const partyLine = [siStatusF!=="ALL" && (STATUSES[siStatusF]?.[lang] || siStatusF), siSearch.trim() && `${L("খোঁজ", "Search")}: ${siSearch.trim()}`].filter(Boolean).join(" · ");
+    const num = (label) => ({ label, align: "right" });
+    printWithSettings(generateStatementHTML(isSO ? {
+      shopName: shop?.companyName || "", title: L("সেলস অর্ডার তালিকা", "SALES ORDERS"), subtitle: period, partyLine,
+      cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("কাস্টমার", "Customer") }, { label: L("ডেলিভারির তারিখ", "Delivery by") }, num(`${L("মূল্য", "Value")} (${t.cur})`),
+        num(L("অর্ডার", "Ordered")), num(L("ডেলিভারি হয়েছে", "Delivered")), num(L("বাকি পরিমাণ", "Undelivered qty")), num(L("বাকি মূল্য", "Undelivered value")), num(L("কম গেছে", "Short")), { label: L("অবস্থা", "Status") }],
+      rows: rows.map((r) => [String(r.order.invoiceDate || "").slice(0, 10), r.order.invoiceNo || "", r.order.customerName || "", String(r.order.validUntil || "").slice(0, 10), siFmt2(r.value),
+        String(r.orderedQty), qn(r.deliveredQty), qn(r.pendingQty), mn(r.pendingValue), qn(r.shortQty), soStateName(r.state)]),
+      foot: [L("মোট", "Total"), L(`${tot.liveCount}টি`, `${tot.liveCount} order(s)`), "", "", siFmt2(tot.value), String(tot.orderedQty), String(tot.deliveredQty), String(tot.pendingQty), siFmt2(tot.pendingValue), String(tot.shortQty), ""],
+    } : {
+      shopName: shop?.companyName || "", title: L("ডেলিভারি নোট তালিকা", "DELIVERY NOTES"), subtitle: period, partyLine,
+      cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("কাস্টমার", "Customer") }, num(`${L("মূল্য", "Value")} (${t.cur})`), num(L("গেছে", "Delivered")),
+        num(L("ইনভয়েস হয়েছে", "Invoiced")), num(L("ইনভয়েস বাকি", "Not invoiced qty")), num(L("ইনভয়েস বাকি মূল্য", "Not invoiced value")), num(L("দিন", "Days out")),
+        num(L("বিল হয়নি", "Not billed qty")), num(L("বিল হয়নি মূল্য", "Not billed value")), { label: L("ইনভয়েস", "Invoice") }, { label: L("অবস্থা", "Status") }],
+      rows: rows.map((r) => [String(r.note.invoiceDate || "").slice(0, 10), r.note.invoiceNo || "", r.note.customerName || "", siFmt2(r.value), String(r.deliveredQty), qn(r.invoicedQty),
+        qn(r.pendingQty), mn(r.pendingValue), r.ageDays == null ? "" : String(r.ageDays), qn(r.shortQty), mn(r.shortValue), r.invoices.map((i) => i.no).join(" "), soStateName(r.state)]),
+      foot: [L("মোট", "Total"), L(`${tot.liveCount}টি`, `${tot.liveCount} note(s)`), "", siFmt2(tot.value), String(tot.deliveredQty), String(tot.invoicedQty), String(tot.pendingQty), siFmt2(tot.pendingValue),
+        tot.pendingNotes ? L(`সবচেয়ে পুরনো ${tot.oldestDays}`, `oldest ${tot.oldestDays}`) : "", String(tot.shortQty), siFmt2(tot.shortValue), "", ""],
     }), { lang });
   };
-  const soExportList = async (orders) => {
-    try { await saveTextFile(soListFileName(siFrom, siTo), csvText(soListCsvRows(soRowsOf(orders)))); } catch { /* the save dialog was closed */ }
+  const soExportList = async (docs) => {
+    const csv = isSO ? soListCsvRows(soRowsOf(docs)) : dnListCsvRows(soRowsOf(docs));
+    try { await saveTextFile((isSO ? soListFileName : dnListFileName)(siFrom, siTo), csvText(csv)); } catch { /* the save dialog was closed */ }
   };
-  const soList = isSO ? { byId:soById, totalsOf:(orders) => soListTotals(soRowsOf(orders)), print:soPrintList, exportCsv:soExportList } : null;
+  const listReport = hasListReport ? { kind:isSO ? "salesOrder" : "delivery", byId:soById, totalsOf:(docs) => totalsOf(soRowsOf(docs)), print:soPrintList, exportCsv:soExportList } : null;
 
   const formIsDelivery = isDN || (kind==="sales" && siForm.invoiceType==="delivery");
   const mobileTypeOptions = (isDN||isQuote) ? [] : [
@@ -473,5 +492,5 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
   };
   const siRootStyle = siFitH && !siMobile ? { height:siFitH } : undefined;
 
-  return <>{renderSiScreens({ listFilter: siListFilter, soList, onPrintOptions: () => setPrintOptOpen(true), onStartReturn, siLocations, siLocStock, STATUSES, balance, billReturns, bnL, branchLocked, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv, canSeeCost, canViewAllInvoices: isOwner || canViewAllInvoices, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, products, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew: siOpenNewWrapped, siDiscardSuspended, siSuspendedResume, siOpenParty, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, profile, wideDesktop })}{siAutoShare.dialogs}{printOptOpen&&(isQuote||isSO)&&<DocPrintOptionsWindow kind={isSO?"so":"quote"} lang={lang} onClose={()=>setPrintOptOpen(false)} />}</>;
+  return <>{renderSiScreens({ listFilter: siListFilter, listReport, onPrintOptions: () => setPrintOptOpen(true), onStartReturn, siLocations, siLocStock, STATUSES, balance, billReturns, bnL, branchLocked, canCancelInv, canCustBalance, canDiscount, canManageCustomers, canPrintInv, canSeeCost, canViewAllInvoices: isOwner || canViewAllInvoices, cashReceiptWindow, customerPickerProps, customers, editInvId, formIsCash, formIsDelivery, formIsSettled, formIsTax, formPaid, invoices, isDN, isOwner, isQuote, isSO, kind, kpiCards, lang, ledgerWindow, mobileTypeOptions, onConvertQuote, onConvertToDN, onOpenProductMaster, products, receiptWindow, receipts, selInv, setCashReceiptWin, setLedgerWin, setReceiptWin, setShowCustPicker, setSiCurrent, setSiEditLineId, setSiForm, setSiGroupMode, setSiLines, setSiOpenParty, setSiPrintModal, setSiPrintPayAsk, setSiSearch, setSiVehicleQ, setSiRefQ, setSiStatusF, setSiView, shop, shopId, showCustPicker, siAccent, siAddCurrentItem, siBadge, siBatchAsk, siCanDeleteDoc, siCanEditDoc, siCancel, siChangeCurrentUnit, siConfirm, siCurrent, siDelLine, siDelete, siDocTitle, siEditLineId, siEmptyCurrent, siExpiredBadge, siFiltered, siFindProduct, siForm, siGroupMode, siInvoiceNo, siLeaveDetail, siLeaveFormToList, siLeaveMinOk, siLeaveUnsavedOk, siLightC, siLines, siLoading, siMatchedLines, siMobile, siNameRef, siCodeRef, siOpenEdit, siOpenFromDesktop, siOpenInvoice, siOpenNew: siOpenNewWrapped, siDiscardSuspended, siSuspendedResume, siOpenParty, siPickCustomers, siPrint, siPrintAs, siPrintModal, siPrintPayAsk, siQtyRef, siQuickAddCustomer, siReminderForm, siOpenReminderForm, siRequestPrint, siSaveReminder, setSiReminderForm, siLoyalty, siWhatsAppDoc, siMoneyReceiptDoc, siRootRef, siRootStyle, siRowDue, siSaveDraft, siSaving, siSearch, siVehicleQ, siRefQ, siSelectCustomer, siSelectProduct, siStatusF, siUpd, siView, siWin, sourceQuote, t, team, toast, totals, user, profile, wideDesktop })}{siAutoShare.dialogs}{printOptOpen&&(isQuote||isSO)&&<DocPrintOptionsWindow kind={isSO?"so":"quote"} lang={lang} onClose={()=>setPrintOptOpen(false)} />}</>;
 }
