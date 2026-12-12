@@ -15,6 +15,7 @@ import { backupBeforeExit } from "../backup/backupOnExit.js";
 import { BRANCH_COUNTER_PERMISSIONS, branchCounterDefaults, defaultCounterPassword, suggestBranchLoginUsername } from "../branch-transfer/branchCounterLogin.js";
 import { resolveBranchLedgerShopId } from "../branch-transfer/branchCompanyFile.js";
 import { MAIN_BRANCH } from "../reports/groupView.js";
+import { mergeIds } from "../utils/docIds.js";
 
 export function useOrderTeamActions({ can, cos, currentItem, editNm, editPh, editingOrderId, hErr, isOwner, isSalesman, items, lang, localShop, mergeShopRecord, nameRef, newNm, newPh, note, onLogout, orderEditBaselineRef, orderReceive, orderReceiveSaving, orders, priceEditorInputRef, priceEditorTarget, priceEditorValue, products, profile, rebuildTeam, selOrder, setCopyState, setCos, setCurrentItem, setEditId, setEditNm, setEditPh, setEditingOrderId, setItems, setLocalShop, setNewNm, setNewPh, setNote, setOrderReceive, setOrderReceiveSaving, setOrders, setPriceEditorTarget, setPriceEditorValue, setSelOrder, setShowAdd, setStaffForm, setStaffPwReset, setStaffSaving, setSupplierPickerQuery, setSupplierPickerTarget, setTeam, shopId, branchAdminShopId = "", staffForm, staffPwReset, supplierPickerInputRef, supplierPickerTarget, t, teamPermissionOverridesRef, toast, user, userGroups, vendors, waStyle }) {
   const btShopId = branchAdminShopId || shopId;
@@ -365,7 +366,7 @@ const startEditOrder = (order) => {
       await patchOrderOffline(order.id, {
         overall:allDelivered ? "delivered" : order.overall,
         items:upd,
-        purchaseInvoiceIds:[...new Set([...(order.purchaseInvoiceIds || []), invoiceId])],
+        purchaseInvoiceIds:mergeIds(order.purchaseInvoiceIds, invoiceId),
         purchaseInvoiceCreated:allDelivered,
       }, bn ? `ডেলিভারি হয়েছে — Purchase ${invoiceNo} তৈরি হয়েছে` : `Delivered — purchase ${invoiceNo} created`);
       setOrderReceive(null);

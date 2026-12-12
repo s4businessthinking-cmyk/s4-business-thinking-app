@@ -1,3 +1,5 @@
+import { sameId as sameDocId } from "../utils/docIds.js";
+
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const q4 = (v) => parseFloat(n2(v).toFixed(4));
 
@@ -87,7 +89,7 @@ export function backorderItemsFromShortage(shortageLines = []) {
 }
 
 // Ids compared without case: an earlier build saved goodsReceiptIds in capitals (utils/capsSavedText.js).
-export const sameDocId = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+export { sameDocId };
 
 export function billOfReceipt(grn, purchaseInvoices = []) {
   return purchaseInvoices.find((p) => p.status !== "cancelled" && (sameDocId(p?.goodsReceiptId, grn.id) || (p?.goodsReceiptIds || []).some((id) => sameDocId(id, grn.id)))) || null;

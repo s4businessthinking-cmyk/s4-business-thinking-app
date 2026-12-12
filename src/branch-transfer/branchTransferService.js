@@ -15,6 +15,7 @@ import { postHqInterCompanyJournal, postSenderInterCompanyJournal } from "./inte
 import { interCompanyPostStep, markInterCompanyPosted, pendingInterCompanyReceipts, receiptRecordPatch } from "./interCompanyPending.js";
 import { cancelHqDispatchStockOut, postDispatchStockOut } from "./branchDispatchStock.js";
 import { loadShopRecord } from "../offline/shopService.js";
+import { hasId, mergeIds } from "../utils/docIds.js";
 import {
   BRANCH_TRANSFER_STATUSES,
   DEFAULT_BRANCH_TRANSFER_SETTINGS,
@@ -691,7 +692,7 @@ async function applyAcceptedStock({ transfer, receipt, line, actor }) {
     ? existingData.appliedReceiptIds
     : [];
 
-  if (!appliedReceiptIds.includes(receipt.id)) {
+  if (!hasId(appliedReceiptIds, receipt.id)) {
     await offlineUpsert(BRANCH_TRANSFER_COLLECTIONS.STOCK_BALANCES, id, {
       ...existingData,
       id,
@@ -711,7 +712,7 @@ async function applyAcceptedStock({ transfer, receipt, line, actor }) {
       unit: line.unit || "Pcs",
       quantity: numberValue(existingData.quantity) + numberValue(line.acceptedQty),
       lastUnitCost: roundMoney(line.unitCost),
-      appliedReceiptIds: [...appliedReceiptIds, receipt.id].slice(-250),
+      appliedReceiptIds: mergeIds(appliedReceiptIds, receipt.id).slice(-250),
       updatedAt: receipt.receivedAt,
       updatedBy: actor.uid || actor.localUserId || "",
       updatedByName: actor.personName || "",
@@ -892,14 +893,7 @@ export async function receiveBranchTransfer({
 
   const status = deriveTransferStatus(transfer, receiptLines);
   const receipts = [...(transfer.receipts || []), receipt];
-  const purchaseInvoiceIds = [
-    ...new Set(
-      [
-        ...(transfer.purchaseInvoiceIds || []),
-        receipt.purchaseInvoiceId,
-      ].filter(Boolean)
-    ),
-  ];
+  const purchaseInvoiceIds = mergeIds(transfer.purchaseInvoiceIds, receipt.purchaseInvoiceId);
   const result = await offlineUpdate(
     BRANCH_TRANSFER_COLLECTIONS.TRANSFERS,
     transfer.id,
@@ -1039,9 +1033,7 @@ export async function createPurchaseInvoiceFromReceipt({
         }
       : entry
   );
-  const purchaseInvoiceIds = [
-    ...new Set([...(transfer.purchaseInvoiceIds || []), invoice.id]),
-  ];
+  const purchaseInvoiceIds = mergeIds(transfer.purchaseInvoiceIds, invoice.id);
 
   await upsertReceiptRecord({
     transfer,
