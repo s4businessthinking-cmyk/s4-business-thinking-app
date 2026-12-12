@@ -84,17 +84,54 @@ export function pendingSummary(rows) {
 export const PENDING_COLS = ["Date", "Invoice No", "Party", "Mobile", "Due Date", "Days", "Bucket", "Total", "Paid", "Due", "Status"];
 const BUCKET_EN = { [NOT_DUE]: "Not due", [NOT_SET]: "Not set" };
 
-/** CSV rows (fixed English headers, plain numbers). Days: positive = overdue, negative = days left. */
-export function pendingCsvRows(rows, { kind = "sales" } = {}) {
+/**
+ * CSV rows (fixed English headers, plain numbers). Days: positive = overdue, negative = days left.
+ * salesmanOf (sales only): adds a Salesman column after Mobile.
+ */
+export function pendingCsvRows(rows, { kind = "sales", salesmanOf = null } = {}) {
   const party = (inv) => (kind === "purchase" ? inv.vendorName : inv.customerName) || "";
   const mobile = (inv) => (kind === "purchase" ? inv.vendorMobile : inv.customerMobile) || "";
+  const sm = salesmanOf ? (inv) => [salesmanOf(inv) || ""] : () => [];
   const s = pendingSummary(rows);
   return [
-    PENDING_COLS,
-    ...rows.map((r) => [r.billDate, r.inv.invoiceNo || "", party(r.inv), mobile(r.inv), r.due, r.days == null ? "" : String(r.days),
+    salesmanOf ? [...PENDING_COLS.slice(0, 4), "Salesman", ...PENDING_COLS.slice(4)] : PENDING_COLS,
+    ...rows.map((r) => [r.billDate, r.inv.invoiceNo || "", party(r.inv), mobile(r.inv), ...sm(r.inv), r.due, r.days == null ? "" : String(r.days),
       BUCKET_EN[r.bucket] || r.bucket, r.total.toFixed(2), r.paid.toFixed(2), r.balance.toFixed(2), r.inv.status || ""]),
-    ["Total", `${s.count} bill(s)`, "", "", "", "", "", "", "", s.due.toFixed(2), `${s.overdueCount} overdue (${s.overdue.toFixed(2)})`],
+    ["Total", `${s.count} bill(s)`, "", "", ...(salesmanOf ? [""] : []), "", "", "", "", "", s.due.toFixed(2), `${s.overdueCount} overdue (${s.overdue.toFixed(2)})`],
   ];
 }
 
-export const pendingFileName = (kind, asOf) => `pending-bills-${kind === "purchase" ? "purchase" : "sales"}-${asOf}.csv`;
+/**
+ * Pending bills grouped by salesman (employee wise pending bills). salesmanOf(inv) -> name ("" = no salesman, key "-").
+ * -> rows sorted by amount due (largest first), each with the pendingSummary fields plus { key, name, oldestDays }.
+ */
+export function pendingBySalesman(rows, salesmanOf) {
+  const groups = new Map();
+  (rows || []).forEach((r) => {
+    const key = String(salesmanOf?.(r.inv) || "").trim() || "-";
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  });
+  return [...groups.entries()].map(([key, list]) => ({
+    key, name: key, ...pendingSummary(list),
+    oldestDays: list.reduce((m, r) => (r.days != null && (m == null || r.days > m) ? r.days : m), null),
+  })).sort((a, b) => b.due - a.due || String(a.name).localeCompare(String(b.name)));
+}
+
+export const SALESMAN_COLS = ["Salesman", "Bills", "Due", "Overdue bills", "Overdue", "Not due", "0-30", "31-60", "61-90", "90+", "Not set", "Oldest days over"];
+
+/** CSV rows for pendingBySalesman (fixed English headers, plain numbers). */
+export function salesmanCsvRows(groups) {
+  const all = { count: 0, due: 0, overdueCount: 0, overdue: 0, buckets: {} };
+  [...PENDING_BUCKETS, NOT_SET].forEach((b) => { all.buckets[b] = { amount: 0 }; });
+  const line = (g, name) => [name, String(g.count), g.due.toFixed(2), String(g.overdueCount), g.overdue.toFixed(2),
+    ...[...PENDING_BUCKETS, NOT_SET].map((b) => g.buckets[b].amount.toFixed(2))];
+  const body = (groups || []).map((g) => {
+    all.count += g.count; all.due = r2(all.due + g.due); all.overdueCount += g.overdueCount; all.overdue = r2(all.overdue + g.overdue);
+    [...PENDING_BUCKETS, NOT_SET].forEach((b) => { all.buckets[b].amount = r2(all.buckets[b].amount + g.buckets[b].amount); });
+    return [...line(g, g.key === "-" ? "(no salesman)" : g.name), g.oldestDays > 0 ? String(g.oldestDays) : ""];
+  });
+  return [SALESMAN_COLS, ...body, [...line(all, "Total"), ""]];
+}
+
+export const pendingFileName = (kind, asOf, bySalesman = false) => `pending-bills-${kind === "purchase" ? "purchase" : "sales"}${bySalesman ? "-by-salesman" : ""}-${asOf}.csv`;

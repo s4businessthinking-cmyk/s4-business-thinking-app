@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { NOT_DUE, NOT_SET, dueDateOf, filterPending, pendingCsvRows, pendingFileName, pendingRows, pendingSummary } from "./pendingBills.js";
+import { NOT_DUE, NOT_SET, dueDateOf, filterPending, pendingBySalesman, pendingCsvRows, pendingFileName, pendingRows, pendingSummary, salesmanCsvRows } from "./pendingBills.js";
 
 const AS_OF = "2026-11-30";
 const si = (id, extra) => ({ id, invoiceNo: id, shopId: "s1", status: "partial", customerName: "Al Noor", customerMobile: "0501", grandTotal: 100, amountPaid: 0, balanceDue: 100, ...extra });
@@ -69,4 +69,28 @@ test("summary per bucket and CSV rows", () => {
   assert.deepEqual(csv[5].slice(5, 7), ["-4", "Not due"]);
   assert.deepEqual(csv[csv.length - 1].slice(9), ["640.00", "3 overdue (300.00)"]);
   assert.equal(pendingFileName("purchase", AS_OF), "pending-bills-purchase-2026-11-30.csv");
+});
+
+test("by salesman: groups with due, overdue and buckets that add up to the whole list", () => {
+  const SM = { "SI-1": "Rahim", "SI-2": "Rahim", "SI-6": "Karim", "SI-4": "Karim", "SI-5": "Rahim" };
+  const bills = sales.map((b) => (SM[b.id] ? { ...b, salesmanName: SM[b.id] } : b));
+  const rows = pendingRows(bills, { kind: "sales", asOf: AS_OF });
+  const nameOf = (inv) => inv.salesmanName || inv.createdByName || "";
+  const g = pendingBySalesman(rows, nameOf);
+  // Rahim SI-1 + SI-2 + SI-5 = 300; Karim SI-6 100 + SI-4 40 = 140; no salesman SI-3 + NO-DATE = 200
+  assert.deepEqual(g.map((x) => [x.key, x.count, x.due, x.overdueCount, x.overdue, x.oldestDays]),
+    [["Rahim", 3, 300, 2, 200, 60], ["-", 2, 200, 0, 0, 0], ["Karim", 2, 140, 1, 100, 152]]);
+  assert.deepEqual(g.find((x) => x.key === "Karim").buckets[NOT_DUE], { count: 1, amount: 40 });
+  assert.equal(g.reduce((t, x) => t + x.due, 0), pendingSummary(rows).due);
+  const csv = salesmanCsvRows(g);
+  assert.equal(csv[0].join("|"), "Salesman|Bills|Due|Overdue bills|Overdue|Not due|0-30|31-60|61-90|90+|Not set|Oldest days over");
+  assert.deepEqual(csv[1], ["Rahim", "3", "300.00", "2", "200.00", "100.00", "100.00", "100.00", "0.00", "0.00", "0.00", "60"]);
+  assert.equal(csv[2][0], "(no salesman)");
+  assert.deepEqual(csv[csv.length - 1].slice(0, 5), ["Total", "7", "640.00", "3", "300.00"]);
+  const withSm = pendingCsvRows(rows, { kind: "sales", salesmanOf: nameOf });
+  assert.equal(withSm[0][4], "Salesman");
+  assert.deepEqual(withSm[1].slice(0, 6), ["2026-06-01", "SI-6", "Star Garage", "0501", "Karim", "2026-07-01"]);
+  assert.equal(withSm[withSm.length - 1][10], "640.00");
+  assert.deepEqual(pendingBySalesman([], nameOf), []);
+  assert.equal(pendingFileName("sales", AS_OF, true), "pending-bills-sales-by-salesman-2026-11-30.csv");
 });
