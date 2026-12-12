@@ -18,7 +18,7 @@ import { customerOptions, customerProductHistory } from "./customerHistory.js";
 import { customerProductMatrix, employeeProductMatrix, OTHER_COLUMN } from "./customerMatrix.js";
 import { collectionEntries, collectorsOf, employeeCollection } from "./employeeCollection.js";
 import { employeePerformance } from "./employeePerformance.js";
-import { buildSalesReturnReport, NO_REASON_KEY, VALUE_NOTE_KEY } from "./salesReturnReport.js";
+import { buildSalesReturnReport, NO_REASON_KEY, VALUE_NOTE_KEY } from "./returnReport.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const qf = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toLocaleString("en-US", { maximumFractionDigits: 3 });
@@ -60,7 +60,7 @@ const MARGIN_SORTS = [
   { id: "pct", bill: ["মার্জিন % কম আগে", "Lowest margin % first"], product: ["মার্জিন % কম আগে", "Lowest margin % first"] },
 ];
 const isMarginView = (v) => v === "billMargin" || v === "productMargin";
-// sales return report groupings (salesReturnReport.js)
+// sales return report groupings (returnReport.js)
 const RETURN_GROUPS = [["list", "রিটার্ন ধরে", "By return"], ["product", "প্রোডাক্ট ধরে", "By product"], ["customer", "কাস্টমার ধরে", "By customer"], ["reason", "কারণ ধরে", "By reason"]];
 const STATUS_LABEL = { paid: ["পরিশোধিত", "Paid"], partial: ["আংশিক", "Partial"], unpaid: ["বাকি", "Unpaid"] };
 const TYPE_LABEL = { tax: ["ট্যাক্স ইনভয়েস", "Tax invoice"], regular: ["সাধারণ বিল", "Regular bill"] };
@@ -142,7 +142,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // sales returns of the period by return, product, customer and reason; the same filters as the bills
   const rr = useMemo(() => (rows && !badRange && view === "returns" ? buildSalesReturnReport({ salesInvoices: rows.salesInvoices, salesReturns: rows.extras?.salesReturns || [], products }, filters) : null),
     [rows, products, badRange, view, shopId, from, to, customer, item, brand, category, method, salesman, type, status]); // eslint-disable-line react-hooks/exhaustive-deps
-  const retList = () => (!rr ? [] : retGroup === "product" ? rr.byProduct : retGroup === "customer" ? rr.byCustomer : retGroup === "reason" ? rr.byReason : rr.returns);
+  const retList = () => (!rr ? [] : retGroup === "product" ? rr.byProduct : retGroup === "customer" ? rr.byParty : retGroup === "reason" ? rr.byReason : rr.returns);
   // the salesman picker also lists who took receipts without selling (collectedByName / createdByName)
   const salesmenOpts = useMemo(() => {
     if (!a) return [];
@@ -211,7 +211,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
       }
       return { title: L("সেলস রিটার্ন", "SALES RETURNS"),
         cols: [L("তারিখ", "Date"), L("রিটার্ন নং", "Return No"), L("বিল নং", "Bill No"), L("কাস্টমার", "Customer"), L("কারণ", "Reason"), L("পরিমাণ", "Qty"), ...valueCols], num: [5, 6, 7, 8],
-        rows: retList().map((r) => [fmtDay(r.date), r.no, r.billNo || "-", r.customer || "-", r.reason || "-", r.valueNote ? L("মূল্যের নোট", "Value note") : qf(r.qty), ...money3(r)]),
+        rows: retList().map((r) => [fmtDay(r.date), r.no, r.billNo || "-", r.party || "-", r.reason || "-", r.valueNote ? L("মূল্যের নোট", "Value note") : qf(r.qty), ...money3(r)]),
         foot: [L("মোট", "Total"), countText, "", "", "", qf(tt.qty), ...money3(tt)] };
     }
     if (view === "employeePerformance") {

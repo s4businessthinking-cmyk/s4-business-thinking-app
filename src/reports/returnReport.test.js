@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSalesReturnReport, NO_REASON_KEY, VALUE_NOTE_KEY } from "./salesReturnReport.js";
+import { buildPurchaseReturnReport, buildSalesReturnReport, NO_REASON_KEY, VALUE_NOTE_KEY } from "./returnReport.js";
 
 const S = "s1";
 const products = [
@@ -29,7 +29,7 @@ const F = { shopId: S, from: "2026-11-01", to: "2026-11-30" };
 test("totals are the live returns of the period, the figures the P&L takes off sales", () => {
   const r = buildSalesReturnReport(data, F);
   assert.deepEqual(r.totals, { count: 3, valueNotes: 1, qty: 13, net: 90, vat: 4.5, total: 94.5 });
-  assert.deepEqual(r.returns.map((x) => [x.no, x.billNo, x.customer, x.valueNote, x.qty, x.net, x.vat, x.total]), [
+  assert.deepEqual(r.returns.map((x) => [x.no, x.billNo, x.party, x.valueNote, x.qty, x.net, x.vat, x.total]), [
     ["SR-2", "SI-2", "Star Garage", false, 10, 20, 1, 21],
     ["SR-3", "SI-1", "Al Noor", true, 0, 10, 0.5, 10.5],
     ["SR-1", "SI-1", "Al Noor", false, 3, 60, 3, 63],
@@ -51,7 +51,7 @@ test("by product the return totals are shared by line amount and add up; a value
 
 test("by customer and by reason (reason ignores case; an empty reason is its own row)", () => {
   const r = buildSalesReturnReport(data, F);
-  assert.deepEqual(r.byCustomer.map((x) => [x.name, x.count, x.total]), [["Al Noor", 2, 73.5], ["Star Garage", 1, 21]]);
+  assert.deepEqual(r.byParty.map((x) => [x.name, x.count, x.total]), [["Al Noor", 2, 73.5], ["Star Garage", 1, 21]]);
   assert.deepEqual(r.byReason.map((x) => [x.key, x.reason, x.count, x.qty, x.total]), [["damaged", "Damaged", 2, 13, 84], [NO_REASON_KEY, "", 1, 0, 10.5]]);
 });
 
@@ -66,4 +66,29 @@ test("filters: product lines, customer (name or mobile, on the return or its bil
   // a return whose bill is not live (or not found) only counts without a bill-level filter
   const orphan = { ...data, salesReturns: [ret("SR-7", { invoiceId: "9", total: 5, totalVat: 0, items: [line("p2", 1, 5, 0)] })] };
   assert.deepEqual([buildSalesReturnReport(orphan, F).totals.count, buildSalesReturnReport(orphan, { ...F, method: "cash" }).totals.count], [1, 0]);
+});
+
+// purchase side: the same report over purchase returns, the supplier filter also matching the supplier's bill no
+const pbill = (id, extra) => ({ id, shopId: S, status: "paid", invoiceNo: `PI-${id}`, supplierInvoiceNo: `GULF-${id}`, invoiceDate: "2026-11-01", vendorName: "Gulf Parts", paymentMethod: "cash", createdByName: "Owner", items: [], ...extra });
+const pret = (id, extra) => ({ id, shopId: S, status: "confirmed", returnNo: id, returnDate: "2026-11-10", invoiceId: "1", invoiceNo: "PI-1", supplierInvoiceNo: "GULF-1", partyId: "v1", partyName: "Gulf Parts", reason: "Damaged", ...extra });
+const pdata = {
+  products,
+  purchaseInvoices: [pbill("1"), pbill("2", { vendorName: "Star Supply", supplierInvoiceNo: "ST-77", paymentMethod: "credit", status: "partial", createdByName: "Rafiq" })],
+  purchaseReturns: [
+    pret("PR-1", { total: 31.5, totalVat: 1.5, items: [line("p1", 1, 21, 1), line("p2", 1, 10.5, 0.5)] }),
+    pret("PR-2", { invoiceId: "2", invoiceNo: "PI-2", supplierInvoiceNo: "ST-77", partyId: "v2", partyName: "Star Supply", reason: "Short supply", noteType: "value", total: 4.2, totalVat: 0.2, items: [] }),
+    pret("PR-3", { status: "cancelled", total: 999, totalVat: 0, items: [line("p1", 9, 999, 0)] }),
+  ],
+};
+
+test("purchase returns: totals, by product / supplier / reason, supplier bill no and filters", () => {
+  const r = buildPurchaseReturnReport(pdata, F);
+  assert.deepEqual(r.totals, { count: 2, valueNotes: 1, qty: 2, net: 34, vat: 1.7, total: 35.7 });
+  assert.deepEqual(r.returns.map((x) => [x.no, x.billNo, x.supplierBillNo, x.party, x.total]), [["PR-2", "PI-2", "ST-77", "Star Supply", 4.2], ["PR-1", "PI-1", "GULF-1", "Gulf Parts", 31.5]]);
+  assert.deepEqual(r.byProduct.map((x) => [x.key, x.qty, x.total]), [["p1", 1, 21], ["p2", 1, 10.5], [VALUE_NOTE_KEY, 0, 4.2]]);
+  assert.deepEqual(r.byParty.map((x) => [x.name, x.count, x.total]), [["Gulf Parts", 1, 31.5], ["Star Supply", 1, 4.2]]);
+  assert.deepEqual(r.byReason.map((x) => [x.reason, x.total]), [["Damaged", 31.5], ["Short supply", 4.2]]);
+  assert.deepEqual(buildPurchaseReturnReport(pdata, { ...F, vendor: "st-77" }).returns.map((x) => x.no), ["PR-2"]);
+  assert.deepEqual(buildPurchaseReturnReport(pdata, { ...F, user: "Owner" }).returns.map((x) => x.no), ["PR-1"]);
+  assert.deepEqual(buildPurchaseReturnReport(pdata, { ...F, item: "filter" }).totals, { count: 1, valueNotes: 0, qty: 1, net: 20, vat: 1, total: 21 });
 });
