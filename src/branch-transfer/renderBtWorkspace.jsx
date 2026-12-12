@@ -6,7 +6,7 @@ import { statusLabel } from "./branchTransferDomain.js";
 import { canManageBranchTransfer } from "./branchTransferService.js";
 import DateField from "../components/DateField.jsx";
 
-export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, branches, busy, canInvoiceRow, canReceiveRow, canReceiveTransfer, canSendTransfer, canDelete = false, canPrint = false, changeStatus, completed, createInvoice, createTransfer, deleteTransfer, dirtyRef, discrepancies, filtered, fitH, from, homeShopId = "", incomingList, invoiceRows, isOwner, kpiRows, lang, mainStock, mobile, openDetail, openNew, peerOnly = false, printTransfer, products, receiveWindow, reload, rootRef, search, section, selId, setFrom, setReceiving, setSearch, setSection, setStatusFilter, setTo, shellTitle, shopStock, statusFilter, stockBranchIds, stockRows, t, team, to, toast, totalValue, transfers, vendors, view, visibleTransfers, waiting }) {
+export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, branches, busy, byBranch = [], canInvoiceRow, canSeeCost = false, exportList, listTot, printList, canReceiveRow, canReceiveTransfer, canSendTransfer, canDelete = false, canPrint = false, changeStatus, completed, createInvoice, createTransfer, deleteTransfer, dirtyRef, discrepancies, filtered, fitH, from, homeShopId = "", incomingList, invoiceRows, isOwner, kpiRows, lang, mainStock, mobile, openDetail, openNew, peerOnly = false, printTransfer, products, receiveWindow, reload, rootRef, search, section, selId, setFrom, setReceiving, setSearch, setSection, setStatusFilter, setTo, shellTitle, shopStock, statusFilter, stockBranchIds, stockRows, t, team, to, toast, totalValue, transfers, vendors, view, visibleTransfers, waiting }) {
   const canOpenNew = canSendTransfer || (canReceiveTransfer && allowPeer);
   if (view === "new" && canOpenNew) {
   return (
@@ -51,6 +51,8 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
           <button type="button"className={`pm-btn-secondary${section === "stock" ? " is-active" : ""}`} onClick={() => setSection("stock")}> {t.stock}</button>
         </div>
         <span className="si-toolbar-gap" />
+        {section !== "stock" && canPrint && <button type="button"className="pm-btn-secondary"onClick={printList} disabled={!filtered.length}>{L("প্রিন্ট", "Print")}</button>}
+        {section !== "stock" && canPrint && <button type="button"className="pm-btn-secondary"onClick={exportList} disabled={!filtered.length}>Excel</button>}
         <button type="button"className="pm-btn-secondary"disabled={busy} onClick={reload}> {t.refresh}</button>
       </div>
 
@@ -63,8 +65,15 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
             <div className="si-kpi"><span>{t.waitingReceive}</span><b style={{ color: "#d97706" }}>{waiting}</b></div>
             <div className="si-kpi"><span>{t.discrepancy}</span><b style={{ color: "#dc2626" }}>{discrepancies}</b></div>
             <div className="si-kpi"><span>{t.completed}</span><b style={{ color: "#15803d" }}>{completed}</b></div>
-            <div className="si-kpi"><span>{t.totalValue}</span><b>{f2(totalValue)}</b></div>
+            {canSeeCost && <div className="si-kpi"><span>{t.totalValue}</span><b>{f2(totalValue)}</b></div>}
       </div>
+          {byBranch.length > 0 && (
+            <div className="si-hint" style={{ padding: "2px 6px", display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
+              {byBranch.map((g) => (
+                <span key={g.branch}><b>{g.branch}</b> {L(`${g.count}টি`, `${g.count}×`)} · {t.sent} {fq(g.sent)} · {t.received} {fq(g.accepted)}{g.remaining > 0 ? ` · ${t.remaining} ${fq(g.remaining)}` : ""}{canSeeCost ? ` · ${f2(g.value)}` : ""}</span>
+              ))}
+            </div>
+          )}
           <div className="si-filters">
             <div className="si-search">
               <input className="pm-input"value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t.searchPlaceholder} />
@@ -82,7 +91,7 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
               {mobile ? filtered.map((transfer) => (
                 <button key={transfer.id} type="button"className="si-mrow"onClick={() => openDetail(transfer)} style={transfer.status === "cancelled" ? { opacity: 0.6 } : undefined}>
                   <div className="si-mrow-top"><span style={{ color: BT_ACCENT }}>{transfer.transferNo}</span><StatusBadge status={transfer.status} lang={lang} /></div>
-                  <div className="si-mrow-sub"><span>{fmtDay(transferSentDate(transfer))} · {transfer.branchName}</span><b>{f2(transferTotalValue(transfer))}</b></div>
+                  <div className="si-mrow-sub"><span>{fmtDay(transferSentDate(transfer))} · {transfer.branchName}</span>{canSeeCost && <b>{f2(transferTotalValue(transfer))}</b>}</div>
                   <div className="si-mrow-sub">
                     <span>{transfer.receiverName || "—"}</span>
                     {TransferRemaining(transfer) > 0 && transfer.status !== "cancelled" && <span className="si-due">{t.remaining} {fq(TransferRemaining(transfer))}</span>}
@@ -99,7 +108,7 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
                     <th style={{ width: 64 }} className="si-num">{t.sent}</th>
                     <th style={{ width: 64 }} className="si-num">{t.received}</th>
                     <th style={{ width: 64 }} className="si-num">{t.remaining}</th>
-                    <th style={{ width: 90 }} className="si-num">{L("মূল্য", "Value")}</th>
+                    {canSeeCost && <th style={{ width: 90 }} className="si-num">{L("মূল্য", "Value")}</th>}
                     <th style={{ width: 120 }} className="si-center">{L("অবস্থা", "Status")}</th>
                     <th style={{ width: 84 }} />
                   </tr></thead>
@@ -116,7 +125,7 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
                           <td className="si-num">{fq(sentQty(transfer))}</td>
                           <td className="si-num"style={{ color: "#15803d" }}>{fq(acceptedQty(transfer))}</td>
                           <td className="si-num si-strong"style={left > 0 && transfer.status !== "cancelled" ? { color: "#d97706" } : undefined}>{fq(left)}</td>
-                          <td className="si-num">{f2(transferTotalValue(transfer))}</td>
+                          {canSeeCost && <td className="si-num">{f2(transferTotalValue(transfer))}</td>}
                           <td className="si-center"><StatusBadge status={transfer.status} lang={lang} /></td>
                           <td className="si-center"style={{ padding: "1px 2px" }}>
                             {canReceiveRow(transfer) && <button type="button"className="pm-btn-secondary"style={{ minHeight: 17, padding: "0 6px" }} disabled={busy} onClick={(e) => { e.stopPropagation(); setReceiving(transfer); }}> {t.receive}</button>}
@@ -125,6 +134,17 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
                       );
                     })}
                   </tbody>
+                  <tfoot>
+                    <tr className="si-strong">
+                      <td colSpan={4}>{L(`মোট · ${listTot.liveCount}টি`, `Total · ${listTot.liveCount} transfer${listTot.liveCount === 1 ? "" : "s"}`)}</td>
+                      <td>{listTot.open ? L(`${listTot.open}টি চলমান`, `${listTot.open} still open`) : ""}{listTot.damaged > 0 ? ` · ${L("নষ্ট", "Damaged")} ${fq(listTot.damaged)}` : ""}</td>
+                      <td className="si-num">{fq(listTot.sent)}</td>
+                      <td className="si-num">{fq(listTot.accepted)}</td>
+                      <td className="si-num">{fq(listTot.remaining)}</td>
+                      {canSeeCost && <td className="si-num">{f2(listTot.value)}</td>}
+                      <td colSpan={2} />
+                    </tr>
+                  </tfoot>
                 </table>
               )}
               {!filtered.length && (

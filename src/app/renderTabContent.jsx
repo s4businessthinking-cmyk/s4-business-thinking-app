@@ -717,7 +717,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           shopId={shopId} user={user} profile={profile}
           team={team} products={products} vendors={vendors} shop={localShop}
           settings={branchTransferSettings} toast={toast}
-          leaveGuard={billLeaveGuard}
+          leaveGuard={billLeaveGuard} canSeeCost={canSeeProductCost}
         />
       )}
 

@@ -44,6 +44,9 @@ import { BranchStockView } from "./BtBranchStockView.jsx";
 import { SkinShell, StatusBadge, itemSummary } from "./btShared.jsx";
 import { renderBtWorkspace } from "./renderBtWorkspace.jsx";
 import { useBtWorkspaceActions } from "./useBtWorkspaceActions.js";
+import { transferCsvRows, transferFileName, transferListTotals, transferRow, transfersByBranch } from "./transferList.js";
+import { saveTextFile } from "../utils/saveTextFile.js";
+import { csvText } from "../reports/vatExport.js";
 
 // Base-unit quantity sold from each branch, keyed "branchId|productId".
 export function branchSalesMap(products, salesInvoices, deliveryNotes, shopId) {
@@ -219,7 +222,7 @@ const OPEN_STATUSES = ["draft", "requested", "packed", "dispatched", "in_transit
 const RECEIVABLE_STATUSES = ["dispatched", "in_transit", "partially_received", "discrepancy"];
 const isReceivable = (transfer) => RECEIVABLE_STATUSES.includes(transfer?.status) && TransferRemaining(transfer) > 0;
 
-export function BranchTransferWorkspace({ lang, shopId, user, profile, team, products, vendors = [], shop, settings, toast, leaveGuard = null }) {
+export function BranchTransferWorkspace({ lang, shopId, user, profile, team, products, vendors = [], shop, settings, toast, leaveGuard = null, canSeeCost = false }) {
   const t = bt(lang);
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
@@ -329,6 +332,30 @@ export function BranchTransferWorkspace({ lang, shopId, user, profile, team, pro
   const completed = kpiRows.filter((transfer) => transfer.status === "received").length;
   const totalValue = kpiRows.reduce((sum, transfer) => sum + transferTotalValue(transfer), 0);
 
+  // list report of the shown transfers: quantities, value sent (only with cost permission) and the same by branch (transferList.js)
+  const listRows = filtered.map((transfer) => ({ doc: transfer, ...transferRow(transfer) }));
+  const listTot = transferListTotals(listRows);
+  const byBranch = transfersByBranch(listRows);
+  const statusText = statusFilter === "open" ? L("চলমান (শেষ হয়নি)", "Open (not finished)") : statusFilter ? statusLabel(statusFilter, lang) : "";
+  const printList = () => {
+    const num = (label) => ({ label, align: "right" });
+    printWithSettings(generateStatementHTML({
+      shopName: shop?.companyName || "", title: L("ব্রাঞ্চ ট্রান্সফার - তালিকা", "BRANCH TRANSFERS - LIST"),
+      subtitle: from || to ? `${from ? fmtDay(from) : L("শুরু", "Start")} - ${to ? fmtDay(to) : L("আজ", "Today")}` : L("সব তারিখ", "All dates"),
+      partyLine: [section === "incoming" && t.incoming, statusText && `${L("অবস্থা", "Status")}: ${statusText}`, search.trim() && `${L("খোঁজ", "Search")}: ${search.trim()}`].filter(Boolean).join(" · "),
+      cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("কোথা থেকে", "From") }, { label: t.branch }, { label: t.assignedTo }, { label: L("পণ্য", "Items") },
+        num(t.sent), num(t.received), num(L("নষ্ট", "Damaged")), num(t.remaining), ...(canSeeCost ? [num(L("মূল্য", "Value"))] : []), { label: L("অবস্থা", "Status") }],
+      rows: listRows.map((r) => [fmtDay(transferSentDate(r.doc)), r.doc.transferNo || "", r.from, r.to, r.doc.receiverName || "", itemSummary(r.doc),
+        fq(r.sent), fq(r.accepted), fq(r.damaged), fq(r.remaining), ...(canSeeCost ? [f2(r.value)] : []), statusLabel(r.doc.status, lang)]),
+      foot: [L("মোট", "Total"), L(`${listTot.liveCount}টি`, `${listTot.liveCount} transfer${listTot.liveCount === 1 ? "" : "s"}`), "", "", "", listTot.open ? L(`${listTot.open}টি চলমান`, `${listTot.open} still open`) : "",
+        fq(listTot.sent), fq(listTot.accepted), fq(listTot.damaged), fq(listTot.remaining), ...(canSeeCost ? [f2(listTot.value)] : []), ""],
+      summaryLines: byBranch.map((g) => `${g.branch}: ${L(`${g.count}টি`, `${g.count} transfer${g.count === 1 ? "" : "s"}`)} · ${t.sent} ${fq(g.sent)} · ${t.received} ${fq(g.accepted)} · ${t.remaining} ${fq(g.remaining)}${canSeeCost ? ` · ${f2(g.value)}` : ""}`),
+    }), { lang });
+  };
+  const exportList = async () => {
+    try { await saveTextFile(transferFileName(from, to), csvText(transferCsvRows(listRows, { statusName: (s) => statusLabel(s, "en"), withValue: canSeeCost }))); } catch { /* the save dialog was closed */ }
+  };
+
   const assignedBranchIds = useMemo(
     () => [...new Set(visibleTransfers.map((transfer) => transfer.branchId))],
     [visibleTransfers]
@@ -345,7 +372,7 @@ export function BranchTransferWorkspace({ lang, shopId, user, profile, team, pro
 
   const allowPeer = settings?.companyFilePerBranch !== false;
   return renderBtWorkspace({
-    L, actor, allowPeer, backToList, branches, busy, canInvoiceRow, canReceiveRow, canReceiveTransfer, canSendTransfer, canDelete, canPrint, changeStatus, completed, createInvoice, createTransfer, deleteTransfer, dirtyRef, discrepancies, filtered, fitH, from, homeShopId: shopId, incomingList, invoiceRows, isOwner, kpiRows, lang, mainStock, mobile, openDetail, openNew, peerOnly: !canSendTransfer && canReceiveTransfer, printTransfer, products, receiveWindow, reload, rootRef, search, section, selId, setFrom, setReceiving, setSearch, setSection, setStatusFilter, setTo, shellTitle, shopStock, statusFilter, stockBranchIds, stockRows, t, team, to, toast, totalValue, transfers, vendors, view, visibleTransfers, waiting,
+    L, actor, allowPeer, backToList, branches, busy, byBranch, canInvoiceRow, canSeeCost, exportList, listTot, printList, canReceiveRow, canReceiveTransfer, canSendTransfer, canDelete, canPrint, changeStatus, completed, createInvoice, createTransfer, deleteTransfer, dirtyRef, discrepancies, filtered, fitH, from, homeShopId: shopId, incomingList, invoiceRows, isOwner, kpiRows, lang, mainStock, mobile, openDetail, openNew, peerOnly: !canSendTransfer && canReceiveTransfer, printTransfer, products, receiveWindow, reload, rootRef, search, section, selId, setFrom, setReceiving, setSearch, setSection, setStatusFilter, setTo, shellTitle, shopStock, statusFilter, stockBranchIds, stockRows, t, team, to, toast, totalValue, transfers, vendors, view, visibleTransfers, waiting,
   });
 }
 
