@@ -1,3 +1,5 @@
+import { isAdvanceRefund } from "./returnApplied.js";
+
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 export const RETURN_KINDS = {
@@ -29,7 +31,7 @@ export function returnedQtyByLine(returns, invoiceId, exceptId = null) {
 }
 
 /** Refund left on the party as an advance (refundMode "advance"): no cash has moved yet. Records without the field were paid. */
-export const isAdvanceRefund = (r) => r?.refundMode === "advance";
+export { isAdvanceRefund };
 
 // Credit/debit notes shown in the party ledger next to receipts/payments.
 // Refund-only notes still appear (audit) but settle amount stays appliedToInvoice so AR/AP is not skewed.

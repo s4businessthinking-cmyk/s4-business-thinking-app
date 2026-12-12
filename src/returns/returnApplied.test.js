@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { billMoney, sumApplied } from "./returnApplied.js";
+import { billMoney, isAdvanceRefund, sumApplied } from "./returnApplied.js";
+import { isAdvanceRefund as domainIsAdvance } from "./returnsDomain.js";
 
 test("sumApplied prefers appliedAllocations over source invoiceId", () => {
   const rets = [
@@ -26,4 +27,10 @@ test("billMoney: a credit bill with a return taken off it has no money received"
   // a receipt of 10 later: amountPaid 19 -> 10 money, 9 credit
   assert.deepEqual(billMoney({ ...inv, amountPaid: 19, balanceDue: 26 }, [{ invoiceId: "si2", appliedToInvoice: 9 }]), { paid: 10, credit: 9, balance: 26 });
   assert.deepEqual(billMoney({ id: "c", amountPaid: 30, balanceDue: 0 }, []), { paid: 30, credit: 0, balance: 0 });
+});
+
+test("isAdvanceRefund: an advance saved in capitals by an earlier build still counts; other modes do not", () => {
+  assert.deepEqual(["advance", "ADVANCE", "Advance"].map((refundMode) => isAdvanceRefund({ refundMode })), [true, true, true]);
+  assert.deepEqual([isAdvanceRefund({ refundMode: "paid" }), isAdvanceRefund({ refundMode: "PAID" }), isAdvanceRefund({}), isAdvanceRefund(null)], [false, false, false, false]);
+  assert.equal(domainIsAdvance, isAdvanceRefund);
 });

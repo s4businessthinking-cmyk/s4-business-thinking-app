@@ -114,3 +114,12 @@ test("cross-bill appliedAllocations do not count as cash on the settled bill (sa
   assert.equal(m.cashOnPurch, 420);
   assert.equal(m.paymentsOut, 0);
 });
+
+test("an advance saved in capitals (ADVANCE) also counts 0 in money in/out and is not a bank line", () => {
+  const d = advance();
+  d.salesReturns[0] = { ...d.salesReturns[0], refundMode: "ADVANCE" };
+  d.purchaseReturns[0] = { ...d.purchaseReturns[0], refundMode: "ADVANCE" };
+  const m = money(d, "2026-10-01", "2026-10-31");
+  assert.deepEqual([m.refundsPaid, m.refundsReceived, m.moneyIn, m.moneyOut], [0, 0, 210, 420]);
+  assert.deepEqual(bank(d), []);
+});

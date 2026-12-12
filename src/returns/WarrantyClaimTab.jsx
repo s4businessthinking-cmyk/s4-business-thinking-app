@@ -19,7 +19,7 @@ import {
   warrantyReasonLabel, warrantyStatusLabel, warrantyWindow, ymd,
 } from "./warrantyClaim.js";
 import { customerSettleLabel, hasCustomerSettle } from "./warrantyCustomerSettle.js";
-import { RETURN_KINDS } from "./returnsDomain.js";
+import { RETURN_KINDS, isAdvanceRefund } from "./returnsDomain.js";
 import { saveReturn } from "./returnsPost.js";
 import { claimLinkedReturn, claimStockConflict, warrantyReturnLines, warrantyReturnLink, warrantyVendorBills } from "./warrantyMoney.js";
 import { hasVendorSettle, vendorSettleLabel } from "./warrantyVendorSettle.js";
@@ -1284,7 +1284,7 @@ export default function WarrantyClaimTab({
                       <b>{L("সেলস রিটার্ন", "Sales Return")} {linked.returnNo}</b>
                       {` · ${Number(linked.total || 0).toFixed(2)}`}
                       {Number(linked.refundAmount || 0) > 0.009
-                        ? (linked.refundMode === "advance"
+                        ? (isAdvanceRefund(linked)
                           ? ` · ${L("অগ্রিম", "advance")} ${Number(linked.refundAmount).toFixed(2)}`
                           : ` · ${L("ফেরত", "refund")} ${Number(linked.refundAmount).toFixed(2)}${linked.refundVoucherNo ? ` (${linked.refundVoucherNo})` : ""}`)
                         : ""}
@@ -1361,7 +1361,7 @@ export default function WarrantyClaimTab({
                       <b>{L("পারচেজ রিটার্ন", "Purchase Return")} {linked.returnNo}</b>
                       {` · ${linked.supplierInvoiceNo || linked.invoiceNo || ""} · ${Number(linked.total || 0).toFixed(2)}`}
                       {Number(linked.refundAmount || 0) > 0.009
-                        ? (linked.refundMode === "advance"
+                        ? (isAdvanceRefund(linked)
                           ? ` · ${L("অগ্রিম", "advance")} ${Number(linked.refundAmount).toFixed(2)}`
                           : ` · ${L("পাওয়া", "received")} ${Number(linked.refundAmount).toFixed(2)}${linked.refundVoucherNo ? ` (${linked.refundVoucherNo})` : ""}`)
                         : ""}

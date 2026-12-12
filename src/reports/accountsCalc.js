@@ -7,7 +7,7 @@ import { averageCosts } from "./averageCost.js";
 import { fifoPeriod, fifoRun } from "./stockValuation.js";
 import { n, dayOf, inRange, filterLive, liveSalesOf, livePurchasesOf, liveReturnsOf, r2 } from "./reportFilters.js";
 import { hasConvertCost } from "../returns/stockConvert.js";
-import { sumApplied } from "../returns/returnApplied.js";
+import { isAdvanceRefund, sumApplied } from "../returns/returnApplied.js";
 
 export { r2 } from "./reportFilters.js";
 
@@ -108,11 +108,11 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
   // A refund kept as an advance (refundMode "advance") moved no money. One paid out later (refundPaidDate, set with its
   // voucher by returnsPost.js payReturnAdvance) counts on its voucher's date, or the payout date if that voucher is gone;
   // every other refund counts on the return date, as before.
-  const paidLater = (r) => !!r.refundPaidDate && r.refundMode !== "advance";
+  const paidLater = (r) => !!r.refundPaidDate && !isAdvanceRefund(r);
   const refundsOf = (retIn, allRet, vouchers, dateKey) => {
     const byId = new Map(vouchers.map((v) => [v.id, v]));
     const paidOutDay = (r) => dayOf(byId.get(r.refundVoucherId)?.[dateKey] || r.refundPaidDate);
-    return retIn.filter((r) => r.refundMode !== "advance" && !paidLater(r)).reduce((t, r) => t + n(r.refundAmount), 0)
+    return retIn.filter((r) => !isAdvanceRefund(r) && !paidLater(r)).reduce((t, r) => t + n(r.refundAmount), 0)
       + allRet.filter((r) => paidLater(r) && inRange(paidOutDay(r), from, to)).reduce((t, r) => t + n(r.refundAmount), 0);
   };
   const refundsPaid = refundsOf(salesRetIn, salesRet, receipts, "receiptDate");

@@ -1,4 +1,4 @@
-import { sumApplied } from "../returns/returnApplied.js";
+import { isAdvanceRefund, sumApplied } from "../returns/returnApplied.js";
 
 const num = (v) => parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
 export const r2 = (v) => Math.round((num(v) + Number.EPSILON) * 100) / 100;
@@ -55,13 +55,13 @@ export function collectBankTransactions(data, shopId) {
   const liveReceiptIds = new Set(receipts.map((v) => v.id));
   const livePaymentIds = new Set(payments.map((v) => v.id));
   salesRet.forEach((r) => {
-    if (r.refundMode === "advance") return;
+    if (isAdvanceRefund(r)) return;
     if (r.refundVoucherId && liveReceiptIds.has(r.refundVoucherId)) return;
     push({ col: "salesReturns", id: r.id, dir: "out", method: r.refundMethod, amount: r.refundAmount, no: r.returnNo, party: r.partyName || "",
       date: day(r.returnDate), ref: r.invoiceNo || "" });
   });
   purchRet.forEach((r) => {
-    if (r.refundMode === "advance") return;
+    if (isAdvanceRefund(r)) return;
     if (r.refundVoucherId && livePaymentIds.has(r.refundVoucherId)) return;
     push({ col: "purchaseReturns", id: r.id, dir: "in", method: r.refundMethod, amount: r.refundAmount, no: r.returnNo, party: r.partyName || "",
       date: day(r.returnDate), ref: r.supplierInvoiceNo || r.invoiceNo || "" });

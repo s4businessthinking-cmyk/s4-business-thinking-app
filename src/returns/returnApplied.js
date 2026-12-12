@@ -3,6 +3,9 @@
 
 const n = (v) => parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
 
+/** A refund kept on the party as an advance (not paid yet). Compared without case: an earlier build saved "ADVANCE". */
+export const isAdvanceRefund = (r) => String(r?.refundMode || "").toLowerCase() === "advance";
+
 /**
  * Sum of return credit applied to invoice `id`.
  * When appliedAllocations is set, only those lines count (may target a different bill than invoiceId).

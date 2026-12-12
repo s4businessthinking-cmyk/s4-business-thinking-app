@@ -53,7 +53,7 @@ export function buildReturnCore({
 }) {
   const K = RETURN_KINDS[kind];
   const refundNow = settlement.refundAmount;
-  const advance = refundMode === "advance" && refundNow > 0.009;
+  const advance = isAdvanceRefund({ refundMode }) && refundNow > 0.009;
   return {
     shopId, returnNo, returnDate, kind,
     invoiceId: bill.id, invoiceNo: bill.invoiceNo || "", supplierInvoiceNo: bill.supplierInvoiceNo || "", invoiceDate: bill.invoiceDate || "",

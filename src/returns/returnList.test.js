@@ -31,3 +31,8 @@ test("totals leave cancelled returns out; CSV rows", () => {
   assert.deepEqual(csv[6], ["Total", "4 return(s)", "", "", "", "10", "260.00", "13.00", "273.00", "166.00", "65.00", "42.00", ""]);
   assert.equal(returnListFileName("purchase", "2026-12-01", ""), "purchase-returns-2026-12-01_today.csv");
 });
+
+test("a refund kept as an advance but saved in capitals is still an advance in the list", () => {
+  const r = returnSettlement({ total: 42, totalVat: 2, items: [{ qty: 1 }], appliedToInvoice: 0, refundAmount: 42, refundMode: "ADVANCE" });
+  assert.deepEqual([r.refunded, r.advance], [0, 42]);
+});

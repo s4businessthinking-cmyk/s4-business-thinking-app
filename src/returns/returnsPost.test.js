@@ -19,6 +19,8 @@ const STUBS = {
       if (globalThis.__failCreate === c) throw new Error("create failed: " + c);
       const id = data.id || c + "-" + (col(c).size + 1);
       const rec = clone({ ...data, id });
+      // an earlier build's store wrote a return's refundMode in capitals
+      if (globalThis.__capsRefundMode && rec.refundMode) rec.refundMode = rec.refundMode.toUpperCase();
       col(c).set(id, rec);
       return { documentId: id, data: clone(rec) };
     }
@@ -151,6 +153,7 @@ const freshStore = () => {
   globalThis.__store = new Map([["salesInvoices", new Map([["si1", JSON.parse(JSON.stringify(si))]])]]);
   globalThis.__serial = 0;
   globalThis.__failCreate = null;
+  globalThis.__capsRefundMode = false;
 };
 const ctx = { kind: "sales", shopId: "S1", user, profile, isOwner: true, invoices: [si] };
 const stored = (c, id) => globalThis.__store.get(c)?.get(id);
@@ -336,4 +339,18 @@ test("convert on a partly paid bill: only the 115 refund moves, the 75 applied t
   const billCash = (p) => p.postings.filter((x) => x.no === "SI-1" && x.type === "saleReceipt").reduce((t, x) => t + x.dr, 0);
   assert.equal(billCash(after), billCash(before));
   assert.equal(partyReturnCredit([doc], "c1", "Star"), 115);
+});
+
+test("advance stored as ADVANCE (an earlier build's capitals) still makes no refund voucher", async () => {
+  freshStore();
+  globalThis.__capsRefundMode = true;
+  const { saved } = await saveReturn(ctx, { ...saveArgs(2), refundMode: "advance" });
+  assert.equal(stored("salesReturns", saved.id).refundMode, "ADVANCE");
+  assert.deepEqual([saved.refundAmount, saved.refundMethod, saved.refundVoucherId], [115, "", null]);
+  assert.equal(globalThis.__store.has("salesReceipts"), false);
+  // and a caller passing the capital word gets an advance too
+  freshStore();
+  const second = (await saveReturn(ctx, { ...saveArgs(2), refundMode: "ADVANCE" })).saved;
+  assert.deepEqual([second.refundMode, second.refundVoucherId], ["advance", null]);
+  assert.equal(globalThis.__store.has("salesReceipts"), false);
 });

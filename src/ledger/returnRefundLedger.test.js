@@ -89,3 +89,14 @@ test("party statement rows: old returns unchanged, an advance carries its credit
   ], "purchase");
   assert.deepEqual(adv.map((v) => [v.amount, v.typeLabel, v.allocations[0].amount]), [[84, "Debit Note (Advance)", 20]]);
 });
+
+test("an advance saved in capitals (ADVANCE) posts no cash either, and the statement still shows it as an advance", () => {
+  const data = advanceData();
+  data.salesReturns[0] = { ...data.salesReturns[0], refundMode: "ADVANCE" };
+  data.purchaseReturns[0] = { ...data.purchaseReturns[0], refundMode: "ADVANCE" };
+  const caps = buildGlobalLedger(data, ledgerOpts).postings;
+  assert.equal(refundLines(caps), "");
+  assert.deepEqual(nonZero(caps), nonZero(buildGlobalLedger(advanceData(), ledgerOpts).postings));
+  const adv = returnsAsLedgerVouchers([{ ...data.purchaseReturns[0], appliedToInvoice: 20, refundAmount: 64 }], "purchase");
+  assert.deepEqual(adv.map((v) => [v.amount, v.typeLabel]), [[84, "Debit Note (Advance)"]]);
+});
