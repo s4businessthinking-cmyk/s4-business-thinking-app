@@ -174,3 +174,10 @@ test("location wise purchases: the bill's godown and a location filter that retu
   assert.deepEqual([f.kpi.count, f.kpi.net, f.kpi.returnsTotal], [1, 200, 0]);
   assert.deepEqual(f.byLocationProduct.map((r) => [r.code, r.net]), [["F-100", 120], ["B-200", 80]]);
 });
+
+test("area performance for purchases: the supplier master's area and an area filter", () => {
+  const vendors = [{ id: "v1", vendorName: "Gulf Traders", area: "Al Quoz" }, { id: "v2", vendorName: "Star Parts" }];
+  const a = buildPurchaseAnalytics({ ...data, vendors }, NOV);
+  assert.deepEqual(a.byArea.map((r) => [r.key, r.suppliers, r.net, r.returns, r.netPurchases]), [["-", 1, 380, 42, 340], ["al quoz", 1, 200, 0, 200]]);
+  assert.deepEqual(buildPurchaseAnalytics({ ...data, vendors }, { ...NOV, area: "al quoz" }).invoices.map((i) => i.no), ["PI-1"]);
+});

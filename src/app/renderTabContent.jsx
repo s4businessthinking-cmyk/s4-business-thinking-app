@@ -669,12 +669,12 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="reorderAlerts"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"স্টক কম / রি-অর্ডার লক করা":"Low Stock / Reorder is locked")}
       {tab==="salesAnalytics"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
         <SalesAnalyticsReport lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
-          canPrint={isOwner||can("printAccounts")} canSeeCost={isOwner||!!canSeeProductCost} stockLocations={localShop?.stockLocations} onOpenInvoice={(isOwner||can("manageSales")) ? (id)=>{ setGlobalOpenSalesInvoiceId(id); setTabState("sales"); } : undefined} />
+          canPrint={isOwner||can("printAccounts")} canSeeCost={isOwner||!!canSeeProductCost} stockLocations={localShop?.stockLocations} customers={customers} onOpenInvoice={(isOwner||can("manageSales")) ? (id)=>{ setGlobalOpenSalesInvoiceId(id); setTabState("sales"); } : undefined} />
       )}
       {tab==="salesAnalytics"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"সেলস অ্যানালিটিক্স লক করা":"Sales Analytics is locked")}
       {tab==="purchaseAnalytics"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
         <PurchaseAnalyticsReport lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
-          canPrint={isOwner||can("printAccounts")} canSeeCost={isOwner||!!canSeeProductCost} stockLocations={localShop?.stockLocations} onOpenInvoice={(isOwner||can("managePurchase")) ? (id)=>{ setGlobalOpenPurchaseInvoiceId(id); setTabState("purchase"); } : undefined} />
+          canPrint={isOwner||can("printAccounts")} canSeeCost={isOwner||!!canSeeProductCost} stockLocations={localShop?.stockLocations} vendors={vendors} onOpenInvoice={(isOwner||can("managePurchase")) ? (id)=>{ setGlobalOpenPurchaseInvoiceId(id); setTabState("purchase"); } : undefined} />
       )}
       {tab==="purchaseAnalytics"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"পারচেজ অ্যানালিটিক্স লক করা":"Purchase Analytics is locked")}
       {tab==="serialRegistry"&&((isOwner&&ownerUnlocked)||(!isOwner&&(can("manageReturns")||can("stockAdjust"))))&&(

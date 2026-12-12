@@ -8,6 +8,7 @@ import { n, r2, dayOf, inRange, liveSalesOf, livePurchasesOf, liveReturnsOf } fr
 import { itemBaseQty } from "../inventory/unitConversion.js";
 import { locationOf, payStatus, salesmanOf } from "./salesAnalytics.js";
 import { enteredBy, payStatus as purchasePayStatus } from "./purchaseAnalytics.js";
+import { partyAreaLookup } from "./partyArea.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
@@ -102,41 +103,45 @@ function buildReturnReport(returnDocs, bills, opts) {
 }
 
 /**
- * Sales returns. data: { salesReturns, salesInvoices, products }.
- * filters: as buildSalesAnalytics { shopId, from, to, customer, item, brand, category, productGroup, method, salesman, type, status, location }
+ * Sales returns. data: { salesReturns, salesInvoices, products, customers }.
+ * filters: as buildSalesAnalytics { shopId, from, to, customer, item, brand, category, productGroup, method, salesman, type, status, location, area }
  * -> { returns: [{ id, date, no, invoiceId, billNo, party, reason, valueNote, qty, net, vat, total }],
  *      byProduct: [{ key, code, name, brand, count, qty, net, vat, total }], byParty: [{ key, name, count, ... }],
  *      byReason: [{ key, reason, count, ... }], totals: { count, valueNotes, qty, net, vat, total }, lineFilter }
  * Rows are sorted by total, largest first; returns newest first.
  */
 export function buildSalesReturnReport(data, filters = {}) {
-  const { customer = "", method = "", salesman = "", type = "", status = "", location = "" } = filters;
+  const { customer = "", method = "", salesman = "", type = "", status = "", location = "", area = "" } = filters;
+  const areaOf = partyAreaLookup(data?.customers);
   const custQ = lc(customer);
   const custMatches = (name, mobile) => !custQ || lc(name).includes(custQ) || lc(mobile).includes(custQ);
   return buildReturnReport(data?.salesReturns, liveSalesOf(data?.salesInvoices, filters.shopId || ""), {
     ...filters, products: data?.products,
     partyMatches: (ret, bill) => custMatches(ret.partyName, ret.partyMobile) || !!(bill && custMatches(bill.customerName, bill.customerMobile)),
-    billFilter: !!(method || salesman || type || status || location),
-    billMatches: (inv) => (!method || inv.paymentMethod === method) && (!salesman || salesmanOf(inv) === salesman) && (!type || inv.invoiceType === type) && (!status || payStatus(inv) === status) && (!location || locationOf(inv) === location),
+    billFilter: !!(method || salesman || type || status || location || area),
+    billMatches: (inv) => (!method || inv.paymentMethod === method) && (!salesman || salesmanOf(inv) === salesman) && (!type || inv.invoiceType === type) && (!status || payStatus(inv) === status) && (!location || locationOf(inv) === location)
+      && (!area || areaOf(inv.customerId, inv.customerMobile).key === area),
     partyOfBill: (bill) => bill?.customerName,
   });
 }
 
 /**
- * Purchase returns. data: { purchaseReturns, purchaseInvoices, products }.
- * filters: as buildPurchaseAnalytics { shopId, from, to, vendor, item, brand, category, productGroup, method, user, status, location }
+ * Purchase returns. data: { purchaseReturns, purchaseInvoices, products, vendors }.
+ * filters: as buildPurchaseAnalytics { shopId, from, to, vendor, item, brand, category, productGroup, method, user, status, location, area }
  *   vendor: supplier name / mobile / supplier bill no. -> the same shape as buildSalesReturnReport, each return also
  *   carrying supplierBillNo.
  */
 export function buildPurchaseReturnReport(data, filters = {}) {
-  const { vendor = "", method = "", user = "", status = "", location = "" } = filters;
+  const { vendor = "", method = "", user = "", status = "", location = "", area = "" } = filters;
+  const areaOf = partyAreaLookup(data?.vendors);
   const vendQ = lc(vendor);
   const vendMatches = (...fields) => !vendQ || fields.some((v) => lc(v).includes(vendQ));
   return buildReturnReport(data?.purchaseReturns, livePurchasesOf(data?.purchaseInvoices, filters.shopId || ""), {
     ...filters, products: data?.products,
     partyMatches: (ret, bill) => vendMatches(ret.partyName, ret.partyMobile, ret.supplierInvoiceNo) || !!(bill && vendMatches(bill.vendorName, bill.vendorMobile, bill.supplierInvoiceNo)),
-    billFilter: !!(method || user || status || location),
-    billMatches: (inv) => (!method || inv.paymentMethod === method) && (!user || enteredBy(inv) === user) && (!status || purchasePayStatus(inv) === status) && (!location || locationOf(inv) === location),
+    billFilter: !!(method || user || status || location || area),
+    billMatches: (inv) => (!method || inv.paymentMethod === method) && (!user || enteredBy(inv) === user) && (!status || purchasePayStatus(inv) === status) && (!location || locationOf(inv) === location)
+      && (!area || areaOf(inv.vendorId, inv.vendorMobile).key === area),
     partyOfBill: (bill) => bill?.vendorName,
   });
 }

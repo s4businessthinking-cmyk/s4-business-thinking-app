@@ -9,6 +9,7 @@ import { n, r2, dayOf, inRange, livePurchasesOf, liveReturnsOf } from "./reportF
 import { periodUnit } from "./cashFlow.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
 import { locationOf, returnLocationOf, settleLines } from "./salesAnalytics.js";
+import { partyAreaLookup } from "./partyArea.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
@@ -25,12 +26,15 @@ function bump(map, key, init, add) {
 }
 
 /**
- * data: { purchaseInvoices, purchaseReturns, products }.
- * filters: { shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status, location }
+ * data: { purchaseInvoices, purchaseReturns, products, vendors }.
+ * filters: { shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status, location, area }
+ *   area: an area key (partyArea.js: the supplier master's area / city / emirate, lower case, or NO_AREA_KEY).
  *   vendor: name / mobile / supplier bill no text; item: product code / name / brand text; others exact.
  */
 export function buildPurchaseAnalytics(data, filters = {}) {
-  const { shopId = "", from = "", to = "", today = "", vendor = "", item = "", brand = "", category = "", productGroup = "", method = "", user = "", status = "", location = "" } = filters;
+  const { shopId = "", from = "", to = "", today = "", vendor = "", item = "", brand = "", category = "", productGroup = "", method = "", user = "", status = "", location = "", area = "" } = filters;
+  const areaOf = partyAreaLookup(data?.vendors);
+  const billArea = (inv) => areaOf(inv.vendorId, inv.vendorMobile);
   const productById = new Map((data?.products || []).filter((p) => p?.id).map((p) => [p.id, p]));
   const catOf = (it) => String(productById.get(it.productId)?.category || "").trim();
   const groupOf = (it) => String(productById.get(it.productId)?.productGroup || "").trim();
@@ -48,11 +52,12 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     brands: [...new Set(allBills.flatMap((i) => (i.items || []).map(brandOf)).filter(Boolean))].sort(),
     categories: [...new Set(allBills.flatMap((i) => (i.items || []).map(catOf)).filter(Boolean))].sort(),
     locations: [...new Set(allBills.map(locationOf))].sort(),
+    areas: [...new Map(allBills.map(billArea).map((x) => [x.key, x.name])).entries()].map(([key, name]) => ({ key, name })).sort((x, y) => x.name.localeCompare(y.name)),
     groups: [...new Set(allBills.flatMap((i) => (i.items || []).map(groupOf)).filter(Boolean))].sort(),
   };
 
-  const billFilter = !!(method || user || status || location);
-  const billMatches = (inv) => (!method || inv.paymentMethod === method) && (!user || enteredBy(inv) === user) && (!status || payStatus(inv) === status) && (!location || locationOf(inv) === location);
+  const billFilter = !!(method || user || status || location || area);
+  const billMatches = (inv) => (!method || inv.paymentMethod === method) && (!user || enteredBy(inv) === user) && (!status || payStatus(inv) === status) && (!location || locationOf(inv) === location) && (!area || billArea(inv).key === area);
   const bills = allBills.filter((inv) => inRange(dayOf(inv.invoiceDate), from, to) && vendMatches(inv.vendorName, inv.vendorMobile, inv.supplierInvoiceNo) && billMatches(inv));
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netPurchases: 0 });
@@ -60,6 +65,9 @@ export function buildPurchaseAnalytics(data, filters = {}) {
   // location (godown) rows: the bills' net and the returns made against them; location x product: the same line shares
   const locationRow = (key) => () => ({ key, savedName: "", count: 0, amount: 0, net: 0, qty: 0, returns: 0, returnsVat: 0, returnsCount: 0, netPurchases: 0 });
   const byLocation = new Map(), byLocationProduct = new Map();
+  // area rows (the supplier's area): the same figures as a location, plus how many suppliers
+  const areaRow = (key, name) => () => ({ ...locationRow(key)(), name, suppliers: new Set() });
+  const byArea = new Map();
   const invoices = [], lines = [];
   let gross = 0, vat = 0, discount = 0, paid = 0, balance = 0, qty = 0;
   const firstDate = bills.reduce((d, inv) => (!d || dayOf(inv.invoiceDate) < d ? dayOf(inv.invoiceDate) : d), "");
@@ -88,6 +96,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     bump(byMethod, inv.paymentMethod || "-", () => ({ key: inv.paymentMethod || "-", count: 0, amount: 0, net: 0 }), count);
     const who = enteredBy(inv) || "-";
     const loc = locationOf(inv);
+    const ar = billArea(inv);
     bump(byUser, who, () => ({ key: who, count: 0, amount: 0, net: 0 }), count);
     const d = dayOf(inv.invoiceDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { count(row); row.vat = r2(row.vat + tax); });
@@ -116,6 +125,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     qty += lineQty;
     settleLines(billLines, net, tax).forEach((l) => lines.push(l));
     bump(byLocation, loc, locationRow(loc), (row) => { count(row); row.qty = q4(row.qty + lineQty); if (!row.savedName) row.savedName = String(inv.locationName || "").trim(); });
+    bump(byArea, ar.key, areaRow(ar.key, ar.name), (row) => { count(row); row.qty = q4(row.qty + lineQty); row.suppliers.add(vendKey); });
     invoices.push({
       id: inv.id, no: inv.invoiceNo || "", supplierNo: inv.supplierInvoiceNo || "", date: d, vendor: vend, user: enteredBy(inv), method: inv.paymentMethod || "",
       status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : r2(n(inv.amountPaid)), balance: lineFilter ? null : r2(Math.max(0, n(inv.balanceDue))), qty: q4(lineQty),
@@ -145,12 +155,15 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     returnsTotal += total; returnsVat += tax; returnsCount += 1;
     const rloc = returnLocationOf(ret, bill);
     bump(byLocation, rloc, locationRow(rloc), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); row.returnsCount += 1; });
+    const rar = bill ? billArea(bill) : areaOf(ret.partyId, ret.partyMobile);
+    bump(byArea, rar.key, areaRow(rar.key, rar.name), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); row.returnsCount += 1; });
     const d = dayOf(ret.returnDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); });
   });
   // net purchases of each period, the P&L way (the period rows then add up to the KPI)
   byPeriod.forEach((row) => { row.netPurchases = r2(row.net - (row.returns - row.returnsVat)); });
   byLocation.forEach((row) => { row.netPurchases = r2(row.net - (row.returns - row.returnsVat)); });
+  byArea.forEach((row) => { row.netPurchases = r2(row.net - (row.returns - row.returnsVat)); row.suppliers = row.suppliers.size; });
 
   const kpi = {
     count: invoices.length, gross: r2(gross), vat: r2(vat), net: r2(gross - vat), discount: lineFilter ? null : r2(discount),
@@ -173,5 +186,6 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     byUser: [...byUser.values()].sort(byAmount),
     byLocation: [...byLocation.values()].sort((a, b) => b.netPurchases - a.netPurchases || a.key.localeCompare(b.key)),
     byLocationProduct: [...byLocationProduct.values()].sort(byNet),
+    byArea: [...byArea.values()].sort((a, b) => b.netPurchases - a.netPurchases || a.name.localeCompare(b.name)),
   };
 }

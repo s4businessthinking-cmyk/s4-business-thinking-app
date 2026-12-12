@@ -106,3 +106,8 @@ test("the location filter keeps the returns made against that location's bills",
   assert.deepEqual(buildSalesReturnReport(godown, { ...F, location: "g1" }).returns.map((x) => x.no), ["SR-2"]);
   assert.deepEqual(buildSalesReturnReport(godown, { ...F, location: "main" }).returns.map((x) => x.no).sort(), ["SR-1", "SR-3"]);
 });
+
+test("the area filter keeps the returns of bills whose customer is in that area", () => {
+  const withIds = { ...data, salesInvoices: salesInvoices.map((b) => (b.id === "2" ? { ...b, customerId: "c2" } : b)), customers: [{ id: "c2", city: "Sharjah" }] };
+  assert.deepEqual(buildSalesReturnReport(withIds, { ...F, area: "sharjah" }).returns.map((x) => x.no), ["SR-2"]);
+});

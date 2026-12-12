@@ -323,3 +323,15 @@ test("location wise: the bill's godown (main when it has none), returns under th
   assert.deepEqual([f.kpi.count, f.kpi.net, f.kpi.returnsTotal, f.kpi.netSales], [1, 270, 21, 250]);
   assert.deepEqual(buildSalesAnalytics(godown, { ...NOV, location: "main" }).invoices.map((i) => i.no), ["SI-1"]);
 });
+
+test("area performance: the customer master's area, returns under their bill's customer, an area filter", () => {
+  const customers = [{ id: "c1", customerName: "Al Noor", area: "Deira", city: "Dubai" }, { id: "c2", customerName: "Star Garage", city: "Sharjah" }];
+  const a = buildSalesAnalytics({ ...data, customers }, NOV);
+  assert.deepEqual(a.options.areas, [{ key: "deira", name: "Deira" }, { key: "sharjah", name: "Sharjah" }]);
+  // the return has no bill and no customer id: it falls under no area
+  assert.deepEqual(a.byArea.map((r) => [r.key, r.name, r.customers, r.count, r.net, r.returns, r.netSales]),
+    [["sharjah", "Sharjah", 1, 1, 270, 0, 270], ["deira", "Deira", 1, 1, 100, 0, 100], ["-", "", 0, 0, 0, 31.5, -30]]);
+  assert.equal(a.byArea.reduce((t, r) => t + r.netSales, 0), a.kpi.netSales);
+  const f = buildSalesAnalytics({ ...data, customers }, { ...NOV, area: "deira" });
+  assert.deepEqual([f.kpi.count, f.kpi.net, f.kpi.returnsTotal], [1, 100, 0]);
+});
