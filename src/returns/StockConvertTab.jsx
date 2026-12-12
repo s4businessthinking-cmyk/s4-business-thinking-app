@@ -22,6 +22,9 @@ import BarcodePrintModal from "../product-master/modals/BarcodePrintModal.jsx";
 import DateField from "../components/DateField.jsx";
 import { useFormSaveShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintSave } from "../utils/desktopFormShortcuts.js";
+import { convertByProduct, convertCsvRows, convertFileName, convertRow, convertTotals } from "./convertList.js";
+import { saveTextFile } from "../utils/saveTextFile.js";
+import { csvText } from "../reports/vatExport.js";
 
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const fq = (v) => String(parseFloat(n2(v).toFixed(4)));
@@ -56,7 +59,7 @@ const TEXT = {
   },
 };
 
-export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], toast, shopName = "", shop = null, makeNo, leaveGuard = null, onOpenProductMaster, productFromMaster = null, wideDesktop = false }) {
+export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, canSeeCost = false, products = [], toast, shopName = "", shop = null, makeNo, leaveGuard = null, onOpenProductMaster, productFromMaster = null, wideDesktop = false }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const T = (key) => TEXT[kind][key][bn ? 0 : 1];
@@ -68,6 +71,8 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   const [sel, setSel] = useState(null);
   const [search, setSearch] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
   const [saving, setSaving] = useState(false);
   const [stockMap, setStockMap] = useState(null);
   const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
@@ -309,9 +314,11 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   const sorted = useMemo(() => [...rows].sort((a, b) => String(b.adjustDate || b.createdAt || "").localeCompare(String(a.adjustDate || a.createdAt || ""))), [rows]);
   const filtered = useMemo(() => sorted.filter((r) => {
     if (!showCancelled && r.status === "cancelled") return false;
+    const day = String(r.adjustDate || r.createdAt || "").slice(0, 10);
+    if ((from && day < from) || (to && day > to)) return false;
     const q = search.trim().toLowerCase();
-    return !q || [r.adjustNo, r.note, summary(r)].join(" ").toLowerCase().includes(q);
-  }), [sorted, showCancelled, search]);
+    return !q || [r.adjustNo, r.note, r.employeeName, summary(r)].join(" ").toLowerCase().includes(q);
+  }), [sorted, showCancelled, search, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
   const liveCount = useMemo(() => rows.filter((r) => r.status !== "cancelled").length, [rows]);
   const print = (r) => {
     const cols = [{ label: "#" }, { label: "Item" }, { label: "Out", align: "right" }, { label: "In", align: "right" }, { label: "Unit" }];
@@ -744,11 +751,74 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
     ));
   }
 
+  // list report of the shown entries: quantities, cost moved (only with cost permission) and the same by product (convertList.js)
+  const listRows = filtered.map((d) => ({ doc: d, ...convertRow(d) }));
+  const listTot = convertTotals(listRows);
+  const byProduct = convertByProduct(listRows);
+  const money = (v) => n2(v).toFixed(2);
+  const QL = kind === "loosen"
+    ? { single: L("খোলা পণ্য", "Opened"), singleQty: L("খোলা হয়েছে", "Opened qty"), partsQty: L("পাওয়া পিস", "Pieces got") }
+    : { single: L("বানানো কিট", "Kit made"), singleQty: L("কিট", "Kits made"), partsQty: L("লাগা পার্টস", "Parts used") };
+  const today = localDay();
+  const d0 = new Date();
+  const quick = [
+    ["all", L("সব", "All"), "", ""],
+    ["today", L("আজ", "Today"), today, today],
+    ["month", L("এই মাস", "This month"), `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-01`, today],
+    ["year", L("এই বছর", "This year"), `${d0.getFullYear()}-01-01`, today],
+  ];
+  const activeQuick = quick.find(([, , f, t]) => f === from && t === to)?.[0];
+  const partsText = (x) => x.parts.map((p) => `${p.name} ${fq(p.qty)}`).join(" + ");
+  const printList = () => {
+    const num = (label) => ({ label, align: "right" });
+    printWithSettings(generateStatementHTML({
+      shopName, title: `${TEXT[kind].print} - ${L("তালিকা", "LIST")}`,
+      subtitle: from || to ? `${from ? fmtDay(from) : L("শুরু", "Start")} - ${to ? fmtDay(to) : L("আজ", "Today")}` : L("সব তারিখ", "All dates"),
+      partyLine: [showCancelled && L("বাতিলসহ", "Cancelled shown"), search.trim() && `${L("খোঁজ", "Search")}: ${search.trim()}`].filter(Boolean).join(" · "),
+      cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: QL.single }, num(QL.singleQty), { label: kind === "loosen" ? L("পাওয়া গেছে", "Got") : L("পার্টস", "Parts") },
+        num(QL.partsQty), ...(canSeeCost ? [num(L("খরচ সরলো", "Cost moved"))] : []), { label: L("কর্মচারী", "Employee") }, { label: L("অবস্থা", "Status") }],
+      rows: listRows.map((x) => [fmtDay(x.doc.adjustDate), x.doc.adjustNo || "", x.single.name, `${fq(x.single.qty)} ${x.single.unit}`.trim(), partsText(x), fq(x.partsQty),
+        ...(canSeeCost ? [x.value == null ? "-" : money(x.value)] : []), x.doc.employeeName || "", x.state === "cancelled" ? L("বাতিল", "Cancelled") : ""]),
+      foot: [L("মোট", "Total"), L(`${listTot.liveCount}টি`, `${listTot.liveCount} entr${listTot.liveCount === 1 ? "y" : "ies"}`), "", fq(listTot.singleQty), "", fq(listTot.partsQty), ...(canSeeCost ? [money(listTot.value)] : []), "", ""],
+      summaryLines: [
+        ...byProduct.map((g) => `${g.name}: ${g.times} · ${fq(g.singleQty)} ${g.unit} → ${g.parts.map((p) => `${p.name} ${fq(p.qty)}`).join(" + ")}${canSeeCost ? ` · ${money(g.value)}` : ""}`),
+        ...(canSeeCost && listTot.uncosted ? [L(`${listTot.uncosted}টি পুরনো এন্ট্রিতে খরচ রাখা নেই`, `${listTot.uncosted} older entr${listTot.uncosted === 1 ? "y has" : "ies have"} no cost saved`)] : []),
+      ],
+    }), { lang });
+  };
+  const exportList = async () => {
+    try { await saveTextFile(convertFileName(kind, from, to), csvText(convertCsvRows(listRows, { kind, withValue: canSeeCost }))); } catch { /* the save dialog was closed */ }
+  };
+
   return (<>{shell(T("title"), `${liveCount} ${L("টি", "entries")}`, (
     <>
       <div className="si-toolbar">
         {canManage && <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {T("newBtn")}</button>}
+        {canPrint && <button type="button"className="pm-btn-secondary"onClick={printList} disabled={!listRows.length}>{L("প্রিন্ট", "Print")}</button>}
+        {canPrint && <button type="button"className="pm-btn-secondary"onClick={exportList} disabled={!listRows.length}>Excel</button>}
         <span className="si-toolbar-gap" />
+        <div className="si-pills">
+          {quick.map(([key, label, f, t]) => (
+            <button key={key} type="button"className={`pm-btn-secondary${activeQuick === key ? " is-active" : ""}`} onClick={() => { setFrom(f); setTo(t); }}>{label}</button>
+          ))}
+        </div>
+        <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={from} onChange={(e) => setFrom(e.target.value)} />
+        <DateField className="pm-input"style={{ width: mobile ? "calc(50% - 2px)" : 120 }} value={to} onChange={(e) => setTo(e.target.value)} />
+      </div>
+      <div className="si-kpis">
+        <div className="si-kpi"><span>{L("এন্ট্রি", "Entries")}</span><b>{listTot.liveCount}</b></div>
+        <div className="si-kpi"><span>{QL.singleQty}</span><b style={{ color: ACCENT }}>{fq(listTot.singleQty)}</b></div>
+        <div className="si-kpi"><span>{QL.partsQty}</span><b>{fq(listTot.partsQty)}</b></div>
+        {canSeeCost && <div className="si-kpi" title={L("খোলা / বানানো পণ্যের ক্রয়মূল্য, যা অন্য দিকে ভাগ হয়েছে", "Purchase cost of the single side, spread over the other side")}><span>{L("খরচ সরলো", "Cost moved")}</span><b>{money(listTot.value)}</b></div>}
+      </div>
+      {byProduct.length > 0 && (
+        <div className="si-hint" style={{ padding: "2px 6px", display: "flex", flexWrap: "wrap", gap: "4px 14px" }}>
+          {byProduct.map((g) => (
+            <span key={g.productId || g.name}><b>{g.name}</b> {g.times}× · {fq(g.singleQty)} {g.unit} → {g.parts.map((p) => `${p.name} ${fq(p.qty)}`).join(" + ")}{canSeeCost ? ` · ${money(g.value)}` : ""}</span>
+          ))}
+        </div>
+      )}
+      <div className="si-toolbar">
         <div className="si-search"style={{ minWidth: mobile ? "100%" : 260 }}>
           <input className="pm-input"value={search} onChange={(e) => setSearch(e.target.value)} placeholder={L("নম্বর, নোট বা পণ্য…", "Number, note or item…")} />
           {search && <button type="button"onClick={() => setSearch("")}>✕</button>}
@@ -769,22 +839,39 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
                 <th style={{ width: 80 }}>{L("তারিখ", "Date")}</th>
                 <th style={{ width: 90 }}>{L("নম্বর", "No")}</th>
                 <th>{L("কী থেকে কী", "Conversion")}</th>
+                <th style={{ width: 84 }} className="si-num">{QL.singleQty}</th>
+                <th style={{ width: 84 }} className="si-num">{QL.partsQty}</th>
+                {canSeeCost && <th style={{ width: 90 }} className="si-num">{L("খরচ সরলো", "Cost moved")}</th>}
+                <th style={{ width: 110 }}>{L("কর্মচারী", "Employee")}</th>
                 <th style={{ width: 160 }}>{L("নোট", "Note")}</th>
                 <th style={{ width: 100 }}>{L("লিখেছেন", "By")}</th>
                 <th style={{ width: 76 }} className="si-center">{L("অবস্থা", "Status")}</th>
               </tr></thead>
               <tbody>
-                {filtered.map((r) => (
+                {listRows.map(({ doc: r, single: s, partsQty, value }) => (
                   <tr key={r.id} className="pm-clickable"onClick={() => { setSel(r); setView("detail"); }} style={r.status === "cancelled" ? { color: "#6b7280" } : undefined}>
                     <td>{fmtDay(r.adjustDate)}</td>
                     <td className="si-strong"style={{ color: r.status === "cancelled" ? undefined : ACCENT }}>{r.adjustNo}</td>
                     <td title={summary(r)}>{summary(r)}</td>
+                    <td className="si-num">{fq(s.qty)} {s.unit}</td>
+                    <td className="si-num">{fq(partsQty)}</td>
+                    {canSeeCost && <td className="si-num" title={value == null && r.status !== "cancelled" ? L("পুরনো এন্ট্রি: খরচ রাখা নেই", "Older entry: no cost saved") : undefined}>{value == null ? "-" : money(value)}</td>}
+                    <td>{r.employeeName || ""}</td>
                     <td title={r.note || ""}>{r.note || ""}</td>
                     <td>{r.createdByName || ""}</td>
                     <td className="si-center">{badge(r)}</td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="si-strong">
+                  <td colSpan={3}>{L(`মোট · ${listTot.liveCount}টি`, `Total · ${listTot.liveCount} entr${listTot.liveCount === 1 ? "y" : "ies"}`)}</td>
+                  <td className="si-num">{fq(listTot.singleQty)}</td>
+                  <td className="si-num">{fq(listTot.partsQty)}</td>
+                  {canSeeCost && <td className="si-num">{money(listTot.value)}</td>}
+                  <td colSpan={4} />
+                </tr>
+              </tfoot>
             </table>
           ))}
           {!filtered.length && <div className="si-empty">{rows.length ? L("এই ফিল্টারে কিছু নেই", "Nothing matches") : T("empty")}</div>}

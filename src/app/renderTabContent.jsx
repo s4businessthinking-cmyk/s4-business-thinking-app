@@ -525,7 +525,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {(tab==="loosen"||tab==="bundle")&&(isOwner||can("stockAdjust"))&&(
         <StockConvertTab key={tab} kind={tab} lang={lang} shopId={shopId} user={user} profile={profile} products={products}
           isOwner={isOwner} canManage={isOwner||can("stockAdjust")} canDelete={isOwner||can("deleteStock")} canPrint={isOwner||can("printStock")} toast={toast}
-          shopName={localShop?.companyName||""} shop={localShop} makeNo={makeShopNo} leaveGuard={billLeaveGuard} wideDesktop={windowWidth >= 1100}
+          shopName={localShop?.companyName||""} shop={localShop} makeNo={makeShopNo} leaveGuard={billLeaveGuard} wideDesktop={windowWidth >= 1100} canSeeCost={canSeeProductCost}
           onOpenProductMaster={canManageProducts ? (name) => {
             loadPmForm({ ...createEmptyPmForm(), ...(name ? { name } : {}) });
             setPmEditId(null); setPmShowAdd(true); setPmOverSales(true);
