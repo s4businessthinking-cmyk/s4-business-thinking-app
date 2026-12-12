@@ -82,7 +82,8 @@ export function buildSalesAnalytics(data, filters = {}) {
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netSales: 0 });
   // employee (salesman) rows: their bills, plus the returns made against their bills (credited to the bill's salesman)
-  const salesmanRow = (key) => () => ({ key, count: 0, amount: 0, net: 0, vat: 0, discount: 0, paid: 0, credit: 0, balance: 0, returns: 0, returnsVat: 0, returnsCount: 0, netSales: 0, avgBill: 0 });
+  const salesmanRow = (key) => () => ({ key, count: 0, amount: 0, net: 0, vat: 0, discount: 0, paid: 0, credit: 0, balance: 0, returns: 0, returnsVat: 0, returnsCount: 0, netSales: 0, avgBill: 0,
+    salesCost: 0, returnsCost: 0, estimated: false, unknown: false });
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
   // customer x product: the same line shares as the product view, so a customer's cells add up to their net
   const byCustomerProduct = new Map();
@@ -143,6 +144,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     });
     qty += lineQty;
     cost += billCost;
+    bump(bySalesman, sm, salesmanRow(sm), (row) => { row.salesCost += billCost; row.estimated ||= billEstimated; row.unknown ||= billUnknown; });
     invoices.push({
       id: inv.id, no: inv.invoiceNo || "", date: d, customer: cust, salesman: salesmanOf(inv), method: inv.paymentMethod || "", type: inv.invoiceType || "",
       status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : money.paid, credit: lineFilter ? null : money.credit, balance: lineFilter ? null : money.balance, qty: q4(lineQty),
@@ -177,6 +179,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     costLines.forEach((it) => {
       const c = costOfLine(it);
       returnsCost += c.cost;
+      bump(bySalesman, rsm, salesmanRow(rsm), (row) => { row.returnsCost += c.cost; row.estimated ||= c.estimated; row.unknown ||= c.unknown; });
       if (c.estimated) estimatedLines += 1;
       if (c.unknown) unknownLines += 1;
     });
@@ -187,6 +190,9 @@ export function buildSalesAnalytics(data, filters = {}) {
   bySalesman.forEach((row) => {
     row.netSales = r2(row.net - (row.returns - row.returnsVat));
     row.avgBill = row.count ? r2(row.amount / row.count) : 0;
+    // margin the KPI way: net sales after returns less (cost sold - cost of what came back)
+    Object.assign(row, marginOf(row.netSales, row.salesCost - row.returnsCost));
+    row.salesCost = r2(row.salesCost); row.returnsCost = r2(row.returnsCost);
     if (lineFilter) { row.discount = null; row.paid = null; row.credit = null; row.balance = null; }
   });
   // net sales of each period, the P&L way (the period rows then add up to the KPI)
