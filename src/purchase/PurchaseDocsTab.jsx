@@ -26,6 +26,9 @@ import { nsq } from "../utils/productSearch";
 import { orderLines, orderProgress, billOfReceipt, docTotals, pendingProductCount, orderLineKey, applyBackorderToOrder, backorderItemsFromShortage, orderDifferences, differenceLines } from "./purchaseDocs.js";
 import { approvalLimitOf, approvalOf, approvalOnCreate, approvalOnEdit, decisionPatch, orderIsReleased, releaseBlockReason } from "./poApproval.js";
 import { poEmailParts } from "./poMessage.js";
+import { orderPending, poListCsvRows, poListFileName, poListTotals } from "./poList.js";
+import { saveTextFile } from "../utils/saveTextFile.js";
+import { csvText } from "../reports/vatExport.js";
 import { customerEmail, mailtoUrl } from "../share/reminderChannels.js";
 import { openLink } from "../utils/openLink.js";
 import DateField from "../components/DateField.jsx";
@@ -152,9 +155,10 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     if (isPO) return orderProgress(r, bills, receipts);
     return billOfReceipt(r, bills) ? "billed" : "confirmed";
   };
-  const badge = (r) => {
+  // withApproval: false when the list shows approval in its own column
+  const badge = (r, { withApproval = true } = {}) => {
     const [b, e, c] = STATUS[stateOf(r)] || STATUS.open;
-    const ap = isPO && r.status !== "cancelled" ? approvalOf(r) : "none";
+    const ap = withApproval && isPO && r.status !== "cancelled" ? approvalOf(r) : "none";
     return (
       <>
         <span className="si-badge"style={{ color: c }}>{bn ? b : e}</span>
@@ -484,6 +488,28 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     ? withState.filter(({ st }) => pendingStates.includes(st)).reduce((n, { r }) => n + pendingProductCount(r, bills, receipts), 0)
     : 0, [withState, bills, receipts, isPO, pendingStates]);
   const value = useMemo(() => liveRows.reduce((t, { r }) => t + n2(r.grandTotal), 0), [liveRows]);
+  // purchase order list report (poList.js): pending quantity / value and approval per shown order, totals, print, Excel
+  const poRows = useMemo(() => (isPO ? filtered.map(({ r }) => ({ order: r, ...orderPending(r, bills, receipts) })) : []), [isPO, filtered, bills, receipts]);
+  const poTot = useMemo(() => poListTotals(poRows), [poRows]);
+  const pendingValueAll = useMemo(() => (isPO ? poListTotals(liveRows.map(({ r }) => orderPending(r, bills, receipts))).pendingValue : 0), [isPO, liveRows, bills, receipts]);
+  const APPROVAL_LABEL = { pending: [L("অনুমোদন বাকি", "Needs approval"), "#b45309"], approved: [L("অনুমোদিত", "Approved"), "#15803d"], rejected: [L("অনুমোদন হয়নি", "Rejected"), "#b91c1c"] };
+  const FILTER_LABEL = { active: L("চালু", "Active"), pending: L("বাকি আছে", "Pending"), invoiced: L("ইনভয়েস হয়েছে", "Invoiced"), approval: L("অনুমোদন বাকি", "Needs approval"), cancelled: L("বাতিল", "Cancelled"), cancelledToo: L("সব (বাতিলসহ)", "All (with cancelled)") };
+  const listPeriod = `${dFrom ? fmtDay(dFrom) : L("শুরু", "Start")} — ${dTo ? fmtDay(dTo) : L("আজ", "Today")}`;
+  const printPoList = () => {
+    const stateName = (r) => { const x = STATUS[r.state] || STATUS.open; return bn ? x[0] : x[1]; };
+    printWithSettings(generateStatementHTML({
+      shopName, title: L("পারচেজ অর্ডার তালিকা", "PURCHASE ORDERS"), subtitle: listPeriod,
+      partyLine: [FILTER_LABEL[filter], search.trim() && `${L("খোঁজ", "Search")}: ${search.trim()}`].filter(Boolean).join(" · "),
+      cols: [{ label: L("তারিখ", "Date") }, { label: L("নম্বর", "No") }, { label: L("সাপ্লায়ার", "Supplier") }, { label: L("কবে আসবে", "Expected") }, { label: `${L("মূল্য", "Value")} (${cur})`, align: "right" },
+        { label: L("বাকি পরিমাণ", "Pending qty"), align: "right" }, { label: L("বাকি মূল্য", "Pending value"), align: "right" }, { label: L("অবস্থা", "Status") }, { label: L("অনুমোদন", "Approval") }],
+      rows: poRows.map((r) => [fmtDay(r.order.orderDate), r.order.orderNo || "", r.order.vendorName || "", fmtDay(r.order.expectedDate), fm(r.value), r.pendingQty ? String(r.pendingQty) : "", r.pendingValue ? fm(r.pendingValue) : "",
+        stateName(r), APPROVAL_LABEL[r.approval]?.[0] || ""]),
+      foot: [L("মোট", "Total"), L(`${poTot.liveCount}টি`, `${poTot.liveCount} order(s)`), "", "", fm(poTot.value), String(poTot.pendingQty), fm(poTot.pendingValue), "", ""],
+    }), { lang });
+  };
+  const exportPoList = async () => {
+    try { await saveTextFile(poListFileName(dFrom, dTo), csvText(poListCsvRows(poRows))); } catch { /* the save dialog was closed */ }
+  };
 
   // A vendor often sends several delivery notes before one combined bill — pick several (same
   // vendor, not yet billed) and make one Purchase Invoice covering all of them.
@@ -539,6 +565,8 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                 ))}
               </div>
               <DocDateRange from={dFrom} to={dTo} onFrom={setDFrom} onTo={setDTo} lang={lang} mobile={mobile} />
+              {isPO && canPrint && <button type="button" className="pm-btn-secondary" onClick={printPoList} disabled={!poRows.length}>{L("প্রিন্ট", "Print")}</button>}
+              {isPO && canPrint && <button type="button" className="pm-btn-secondary" onClick={exportPoList} disabled={!poRows.length}>Excel</button>}
               <div className="si-search"style={{ minWidth: mobile ? "100%" : 240 }}>
                 <input ref={listSearchRef} className="pm-input"value={search} onChange={(e) => setSearch(e.target.value)} placeholder={L(`নম্বর, সাপ্লায়ার বা পণ্য…${hintFind()}`, `Number, supplier or item…${hintFind()}`)} />
                 {search && <button type="button"onClick={() => setSearch("")}>✕</button>}
@@ -551,6 +579,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
               {isPO && approvalCount > 0 && <div className="si-kpi"><span>{L("অনুমোদন বাকি", "Needs approval")}</span><b style={{ color: "#b45309" }}>{approvalCount}</b></div>}
               <div className="si-kpi"><span>{isPO ? L("ইনভয়েস হয়েছে", "Invoiced") : L("বিল হয়েছে", "Billed")}</span><b style={{ color: "#15803d" }}>{invoicedCount}</b></div>
               <div className="si-kpi"><span>{L("মূল্য", "Value")}</span><b>{cur} {fm(value)}</b></div>
+              {isPO && <div className="si-kpi"><span>{L("আসতে বাকি মালের মূল্য", "Value still to come")}</span><b style={{ color: "#b45309" }}>{cur} {fm(pendingValueAll)}</b></div>}
             </div>
             {combinable && combineSel.size > 0 && (
               <div className="si-toolbar"style={{ background: "#ecfdf5", border: "1px solid #10b981", borderRadius: 8 }}>
@@ -587,10 +616,13 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                       <th style={{ width: 110 }}>{isPO ? L("কবে আসবে", "Expected") : L("সাপ্লায়ার DN", "Supplier DN")}</th>
                       <th style={{ width: 90 }} className="si-center">{L("লাইন", "Lines")}</th>
                       <th style={{ width: 110 }} className="si-num">{L("মূল্য", "Value")}</th>
+                      {isPO && <th style={{ width: 90 }} className="si-num">{L("বাকি পরিমাণ", "Pending qty")}</th>}
+                      {isPO && <th style={{ width: 110 }} className="si-num">{L("বাকি মূল্য", "Pending value")}</th>}
                       <th style={{ width: 120 }} className="si-center">{L("অবস্থা", "Status")}</th>
+                      {isPO && <th style={{ width: 110 }} className="si-center">{L("অনুমোদন", "Approval")}</th>}
                     </tr></thead>
                     <tbody>
-                      {filtered.map(({ r, st }) => (
+                      {filtered.map(({ r, st }, ri) => (
                         <tr key={r.id} className="pm-clickable"onClick={() => { setSel(r); setView("detail"); }} style={r.status === "cancelled" ? { color: "#6b7280" } : undefined}>
                           {combinable && (
                             <td className="si-center"onClick={(e) => e.stopPropagation()}>
@@ -605,12 +637,24 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
                           <td className="si-strong"style={{ color: r.status === "cancelled" ? undefined : K.accent }}>{noOf(r)}</td>
                           <td title={r.vendorName}>{r.vendorName || (r.sourceOrderNo ? L("সাপ্লায়ার বাছুন", "Pick supplier") : "")}</td>
                           <td>{isPO ? fmtDay(r.expectedDate) : (r.supplierRef || "")}</td>
-                          <td className="si-center">{(r.items || []).length}{isPO && pendingProductCount(r, bills, receipts) > 0 ? <span style={{ color: "#b45309" }}> · {pendingProductCount(r, bills, receipts)} {L("বাকি", "left")}</span> : null}</td>
+                          <td className="si-center">{(r.items || []).length}{isPO && poRows[ri]?.pendingLines > 0 ? <span style={{ color: "#b45309" }}> · {poRows[ri].pendingLines} {L("বাকি", "left")}</span> : null}</td>
                           <td className="si-num">{fm(r.grandTotal)}</td>
-                          <td className="si-center">{badge(r)}</td>
+                          {isPO && <td className="si-num">{poRows[ri]?.pendingQty ? poRows[ri].pendingQty : ""}</td>}
+                          {isPO && <td className="si-num" style={{ color: "#b45309" }}>{poRows[ri]?.pendingValue ? fm(poRows[ri].pendingValue) : ""}</td>}
+                          <td className="si-center">{badge(r, { withApproval: !isPO })}</td>
+                          {isPO && <td className="si-center" style={{ color: APPROVAL_LABEL[poRows[ri]?.approval]?.[1] }}>{APPROVAL_LABEL[poRows[ri]?.approval]?.[0] || ""}</td>}
                         </tr>
                       ))}
                     </tbody>
+                    {isPO && filtered.length > 0 && (
+                      <tfoot><tr>
+                        <td colSpan={5} className="si-strong">{L(`মোট ${poTot.liveCount}টি অর্ডার`, `Total ${poTot.liveCount} order(s)`)}{poTot.count > poTot.liveCount ? L(` (বাতিল ${poTot.count - poTot.liveCount}টি বাদে)`, ` (${poTot.count - poTot.liveCount} cancelled left out)`) : ""}</td>
+                        <td className="si-num si-strong">{fm(poTot.value)}</td>
+                        <td className="si-num si-strong">{poTot.pendingQty || ""}</td>
+                        <td className="si-num si-strong" style={{ color: "#b45309" }}>{fm(poTot.pendingValue)}</td>
+                        <td colSpan={2} />
+                      </tr></tfoot>
+                    )}
                   </table>
                 ))}
                 {!filtered.length && <div className="si-empty">{rows.length ? L("এই ফিল্টারে কিছু নেই", "Nothing matches") : T("empty")}</div>}
