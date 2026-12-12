@@ -26,7 +26,6 @@ import {
   DEFAULT_BRANCH_TRANSFER_SETTINGS,
   numberValue,
   receivedQuantityForLine,
-  remainingQuantityForLine,
   statusLabel,
 } from "./branchTransferDomain.js";
 import { unitFactorFor, itemBaseQty, rescaleForUnit } from "../inventory/unitConversion.js";
@@ -45,6 +44,7 @@ import { SkinShell, StatusBadge, itemSummary } from "./btShared.jsx";
 import { renderBtWorkspace } from "./renderBtWorkspace.jsx";
 import { useBtWorkspaceActions } from "./useBtWorkspaceActions.js";
 import { transferCsvRows, transferFileName, transferListTotals, transferRow, transfersByBranch } from "./transferList.js";
+import { OPEN_TRANSFER_STATUSES as OPEN_STATUSES, dispatchedOutIds, mainShopStock } from "./mainStock.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { csvText } from "../reports/vatExport.js";
 
@@ -218,7 +218,6 @@ export function BranchTransferSettingsPanel(props) {
   return <SettingsPanel {...props} />;
 }
 
-const OPEN_STATUSES = ["draft", "requested", "packed", "dispatched", "in_transit", "partially_received", "discrepancy"];
 const RECEIVABLE_STATUSES = ["dispatched", "in_transit", "partially_received", "discrepancy"];
 const isReceivable = (transfer) => RECEIVABLE_STATUSES.includes(transfer?.status) && TransferRemaining(transfer) > 0;
 
@@ -287,23 +286,15 @@ export function BranchTransferWorkspace({ lang, shopId, user, profile, team, pro
     ? computeStockMap(products, invoiceRows.purchaseInvoices, invoiceRows.salesInvoices, shopId, invoiceRows.deliveryNotes, invoiceRows.extras)
     : null), [invoiceRows, view, section, products, shopId]);
 
-  // Shop stock is one total; what the main shop can still send is that total minus
-  // what sits at branches and what is already on an open transfer.
+  // What the main shop can still send: counted once whichever mode the transfers were dispatched under (mainStock.js).
+  const filePerBranch = settings?.companyFilePerBranch !== false;
   const mainStock = useMemo(() => {
     if (!invoiceRows || view !== "new") return null;
-    const out = new Map(computeStockMap(products, invoiceRows.purchaseInvoices, invoiceRows.salesInvoices, shopId, invoiceRows.deliveryNotes, invoiceRows.extras));
-    for (const row of stockRows) {
-      if (out.has(row.productId)) out.set(row.productId, out.get(row.productId) - Math.max(0, row.current));
-    }
-    for (const transfer of transfers) {
-      if (!OPEN_STATUSES.includes(transfer.status)) continue;
-      for (const item of transfer.items || []) {
-        if (out.has(item.productId)) out.set(item.productId, out.get(item.productId) - remainingQuantityForLine(transfer, item));
-      }
-    }
-    out.forEach((value, key) => out.set(key, parseFloat(value.toFixed(4))));
-    return out;
-  }, [invoiceRows, view, products, shopId, stockRows, transfers]);
+    const total = computeStockMap(products, invoiceRows.purchaseInvoices, invoiceRows.salesInvoices, shopId, invoiceRows.deliveryNotes, invoiceRows.extras);
+    const atBranches = new Map();
+    stockRows.forEach((row) => atBranches.set(row.productId, (atBranches.get(row.productId) || 0) + Math.max(0, row.current)));
+    return mainShopStock(total, { atBranches, transfers, outIds: dispatchedOutIds(invoiceRows.extras?.stockAdjustments, shopId), filePerBranch });
+  }, [invoiceRows, view, products, shopId, stockRows, transfers, filePerBranch]);
 
   const isAssigned = (transfer) => transferAssignedToActor(transfer, actor);
   const visibleTransfers = useMemo(
@@ -372,7 +363,7 @@ export function BranchTransferWorkspace({ lang, shopId, user, profile, team, pro
 
   const allowPeer = settings?.companyFilePerBranch !== false;
   return renderBtWorkspace({
-    L, actor, allowPeer, backToList, branches, busy, byBranch, canInvoiceRow, canSeeCost, exportList, listTot, printList, canReceiveRow, canReceiveTransfer, canSendTransfer, canDelete, canPrint, changeStatus, completed, createInvoice, createTransfer, deleteTransfer, dirtyRef, discrepancies, filtered, fitH, from, homeShopId: shopId, incomingList, invoiceRows, isOwner, kpiRows, lang, mainStock, mobile, openDetail, openNew, peerOnly: !canSendTransfer && canReceiveTransfer, printTransfer, products, receiveWindow, reload, rootRef, search, section, selId, setFrom, setReceiving, setSearch, setSection, setStatusFilter, setTo, shellTitle, shopStock, statusFilter, stockBranchIds, stockRows, t, team, to, toast, totalValue, transfers, vendors, view, visibleTransfers, waiting,
+    L, actor, allowPeer, backToList, branches, busy, byBranch, canInvoiceRow, canSeeCost, exportList, filePerBranch, listTot, printList, canReceiveRow, canReceiveTransfer, canSendTransfer, canDelete, canPrint, changeStatus, completed, createInvoice, createTransfer, deleteTransfer, dirtyRef, discrepancies, filtered, fitH, from, homeShopId: shopId, incomingList, invoiceRows, isOwner, kpiRows, lang, mainStock, mobile, openDetail, openNew, peerOnly: !canSendTransfer && canReceiveTransfer, printTransfer, products, receiveWindow, reload, rootRef, search, section, selId, setFrom, setReceiving, setSearch, setSection, setStatusFilter, setTo, shellTitle, shopStock, statusFilter, stockBranchIds, stockRows, t, team, to, toast, totalValue, transfers, vendors, view, visibleTransfers, waiting,
   });
 }
 

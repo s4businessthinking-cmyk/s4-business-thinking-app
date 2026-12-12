@@ -21,6 +21,8 @@ export function buildHqDispatchStockAdjustDoc({ transfer, actor, dispatchShopId 
     status: "confirmed",
     branchTransferId: transfer.id,
     branchTransferOut: true,
+    transferNo: transfer.transferNo || "",
+    branchName: transfer.branchName || "",
     stockLocation: "main",
     items: items.map((it) => ({
       productId: it.productId,

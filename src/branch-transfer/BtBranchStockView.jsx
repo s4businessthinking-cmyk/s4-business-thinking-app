@@ -2,7 +2,7 @@ import { bt, fq, f2 } from "./btShared.jsx";
 import { useState } from "react";
 import { numberValue } from "./branchTransferDomain.js";
 
-export function BranchStockView({ lang, mobile, stockRows, shopStock, branches, branchIds, loading }) {
+export function BranchStockView({ lang, mobile, stockRows, shopStock, branches, branchIds, loading, filePerBranch = true }) {
   const t = bt(lang);
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
@@ -17,14 +17,14 @@ export function BranchStockView({ lang, mobile, stockRows, shopStock, branches, 
     .sort((a, b) => String(a.branchName || "").localeCompare(String(b.branchName || "")) || String(a.productName || "").localeCompare(String(b.productName || "")));
   const totalNow = rows.reduce((sum, row) => sum + row.current, 0);
   const value = rows.reduce((sum, row) => sum + Math.max(0, row.current) * numberValue(row.lastUnitCost), 0);
-  // Branch stock is part of the shop total, so it can never be more than the total.
-  // It happens when the purchase that brought the goods in was deleted after the transfer.
+  // With one shop file branch stock is part of the shop total, so it can never be more than the total; it happens when
+  // the purchase that brought the goods in was deleted after the transfer. A branch with its own file is not in it.
   const atBranches = new Map();
   stockRows.forEach((row) => atBranches.set(row.productId, (atBranches.get(row.productId) || 0) + Math.max(0, row.current)));
   const shopTotalOf = (productId) => (shopStock?.has(productId) ? shopStock.get(productId) : null);
   const overShop = (row) => {
     const total = shopTotalOf(row.productId);
-    return total !== null && row.current > 0 && atBranches.get(row.productId) > total + 1e-9;
+    return !filePerBranch && total !== null && row.current > 0 && atBranches.get(row.productId) > total + 1e-9;
   };
   const overCount = new Set(rows.filter(overShop).map((row) => row.productId)).size;
   const overTitle = (row) => L(
@@ -96,7 +96,9 @@ export function BranchStockView({ lang, mobile, stockRows, shopStock, branches, 
       </div>
       <div className="si-statusbar">
         <span>{L("দেখাচ্ছে", "Showing")} <b>{rows.length}</b></span>
-        <span>{L("Branch স্টক = রিসিভ হওয়া − Branch থেকে বিক্রি। দোকানের মোট স্টকে এটা আলাদা করে যোগ হয় না।", "Branch stock = received − sold from the branch. It is part of the shop's total stock, not added on top.")}</span>
+        <span>{filePerBranch
+          ? L("Branch স্টক = রিসিভ হওয়া − Branch থেকে বিক্রি। এটা Branch-এর নিজের company file-এ থাকে, মেইন দোকানের স্টকে নয়।", "Branch stock = received − sold from the branch. It is held in the branch's own company file, not in the main shop's stock.")
+          : L("Branch স্টক = রিসিভ হওয়া − Branch থেকে বিক্রি। দোকানের মোট স্টকে এটা আলাদা করে যোগ হয় না।", "Branch stock = received − sold from the branch. It is part of the shop's total stock, not added on top.")}</span>
       </div>
     </>
   );

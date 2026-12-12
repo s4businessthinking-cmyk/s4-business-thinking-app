@@ -6,7 +6,7 @@ import { statusLabel } from "./branchTransferDomain.js";
 import { canManageBranchTransfer } from "./branchTransferService.js";
 import DateField from "../components/DateField.jsx";
 
-export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, branches, busy, byBranch = [], canInvoiceRow, canSeeCost = false, exportList, listTot, printList, canReceiveRow, canReceiveTransfer, canSendTransfer, canDelete = false, canPrint = false, changeStatus, completed, createInvoice, createTransfer, deleteTransfer, dirtyRef, discrepancies, filtered, fitH, from, homeShopId = "", incomingList, invoiceRows, isOwner, kpiRows, lang, mainStock, mobile, openDetail, openNew, peerOnly = false, printTransfer, products, receiveWindow, reload, rootRef, search, section, selId, setFrom, setReceiving, setSearch, setSection, setStatusFilter, setTo, shellTitle, shopStock, statusFilter, stockBranchIds, stockRows, t, team, to, toast, totalValue, transfers, vendors, view, visibleTransfers, waiting }) {
+export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, branches, busy, byBranch = [], canInvoiceRow, canSeeCost = false, exportList, filePerBranch = true, listTot, printList, canReceiveRow, canReceiveTransfer, canSendTransfer, canDelete = false, canPrint = false, changeStatus, completed, createInvoice, createTransfer, deleteTransfer, dirtyRef, discrepancies, filtered, fitH, from, homeShopId = "", incomingList, invoiceRows, isOwner, kpiRows, lang, mainStock, mobile, openDetail, openNew, peerOnly = false, printTransfer, products, receiveWindow, reload, rootRef, search, section, selId, setFrom, setReceiving, setSearch, setSection, setStatusFilter, setTo, shellTitle, shopStock, statusFilter, stockBranchIds, stockRows, t, team, to, toast, totalValue, transfers, vendors, view, visibleTransfers, waiting }) {
   const canOpenNew = canSendTransfer || (canReceiveTransfer && allowPeer);
   if (view === "new" && canOpenNew) {
   return (
@@ -57,7 +57,7 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
       </div>
 
       {section === "stock" ? (
-        <BranchStockView lang={lang} mobile={mobile} stockRows={stockRows} shopStock={shopStock} branches={branches} branchIds={stockBranchIds} loading={!invoiceRows} />
+        <BranchStockView lang={lang} mobile={mobile} stockRows={stockRows} shopStock={shopStock} branches={branches} branchIds={stockBranchIds} loading={!invoiceRows} filePerBranch={filePerBranch} />
       ) : (
         <>
           <div className="si-kpis">
@@ -159,7 +159,9 @@ export function renderBtWorkspace({ L, actor, allowPeer = false, backToList, bra
           </div>
           <div className="si-statusbar">
             <span>{L("দেখাচ্ছে", "Showing")} <b>{filtered.length}</b> / {visibleTransfers.length}</span>
-            <span>{L("ট্রান্সফার = দোকানের ভেতরে মাল সরানো। এতে মোট স্টক, ক্রয় বা সাপ্লায়ারের বাকি বাড়ে না।", "A transfer moves goods inside your shop. It does not change total stock, purchases or supplier dues.")}</span>
+            <span>{filePerBranch
+              ? L("প্রতিটা Branch-এর আলাদা company file: পাঠানোর সময় মাল মেইন দোকানের স্টক থেকে কমে, Branch রিসিভ করলে তার file-এ ঢোকে। সাপ্লায়ারের বাকি বদলায় না।", "Each branch keeps its own company file: sending takes the goods out of the main shop's stock, and the branch's file takes them in when it receives. Supplier dues do not change.")
+              : L("ট্রান্সফার = দোকানের ভেতরে মাল সরানো। এতে মোট স্টক, ক্রয় বা সাপ্লায়ারের বাকি বাড়ে না।", "A transfer moves goods inside your shop. It does not change total stock, purchases or supplier dues.")}</span>
           </div>
         </>
       )}
