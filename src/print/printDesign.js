@@ -637,7 +637,9 @@ export function tableCapacity(el, preprinted) {
 }
 
 // data: { fields: { key: text }, items: [{ colKey: text }] }
-export function renderLayoutDocument(layout, kind, data, { copies = 1, title = "", bn = false } = {}) {
+// barcodeSvg: an SVG (the bill number as Code 128, Options) drawn 8 mm high right under the layout's bill-number field,
+// or in the top right corner of a layout that has no such field; first page of each copy only.
+export function renderLayoutDocument(layout, kind, data, { copies = 1, title = "", bn = false, barcodeSvg = "" } = {}) {
   const W = parseFloat(layout.width) || 210;
   const H = parseFloat(layout.height) || 297;
   const ox = parseFloat(layout.offsetX) || 0;
@@ -666,7 +668,12 @@ export function renderLayoutDocument(layout, kind, data, { copies = 1, title = "
     return `<div class="el" style="${pos}">${label}${esc(v)}</div>`;
   }).join("");
 
-  const pages = chunks.map((c, i) => `<div class="pg">${page(c, i === chunks.length - 1)}</div>`).join("");
+  const noEl = els.find((e) => e.type === "field" && e.field === "invoiceNo");
+  const bcBox = noEl
+    ? { x: noEl.x + ox, y: noEl.y + oy + (parseFloat(noEl.h) || 5), w: parseFloat(noEl.w) || 60, align: noEl.align || "left" }
+    : { x: W - 70 + ox, y: 4 + oy, w: 64, align: "right" };
+  const barcode = barcodeSvg ? `<div class="el bc" style="left:${bcBox.x}mm;top:${bcBox.y}mm;width:${bcBox.w}mm;height:8mm;text-align:${bcBox.align}">${barcodeSvg}</div>` : "";
+  const pages = chunks.map((c, i) => `<div class="pg">${page(c, i === chunks.length - 1)}${i === 0 ? barcode : ""}</div>`).join("");
   const n = Math.max(1, Math.min(10, parseInt(copies, 10) || 1));
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(title)}</title><style>
 @page{size:${W}mm ${H}mm;margin:0}
@@ -675,6 +682,7 @@ body{font-family:'Segoe UI','Nirmala UI',Arial,sans-serif;color:#000;background:
 .pg{position:relative;width:${W}mm;height:${H}mm;overflow:hidden;page-break-after:always;break-after:page}
 .pg:last-child{page-break-after:auto;break-after:auto}
 .el{position:absolute;overflow:hidden;white-space:pre-wrap;line-height:1.2}
+.bc svg{height:100%;width:auto;max-width:100%}
 </style></head><body>${Array.from({ length: n }, () => pages).join("")}</body></html>`;
 }
 

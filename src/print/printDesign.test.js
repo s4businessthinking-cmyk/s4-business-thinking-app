@@ -52,3 +52,18 @@ describe("printDesign applyDesign footer + logo clearance", () => {
     assert.doesNotMatch(html, /s4-terms/);
   });
 });
+
+it("custom layout: the bill-number barcode sits under the bill-number field, once per copy, only when asked", async () => {
+  const { renderLayoutDocument: render, defaultLayout: layoutOf, SAMPLE_DATA: sample } = await import("./printDesign.js");
+  const layout = layoutOf("invoice");
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="5"><rect width="1" height="5"/></svg>';
+  const plain = render(layout, "invoice", sample.invoice, { copies: 1 });
+  assert.equal(plain.includes('class="el bc"'), false);
+  const withCode = render(layout, "invoice", sample.invoice, { copies: 2, barcodeSvg: svg });
+  assert.equal(withCode.split('class="el bc"').length - 1, 2);
+  const no = layout.elements.find((e) => e.type === "field" && e.field === "invoiceNo");
+  assert.ok(withCode.includes(`left:${no.x}mm;top:${no.y + no.h}mm;width:${no.w}mm;height:8mm`));
+  // a layout without the field: top right corner
+  const bare = { ...layout, elements: layout.elements.filter((e) => e !== no) };
+  assert.ok(render(bare, "invoice", sample.invoice, { barcodeSvg: svg }).includes(`left:${(parseFloat(layout.width) || 210) - 70}mm;top:4mm`));
+});

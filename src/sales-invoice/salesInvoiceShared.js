@@ -402,7 +402,9 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
         else if (dx.hideTax) Object.assign(row, { vatPerc:"", vatAmt:"" });
       });
     }
-    return renderLayoutDocument(layoutForPrint(layout, { hideVatDiscCols: hideVatCols }), "invoice", { fields, items, logo:design.style.invoice?.logo }, { copies:ds.copies, title:`${title} - ${invoice.invoiceNo}`, bn:isBn });
+    return renderLayoutDocument(layoutForPrint(layout, { hideVatDiscCols: hideVatCols }), "invoice", { fields, items, logo:design.style.invoice?.logo }, { copies:ds.copies, title:`${title} - ${invoice.invoiceNo}`, bn:isBn,
+      // Options: the bill number as a barcode, on a custom layout too
+      barcodeSvg: shopOptionsOf(shop).printBillBarcode && invoice.invoiceNo ? code128SvgMarkup(String(invoice.invoiceNo), { moduleWidth: 1, height: 24, fontSize: 0 }) : "" });
   }
 
   // Ledger look: thin black box, no cards / gradients. Color print only tints the header line.
