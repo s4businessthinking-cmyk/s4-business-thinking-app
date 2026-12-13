@@ -45,6 +45,11 @@ export const SHOP_OPTION_DEFAULTS = Object.freeze({
   printBillBarcode: false,
   // a loyalty member's card / member number is the customer code (counter/loyalty.js cardNoFor)
   customerCodeIsCardNo: false,
+  // a name typed on a bill that is not in the master becomes a master record when the bill is saved (masters/partyAutoCreate.js)
+  autoCreateCustomer: false,
+  autoCreateVendor: false,
+  // with 'Allow MRP edit': the MRP typed on a sales bill line is also written to Product Master
+  mrpEditUpdatesMaster: false,
 });
 
 // switches that are a choice from a list, and the ones that are a list

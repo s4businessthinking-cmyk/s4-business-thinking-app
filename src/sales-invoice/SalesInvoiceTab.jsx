@@ -69,7 +69,7 @@ import { saveTextFile } from "../utils/saveTextFile.js";
 import { csvText } from "../reports/vatExport.js";
 
 // ── SALES INVOICE TAB (main) ──
-export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, customers, products, shop, toast, isDesktop, siShowCode, siColorPrint, canManageCustomers=false, onCustomerCreated, syncRefreshKey=0, team=[], onOpenProductMaster, productFromMaster=null, customerFromMaster=null, wideDesktop=false, kind="sales", branchLocked=false, quoteToConvert=null, onConvertQuote, onConvertToDN, onQuoteConvertHandled, openNewRequest=0, openNewCustomer=null, onOpenNewHandled, openBranchSalesRequest=null, onOpenBranchSalesHandled, voucherRequest=0, onVoucherHandled, openInvoiceId=null, onOpenInvoiceHandled, onStartReturn, onOpenRelatedTab = null }) {
+export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, customers, products, shop, toast, isDesktop, siShowCode, siColorPrint, canManageCustomers=false, onCustomerCreated, onProductPatched=null, syncRefreshKey=0, team=[], onOpenProductMaster, productFromMaster=null, customerFromMaster=null, wideDesktop=false, kind="sales", branchLocked=false, quoteToConvert=null, onConvertQuote, onConvertToDN, onQuoteConvertHandled, openNewRequest=0, openNewCustomer=null, onOpenNewHandled, openBranchSalesRequest=null, onOpenBranchSalesHandled, voucherRequest=0, onVoucherHandled, openInvoiceId=null, onOpenInvoiceHandled, onStartReturn, onOpenRelatedTab = null }) {
   const authSyncReady = useFirebaseAuthReady();
   const isOwner = profile?.role==="owner";
   const siPerm = (key) => isOwner || { ...DEFAULT_PERMISSIONS, ...(profile?.permissions||{}) }[key] === true;
@@ -227,7 +227,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     const customer = saved?.customerId ? customers.find(c=>c.id===saved.customerId) : null;
     if (autoWhatsAppDue({ kind, saved, prior, customer })) siAutoShare.startAuto(siWhatsAppDoc(saved), saved.invoiceNo || "");
   };
-  const { siConfirm, siSaveDraft } = createSiSaveActions({ shop, onInvoiceSaved: siOnInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit, canSellBelowCost, canSeeCost, customers, editInvId, invoices, isDN, isOwner, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew: siOpenNewWrapped, siPrint, siSaveLockRef, sourceQuote, t, toast, user });
+  const { siConfirm, siSaveDraft } = createSiSaveActions({ shop, canManageCustomers, onCustomerCreated, onProductPatched, onInvoiceSaved: siOnInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit, canSellBelowCost, canSeeCost, customers, editInvId, invoices, isDN, isOwner, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew: siOpenNewWrapped, siPrint, siSaveLockRef, sourceQuote, t, toast, user });
 
   const siHasPrintableLines = siLines.some((it) => String(it.name || "").trim());
   const siRequestPrint = (inv) => {

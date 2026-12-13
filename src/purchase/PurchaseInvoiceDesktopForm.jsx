@@ -1,3 +1,4 @@
+import OwnPayModeSelect from "../settings/OwnPayModeSelect.jsx";
 import { isComboProduct } from "../products/comboProduct.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { shopOptionsOf } from "../settings/shopOptions.js";
@@ -741,6 +742,10 @@ export default function PurchaseInvoiceDesktopForm({
             }}>
               {Object.entries(PI_PAY_METHODS).map(([k, v]) => <option key={k} value={k}>{v[lang] || v.en}</option>)}
             </select>
+          ))}
+          {(shopOptionsOf(shop).paymentModes.length > 0 || form.paymentModeName) && field(bn ? "নিজের মোড" : "Own mode", (
+            <OwnPayModeSelect className="" style={inp()} lang={lang} surface="purchase" modes={shopOptionsOf(shop).paymentModes} name={form.paymentModeName} method={form.paymentMethod}
+              onPick={(p) => { if (p.method !== form.paymentMethod) { setField("paymentMethod", p.method); setField("amountPaid", ""); } setField("paymentModeName", p.paymentModeName); }} />
           ))}
           {isInvoiceBankPayMethod(form.paymentMethod) && field(bn ? "ব্যাংক অ্যাকাউন্ট" : "Bank account", (
             <InvoiceBankSelect

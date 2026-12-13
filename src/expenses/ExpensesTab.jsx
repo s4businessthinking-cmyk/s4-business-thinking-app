@@ -1,3 +1,6 @@
+import { keptModeName } from "../settings/optionRules.js";
+import OwnPayModeSelect from "../settings/OwnPayModeSelect.jsx";
+import { shopOptionsOf } from "../settings/shopOptions.js";
 import { entryDay } from "../utils/workingDate.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { offlineCreate, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
@@ -68,7 +71,7 @@ export function expenseCategoryLabel(row, bn) {
 }
 
 // vatAuto: the VAT box follows the amount until the user types their own VAT figure.
-const emptyForm = (forEmployee = false) => ({ expenseDate: entryDay(), category: forEmployee ? "salary" : "rent", categoryName: "", allowanceTypeId: "", employeeId: "", forMonth: forEmployee ? localDay().slice(0, 7) : "", amount: "", method: "cash", paidTo: "", refNo: "", note: "", chequeNo: "", chequeBank: "", chequeDate: localDay(), hasVat: false, vatAmount: "", vatAuto: true, supplierTrn: "", costCentreId: "", partnerId: "", partnerUse: "", partnerPaid: "shop", enteredBy: "" });
+const emptyForm = (forEmployee = false) => ({ expenseDate: entryDay(), category: forEmployee ? "salary" : "rent", categoryName: "", allowanceTypeId: "", employeeId: "", forMonth: forEmployee ? localDay().slice(0, 7) : "", amount: "", method: "cash", paymentModeName: "", paidTo: "", refNo: "", note: "", chequeNo: "", chequeBank: "", chequeDate: localDay(), hasVat: false, vatAmount: "", vatAuto: true, supplierTrn: "", costCentreId: "", partnerId: "", partnerUse: "", partnerPaid: "shop", enteredBy: "" });
 const ENTERED_BY_KEY = "s4_expense_entered_by";
 
 export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile, isOwner, cur = "AED", isDesktop, toast, shopName = "", leaveGuard = null, shop = null, employeeMode = false, canDelete = false, canPrint = false }) {
@@ -76,6 +79,8 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
   const L = (b, e) => (bn ? b : e);
   // allowance types (Merge / Masters) for an employee expense of type Allowance
   const allowanceTypes = useMemo(() => normalizeAllowances(shop?.allowanceTypes), [shop?.allowanceTypes]);
+  // Options: the shop's own payment modes, offered beside the built-in ways of paying
+  const ownModes = useMemo(() => shopOptionsOf(shop).paymentModes, [shop]);
   const taxCfg = useMemo(() => taxSettingsOf(shop), [shop]);
   const tn = taxCfg.taxName || "VAT";
   const vatRate = Math.max(0, n(taxCfg.rate));
@@ -199,7 +204,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
   const lastEnteredBy = () => { try { const id = localStorage.getItem(`${ENTERED_BY_KEY}:${shopId}`) || ""; return partnerDirectory.some((p) => p.id === id) ? id : ""; } catch { return ""; } };
   const openNew = () => { const f = { ...emptyForm(employeeMode), employeeId: employeeMode ? empFilter : "", enteredBy: showEnteredBy ? lastEnteredBy() : "" }; if (f.employeeId) f.paidTo = empName(f.employeeId); setEditId(null); setForm(f); setBaseline(JSON.stringify(f)); };
   const openEdit = (r) => {
-    const f = { expenseDate: r.expenseDate || localDay(), category: r.category || "other", categoryName: r.categoryName || "", allowanceTypeId: r.allowanceTypeId || "", employeeId: r.employeeId || "", forMonth: r.forMonth || "", amount: String(r.amount ?? ""), method: !r.method || r.method === "partner" ? "cash" : r.method, paidTo: r.paidTo || "", refNo: r.refNo || "", note: r.note || "", chequeNo: r.chequeNo || "", chequeBank: r.chequeBank || "", chequeDate: r.chequeDate || r.expenseDate || localDay(), hasVat: n(r.vatAmount) > 0, vatAmount: n(r.vatAmount) > 0 ? String(r.vatAmount) : "", vatAuto: false, supplierTrn: r.supplierTrn || "", costCentreId: r.costCentreId || "", partnerId: r.partnerId || "", partnerUse: r.partnerId ? "shop" : "", partnerPaid: r.paidByPartner ? "own" : "shop", enteredBy: r.enteredBy || "" };
+    const f = { expenseDate: r.expenseDate || localDay(), category: r.category || "other", categoryName: r.categoryName || "", allowanceTypeId: r.allowanceTypeId || "", employeeId: r.employeeId || "", forMonth: r.forMonth || "", amount: String(r.amount ?? ""), method: !r.method || r.method === "partner" ? "cash" : r.method, paymentModeName: r.paymentModeName || "", paidTo: r.paidTo || "", refNo: r.refNo || "", note: r.note || "", chequeNo: r.chequeNo || "", chequeBank: r.chequeBank || "", chequeDate: r.chequeDate || r.expenseDate || localDay(), hasVat: n(r.vatAmount) > 0, vatAmount: n(r.vatAmount) > 0 ? String(r.vatAmount) : "", vatAuto: false, supplierTrn: r.supplierTrn || "", costCentreId: r.costCentreId || "", partnerId: r.partnerId || "", partnerUse: r.partnerId ? "shop" : "", partnerPaid: r.paidByPartner ? "own" : "shop", enteredBy: r.enteredBy || "" };
     setEditId(r.id);
     setForm(f);
     setBaseline(JSON.stringify(f));
@@ -290,7 +295,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
       expenseDate: form.expenseDate, category: form.category, categoryName: form.category === "other" ? form.categoryName.trim() : "",
       allowanceTypeId: form.category === "allowance" ? form.allowanceTypeId || "" : "",
       allowanceTypeName: form.category === "allowance" && form.allowanceTypeId ? rowName(allowanceTypes.find((a) => a.id === form.allowanceTypeId) || { nameEn: prev.allowanceTypeName }, false) : "",
-      amount, method, paidTo: form.paidTo.trim() || (partnerId ? partnerName(partnerId) : ""), refNo: form.refNo.trim(), note: form.note.trim(),
+      amount, method, paymentModeName: keptModeName(form.paymentModeName, method, ownModes, "voucher"), paidTo: form.paidTo.trim() || (partnerId ? partnerName(partnerId) : ""), refNo: form.refNo.trim(), note: form.note.trim(),
       partnerId: partnerId || "", partnerName: partnerId ? partnerName(partnerId, prev.partnerName || "") : "", paidByPartner: ownPocket,
       ...enteredByFields(prev),
       chequeNo: isCheque ? form.chequeNo.trim() : "", chequeBank: isCheque ? form.chequeBank.trim() : "", chequeDate: isCheque ? form.chequeDate : "",
@@ -421,7 +426,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
   ];
   const activeQuick = quick.find(([, , f, t]) => f === from && t === to)?.[0];
   const catName = (r) => expenseCategoryLabel(r, bn).replace(/^\S+\s/, "");
-  const methodName = (r) => (r.method === "partner" ? L("পার্টনারের পকেট", "Partner's pocket") : (METHODS.find((m) => m.key === r.method)?.[bn ? "bn" : "en"]) || r.method || "");
+  const methodName = (r) => String(r.paymentModeName || "").trim() || (r.method === "partner" ? L("পার্টনারের পকেট", "Partner's pocket") : (METHODS.find((m) => m.key === r.method)?.[bn ? "bn" : "en"]) || r.method || "");
   const chequeLabel = (st) => (st === "cleared" ? L("ক্লিয়ার", "Cleared") : st === "bounced" ? L("বাউন্স", "Bounced") : L("পেন্ডিং", "Pending"));
   const chequeColor = (st) => (st === "cleared" ? "#15803d" : st === "bounced" ? "#b91c1c" : "#b45309");
   const cashTotal = active.filter((r) => r.method === "cash").reduce((t, r) => t + n(r.amount), 0);
@@ -736,6 +741,10 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
             <button key={m.key} type="button"disabled={readOnly} className={`pm-btn-secondary${form.method === m.key ? " is-active" : ""}`} onClick={() => setF("method", m.key)}>{bn ? m.bn : m.en}</button>
           ))}
         </div>
+      ))}
+      {!formOwnPocket && (ownModes.length > 0 || form.paymentModeName) && fField(L("নিজের মোড", "Own mode"), (
+        <OwnPayModeSelect lang={lang} surface="voucher" disabled={readOnly} modes={ownModes} name={form.paymentModeName} method={form.method}
+          onPick={(p) => setForm((f) => ({ ...f, method: p.method, paymentModeName: p.paymentModeName }))} />
       ))}
       {form.method === "cheque" && !formOwnPocket && (
         <div className="si-entry">

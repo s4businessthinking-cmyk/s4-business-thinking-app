@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rateBoxBlur, rateBoxChange, rateBoxValue, START_NUMBER_KINDS, billLineNotes, lineMrpOf, nextNumberOf, startNumberPatch, voucherColumns, voucherParticle, exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
+import { mrpMasterPatches, keptModeName, ownModeMethod, pickOwnMode, rateBoxBlur, rateBoxChange, rateBoxValue, START_NUMBER_KINDS, billLineNotes, lineMrpOf, nextNumberOf, startNumberPatch, voucherColumns, voucherParticle, exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
 import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
 import { averageCosts } from "../reports/averageCost.js";
 import { lastPurchaseCosts, unitCostsAt } from "../reports/stockValuation.js";
@@ -143,4 +143,28 @@ test("Rate box of a sales entry row: exclusive mode is the plain rate; inclusive
   assert.deepEqual([more.unitPrice, rateBoxValue(more, true)], ["10", "10.5"]);
   assert.deepEqual(rateBoxBlur(more), { unitPrice: "10", vatPerc: "5" });
   assert.equal(rateBoxValue(rateBoxBlur(more), true), "10.5");
+});
+
+test("own payment modes on purchase bills, expenses and vouchers: mapped to each screen's method; the name is dropped when the method no longer fits", () => {
+  const modes = [{ name: "Tabby", as: "card" }, { name: "bKash", as: "bank" }, { name: "Petty box", as: "cash" }];
+  assert.deepEqual([ownModeMethod(modes[0], "sales"), ownModeMethod(modes[0], "purchase"), ownModeMethod(modes[0], "voucher")], ["card", "bank", "card"]);
+  assert.deepEqual([ownModeMethod(modes[1], "purchase"), ownModeMethod(modes[1], "voucher"), ownModeMethod(modes[2], "voucher")], ["bank", "bank_transfer", "cash"]);
+  assert.deepEqual(pickOwnMode("bkash", modes, "voucher"), { method: "bank_transfer", paymentModeName: "bKash" });
+  assert.deepEqual(pickOwnMode("", modes, "voucher", "cheque"), { method: "cheque", paymentModeName: "" });
+  assert.deepEqual(pickOwnMode("Gone", modes, "purchase", "credit"), { method: "credit", paymentModeName: "" });
+  assert.deepEqual([keptModeName("bKash", "bank_transfer", modes, "voucher"), keptModeName("bKash", "cheque", modes, "voucher"), keptModeName("Tabby", "bank", modes, "purchase"), keptModeName("Gone", "cash", modes, "voucher")],
+    ["bKash", "", "Tabby", ""]);
+});
+
+test("MRP typed on a bill -> Product Master: base-unit lines with a different MRP, last line wins, free / combo / other-unit lines ignored", () => {
+  const products = { p1: { id: "p1", mrp: "10" }, p2: { id: "p2", mrp: "20" }, p3: { id: "p3" } };
+  const of = (id) => products[id] || null;
+  assert.deepEqual(mrpMasterPatches([
+    { productId: "p1", mrp: 12, unitFactor: 1 }, { productId: "p1", mrp: 15, unitFactor: 1 },
+    { productId: "p2", mrp: 20 }, { productId: "p3", mrp: 7.5 },
+    { productId: "p2", mrp: 99, free: true }, { productId: "p2", mrp: 99, comboOf: "c" }, { productId: "p2", mrp: 240, unitFactor: 12 },
+    { productId: "gone", mrp: 5 }, { productId: "p3", mrp: 0 },
+  ], of), [{ productId: "p1", mrp: 15 }, { productId: "p3", mrp: 7.5 }]);
+  // typed back to the master's own MRP: nothing to change
+  assert.deepEqual(mrpMasterPatches([{ productId: "p1", mrp: 12 }, { productId: "p1", mrp: 10 }], of), []);
 });

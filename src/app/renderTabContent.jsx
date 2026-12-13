@@ -329,6 +329,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="purchase"&&canStaffSupplierArea&&(
         <PurchaseInvoiceTab
           t={t} lang={lang} th={th} s={s}
+          onVendorCreated={(row)=>setVendors((prev)=>mergePartyRow(prev, row, "vendorName"))}
           shopId={shopId} user={user} profile={profile}
           vendors={vendors} products={products}
           shop={localShop} toast={toast} isDesktop={isDesktop} wideDesktop={windowWidth >= 1100}
@@ -378,6 +379,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {(isOwner || can("manageSales")) && ["sales","quotation","delivery","salesOrder"].includes(tab)&&(
         <SalesInvoiceTab
           key={tab}
+          onProductPatched={patchProductInList}
           kind={tab}
           branchLocked={branchLocked && tab === "sales"}
           quoteToConvert={tab==="sales"||tab==="delivery" ? quoteToConvert : null}
@@ -637,7 +639,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       )}
       {tab==="ratioAnalysis"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"অনুপাত বিশ্লেষণ লক করা":"Ratio Analysis is locked")}
       {tab==="statistics"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
-        <StatisticsReport lang={lang} shopId={shopId} products={products} customers={customers} vendors={vendors} isOwner={isOwner}
+        <StatisticsReport shop={localShop} lang={lang} shopId={shopId} products={products} customers={customers} vendors={vendors} isOwner={isOwner}
           shopName={localShop?.companyName||""} toast={toast} canPrint={isOwner||can("printAccounts")} />
       )}
       {tab==="statistics"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"পরিসংখ্যান লক করা":"Statistics is locked")}
@@ -682,12 +684,12 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       )}
       {tab==="reorderAlerts"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"স্টক কম / রি-অর্ডার লক করা":"Low Stock / Reorder is locked")}
       {tab==="salesAnalytics"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
-        <SalesAnalyticsReport lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
+        <SalesAnalyticsReport shop={localShop} lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
           canPrint={isOwner||can("printAccounts")} canSeeCost={isOwner||!!canSeeProductCost} stockLocations={localShop?.stockLocations} customers={customers} onOpenInvoice={(isOwner||can("manageSales")) ? (id)=>{ setGlobalOpenSalesInvoiceId(id); setTabState("sales"); } : undefined} />
       )}
       {tab==="salesAnalytics"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"সেলস অ্যানালিটিক্স লক করা":"Sales Analytics is locked")}
       {tab==="purchaseAnalytics"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
-        <PurchaseAnalyticsReport lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
+        <PurchaseAnalyticsReport shop={localShop} lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
           canPrint={isOwner||can("printAccounts")} canSeeCost={isOwner||!!canSeeProductCost} stockLocations={localShop?.stockLocations} vendors={vendors} onOpenInvoice={(isOwner||can("managePurchase")) ? (id)=>{ setGlobalOpenPurchaseInvoiceId(id); setTabState("purchase"); } : undefined} />
       )}
       {tab==="purchaseAnalytics"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"পারচেজ অ্যানালিটিক্স লক করা":"Purchase Analytics is locked")}
@@ -735,7 +737,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
         />
       )}
 
-      {tab==="settings"&&<SettingsPage {...{ WA_STYLES, activeBranch, applyGroupToMember, branchAdminShopId, branchTransferSettings, canUseBranchTransfer, closeTeamMember, cloudPullBusy, cloudUploadBusy, createBranchCounterLogin, createMainCounterLogin, createStaffMember, customers, vendors, deleteInviteCode, generateNewCode, handleLogout, inviteCodes, isDesktop, isOwner, lang, lastCloudPullAt, localShop, mergeShopRecord, onSwitchBranch, orderModuleEnabled, orderSettingsSaving, periodLock, products, profile, refreshSyncDashboard, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, setBranchTransferSettings, setLang, setLocalShop, setPinModal, setPrintSettingsOpen, setSettingsPage, setStaffForm, setStaffPwReset, setTheme, setWaStyle, settingsPage, shopId, stPage, staffForm, staffPwReset, staffSaving, syncDashboard, syncState, t, team, teamEmployees, th, theme, toast, user, userGroups, waStyle }} />}
+      {tab==="settings"&&<SettingsPage {...{ setTab, patchProductInList, WA_STYLES, activeBranch, applyGroupToMember, branchAdminShopId, branchTransferSettings, canUseBranchTransfer, closeTeamMember, cloudPullBusy, cloudUploadBusy, createBranchCounterLogin, createMainCounterLogin, createStaffMember, customers, vendors, deleteInviteCode, generateNewCode, handleLogout, inviteCodes, isDesktop, isOwner, lang, lastCloudPullAt, localShop, mergeShopRecord, onSwitchBranch, orderModuleEnabled, orderSettingsSaving, periodLock, products, profile, refreshSyncDashboard, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, setBranchTransferSettings, setLang, setLocalShop, setPinModal, setPrintSettingsOpen, setSettingsPage, setStaffForm, setStaffPwReset, setTheme, setWaStyle, settingsPage, shopId, stPage, staffForm, staffPwReset, staffSaving, syncDashboard, syncState, t, team, teamEmployees, th, theme, toast, user, userGroups, waStyle }} />}
     </Suspense>
     </TabLoadErrorBoundary>
   );

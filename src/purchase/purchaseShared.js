@@ -60,5 +60,5 @@ export function piEmptyCurrent() {
 
 export function piEmptyForm() {
   // the bill date starts on the working date (utils/workingDate.js); Entry Date stays the real day of typing
-  return { invoiceDate:entryDay(), entryDate:piToday(), supplierInvoiceNo:"", refNo:"", currency:"", exchangeRate:"", vendorId:"", vendorName:"", vendorMobile:"", vendorAddress:"", vendorTrn:"", paymentMethod:"cash", amountPaid:"", paymentBank:"", note:"", adjustment:"", adjustmentReasonId:"", adjustmentReason:"", applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"" };
+  return { invoiceDate:entryDay(), entryDate:piToday(), supplierInvoiceNo:"", refNo:"", currency:"", exchangeRate:"", vendorId:"", vendorName:"", vendorMobile:"", vendorAddress:"", vendorTrn:"", paymentMethod:"cash", paymentModeName:"", amountPaid:"", paymentBank:"", note:"", adjustment:"", adjustmentReasonId:"", adjustmentReason:"", applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"" };
 }

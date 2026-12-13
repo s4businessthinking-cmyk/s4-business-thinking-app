@@ -25,13 +25,15 @@ import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from 
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { belowCostAction, belowCostLines, stampSaleCosts } from "../reports/saleCost.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
-import { lineMrpOf, ownPayMode } from "../settings/optionRules.js";
+import { lineMrpOf, mrpMasterPatches, ownPayMode } from "../settings/optionRules.js";
+import { newPartyRecord, typedPartyPlan } from "../masters/partyAutoCreate.js";
+import { nextPartyCode } from "../shared/appShared.jsx";
 import { salesSpecs } from "../product-master/productSpecs.js";
 import { isComboProduct } from "../products/comboProduct.js";
 import { freeLinePriced, isFreeLine } from "../shared/freeLine.js";
 import { aboveMrpLines, belowReorderLines, duplicateProductLines } from "./billWarnings.js";
 
-export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, canSellBelowCost = false, canSeeCost = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
+export function createSiSaveActions({ shop = null, canManageCustomers = false, onCustomerCreated = null, onProductPatched = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, canSellBelowCost = false, canSeeCost = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=async (status, invoiceNoOverride, extras={})=>{
     if (String(siCurrent.name||"").trim()) {
       toast(lang==="bn"?"উপরের ঘরে একটা আইটেম আছে যা বিলে যোগ হয়নি — Add চাপুন বা ঘরটা খালি করুন":"An item in the entry row is not added to the bill yet — press Add or clear it","err");
@@ -621,6 +623,20 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       }
       const p = await siBuild(status, siInvoiceNo, options);
       if (!p) return;
+      // Options: a customer name typed on the bill becomes (or is linked to) a Customer Master record
+      if (status !== "draft" && shopOptionsOf(shop).autoCreateCustomer && canManageCustomers) {
+        const plan = typedPartyPlan("customer", { id: p.customerId, name: p.customerName }, customers);
+        if (plan?.link) { p.customerId = plan.link.id; p.customerCode = plan.link.customerCode || ""; }
+        if (plan?.create) {
+          const now = new Date().toISOString();
+          const record = newPartyRecord("customer", { shopId, name: plan.create, code: await nextPartyCode(shopId, "customers", customers), mobile: p.customerMobile, address: p.customerAddress, trn: p.customerTrn, uid: user.uid, now });
+          const res = await offlineCreate("customers", record);
+          const created = { ...(res.data || record), id: res.documentId };
+          p.customerId = created.id; p.customerCode = created.customerCode || "";
+          onCustomerCreated?.(created);
+          logAudit({ shopId, user, profile, action: "create", collection: "customers", docId: created.id, docNo: created.customerCode, note: `Customer created from a bill: ${plan.create}` });
+        }
+      }
       if (!(await siCustomerTermsOk(p))) return;
       if (status!=="draft" && !isQuote && !unlinkedStockOk(p.items, lang)) return;
       if (!(await siStockOk(p))) return;
@@ -650,6 +666,19 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
         }
       }
       await saveSalesInvoiceOffline(p, editInvId ? t.si_updated : successMsg, options);
+      // Options: an MRP typed on the bill is also written to Product Master
+      const mrpOpts = shopOptionsOf(shop);
+      if (status !== "draft" && kind === "sales" && !isQuote && !isDN && mrpOpts.allowMrpEdit && mrpOpts.mrpEditUpdatesMaster) {
+        for (const ch of mrpMasterPatches(p.items, siFindProduct)) {
+          try {
+            const prod = siFindProduct(ch.productId);
+            const patch = { mrp: String(ch.mrp), updatedAt: new Date().toISOString() };
+            await offlinePatch("products", ch.productId, patch, prod);
+            onProductPatched?.(ch.productId, patch);
+            logAudit({ shopId, user, profile, action: "edit", collection: "products", docId: ch.productId, docNo: prod?.code || prod?.name || "", note: `MRP ${prod?.mrp || 0} -> ${ch.mrp} from bill ${p.invoiceNo}` });
+          } catch (err) { console.warn("[S4 SI] MRP update of the product failed", ch.productId, err); }
+        }
+      }
     } catch(e) {
       toast(e.message,"err");
     } finally {

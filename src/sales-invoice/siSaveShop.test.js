@@ -23,7 +23,7 @@ const STUBS = {
     export const piR2 = (n) => Math.round(((parseFloat(n) || 0) + Number.EPSILON) * 100) / 100;
     export const piFmt2 = (n) => piR2(n).toFixed(2);
     export const piN2 = (v) => parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
-    ${fn(["applyInvoiceStockEffect", "unlinkedStockOk", "deviceSerialTag", "reserveShopSerial"])}
+    ${fn(["applyInvoiceStockEffect", "unlinkedStockOk", "deviceSerialTag", "reserveShopSerial", "nextPartyCode"])}
   `,
   autoWhatsApp: fn(["afterInvoiceSaved", "autoWhatsAppDue"]),
   auditLog: `export const AUDIT_ACTIONS = {}; export const AUDIT_COLLECTION_LABELS = {}; ${fn(["auditActionKey", "auditCollectionKey", "logAudit"])}`,

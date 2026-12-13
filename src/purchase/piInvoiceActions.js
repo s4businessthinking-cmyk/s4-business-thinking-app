@@ -1,3 +1,6 @@
+import { nextPartyCode } from "../shared/appShared.jsx";
+import { newPartyRecord, typedPartyPlan } from "../masters/partyAutoCreate.js";
+import { keptModeName } from "../settings/optionRules.js";
 import { comboLineIn } from "../products/comboProduct.js";
 import { STOCK_AFFECTING_INVOICE_STATUSES, applyInvoiceStockEffect, deviceSerialTag, piFmt2, piN2, reserveShopSerial, unlinkedStockOk } from "../shared/appShared.jsx";
 import { isBranchTransferBill } from "../branch-transfer/branchTransferDomain.js";
@@ -40,7 +43,7 @@ function recDoc(rec) {
   return { ...data, id: data.id || rec.document_id };
 }
 
-export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, canManagePurchase, canVendorPayments, editInvoiceId, invoices, isOwner, lang, onOpenProductMaster, onProductPatched, payments, piBaseCur, piCurrent, piDiscardSuspended, piForm, piInvoiceNo, piLines, piDupWarnRef, piMoneyInvoices, piOpenNew, piSaveLockRef, piSource, piVendorRecord, products, profile, reservePiInvoiceNo, setInvoices, setPiSaving, setPiSource, setPiSubTab, setPiView, setPmtPrefillInvoiceId, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, shop, shopId, t, toast, user }) {
+export function createPiInvoiceActions({ vendors = [], onVendorCreated = null, billReturns, bumpShopPiSerial, can, canManagePurchase, canVendorPayments, editInvoiceId, invoices, isOwner, lang, onOpenProductMaster, onProductPatched, payments, piBaseCur, piCurrent, piDiscardSuspended, piForm, piInvoiceNo, piLines, piDupWarnRef, piMoneyInvoices, piOpenNew, piSaveLockRef, piSource, piVendorRecord, products, profile, reservePiInvoiceNo, setInvoices, setPiSaving, setPiSource, setPiSubTab, setPiView, setPmtPrefillInvoiceId, setPmtPrefillVendorId, setPmtView, setSelInvoice, setSelVoucher, shop, shopId, t, toast, user }) {
   // ── Build payload ──
   const piBuild=(status, invoiceNoOverride)=>{
     if (!piForm.vendorName.trim()){ toast(lang==="bn"?"Vendor / সাপ্লায়ারের নাম দিন — লিস্টে না থাকলে নাম লিখে দিন":"Enter the vendor / supplier name — type it if it's not in the list","err"); return null; }
@@ -111,7 +114,7 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     };
     // the godown the goods go into (W01; nothing stored for a main-only shop)
     return { ...sourceFields, ...billLocationFields(piForm.locationId||"", billLocationsOf(shop), { prior: priorInv }), shopId, invoiceNo:invoiceNoOverride ?? piInvoiceNo, supplierInvoiceNo:piForm.supplierInvoiceNo.trim(), refNo:String(piForm.refNo||"").trim(), invoiceDate:piForm.invoiceDate, entryDate:piForm.entryDate||piForm.invoiceDate,
-      currency:foreign?String(piForm.currency).trim().toUpperCase():"", exchangeRate:foreign?rate:null, fcGrandTotal:foreign?fcGrand:null, vendorId:piForm.vendorId||null, vendorName:piForm.vendorName.trim(), vendorMobile:piForm.vendorMobile.trim(), vendorAddress:String(piForm.vendorAddress||"").trim(), vendorTrn:String(piForm.vendorTrn||"").trim(), items:builtItems, subtotal:parseFloat(piFmt2(sub)), totalDiscount:parseFloat(piFmt2(disc)), totalTax:parseFloat(piFmt2(tax)), grandTotal:parseFloat(piFmt2(grand)), paymentMethod:piForm.paymentMethod, amountPaid:parseFloat(piFmt2(paid)), balanceDue:parseFloat(piFmt2(balanceDue)), status:derivedStatus, ...invoicePaymentBankField(piForm.paymentMethod, shop, paid, piForm.paymentBank),
+      currency:foreign?String(piForm.currency).trim().toUpperCase():"", exchangeRate:foreign?rate:null, fcGrandTotal:foreign?fcGrand:null, vendorId:piForm.vendorId||null, vendorName:piForm.vendorName.trim(), vendorMobile:piForm.vendorMobile.trim(), vendorAddress:String(piForm.vendorAddress||"").trim(), vendorTrn:String(piForm.vendorTrn||"").trim(), items:builtItems, subtotal:parseFloat(piFmt2(sub)), totalDiscount:parseFloat(piFmt2(disc)), totalTax:parseFloat(piFmt2(tax)), grandTotal:parseFloat(piFmt2(grand)), paymentMethod:piForm.paymentMethod, paymentModeName:keptModeName(piForm.paymentModeName, piForm.paymentMethod, shopOptionsOf(shop).paymentModes, "purchase"), amountPaid:parseFloat(piFmt2(paid)), balanceDue:parseFloat(piFmt2(balanceDue)), status:derivedStatus, ...invoicePaymentBankField(piForm.paymentMethod, shop, paid, piForm.paymentBank),
       settleKind: advanceAppliedTotal > 0.009 && balanceDue < 0.01 ? "return"
         : (priorInv?.settleKind === "return" ? "" : (priorInv?.settleKind === "warranty" ? "warranty" : "")),
       advanceApplied: advanceAppliedTotal,
@@ -522,6 +525,20 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
       }
       const payload = piBuild(status, piInvoiceNo);
       if (!payload) return;
+      // Options: a supplier name typed on the bill becomes (or is linked to) a Vendor Master record
+      if (status !== "draft" && shopOptionsOf(shop).autoCreateVendor && (isOwner || can("manageVendors"))) {
+        const plan = typedPartyPlan("vendor", { id: payload.vendorId, name: payload.vendorName }, vendors);
+        if (plan?.link) payload.vendorId = plan.link.id;
+        if (plan?.create) {
+          const now = new Date().toISOString();
+          const record = newPartyRecord("vendor", { shopId, name: plan.create, code: await nextPartyCode(shopId, "vendors", vendors), mobile: payload.vendorMobile, address: payload.vendorAddress, trn: payload.vendorTrn, uid: user.uid, now });
+          const res = await offlineCreate("vendors", record);
+          const created = { ...(res.data || record), id: res.documentId };
+          payload.vendorId = created.id;
+          onVendorCreated?.(created);
+          logAudit({ shopId, user, profile, action: "create", collection: "vendors", docId: created.id, docNo: created.vendorCode, note: `Supplier created from a bill: ${plan.create}` });
+        }
+      }
       if (!editInvoiceId && payload.goodsReceiptId) {
         const ids = payload.goodsReceiptIds?.length ? payload.goodsReceiptIds : [payload.goodsReceiptId];
         const billed = (id) => ids.some((x) => sameDocId(x, id));

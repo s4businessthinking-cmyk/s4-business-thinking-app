@@ -1,3 +1,5 @@
+import { keptModeName } from "../settings/optionRules.js";
+import OwnPayModeSelect from "../settings/OwnPayModeSelect.jsx";
 import { entryDay } from "../utils/workingDate.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { C, inp, lbl, btn, th, td, Modal, GridTable, todayIso, fmtDate, fmtDateLong, textMatch } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
@@ -128,7 +130,7 @@ export function InvoiceSelect({ invoices, value, onPick, disabled, inputRef, onE
 export default function AgainstInvoiceVoucherWindow({
   lang = "en", mode = "payment", cur = "AED", voucherNo = "", title = null,
   parties = [], salesmen = [], banks = [], getOpenInvoices, vouchers = [], prefill = null,
-  saving = false, onSave, onCancelVoucher, onDeleteVoucher, onSetChequeStatus, onPrint, onClose, initialViewId = null,
+  paymentModes = [], saving = false, onSave, onCancelVoucher, onDeleteVoucher, onSetChequeStatus, onPrint, onClose, initialViewId = null,
   onPrintCheque, onPrintChequeVoucher, onHandover, getReturnCreditPlan = null, onApplyReturnCredit = null,
   onWhatsApp = null, toast,
   countryCode,
@@ -147,6 +149,8 @@ export default function AgainstInvoiceVoucherWindow({
   const [selInvId, setSelInvId] = useState("");
   const [curAmt, setCurAmt] = useState("");
   const [method, setMethod] = useState("cash");
+  // the shop's own payment mode picked for this voucher (Options); kept only while the method still fits it
+  const [modeName, setModeName] = useState("");
   const [chequeNo, setChequeNo] = useState("");
   const [chequeDate, setChequeDate] = useState(todayIso);
   const [chequeBank, setChequeBank] = useState("");
@@ -204,7 +208,7 @@ export default function AgainstInvoiceVoucherWindow({
     setParty(p);
     setRows((snap.allocations || []).map((a) => ({ invoiceId: a.invoiceId, invoiceNo: a.invoiceNo, supplierInvoiceNo: a.supplierInvoiceNo || "", invoiceDate: a.invoiceDate || "", invoiceAmount: n2(a.invoiceAmount), amount: n2(a.amount) })));
     setDate(snap.date || entryDay());
-    setMethod(snap.method || "cash");
+    setMethod(snap.method || "cash"); setModeName(snap.paymentModeName || "");
     setChequeNo(snap.chequeNo || ""); setChequeDate(snap.chequeDate || todayIso()); setChequeBank(snap.chequeBank || "");
     setChequeReceivedBy(snap.chequeReceivedBy || ""); setVendorReceiptNo(snap.vendorReceiptNo || ""); setChequeMonth(snap.chequeMonth || "");
     setRefNo(snap.refNo || ""); setRefBank(snap.refBank || ""); setRefDate(snap.refDate || todayIso());
@@ -264,7 +268,7 @@ export default function AgainstInvoiceVoucherWindow({
   const resetNew = () => {
     setViewingId(null); setViewSnapshot(null); setEditing(null);
     setDate(entryDay()); setParty(null); setCollector(""); setRows([]); setSelInvId(""); setCurAmt("");
-    setMethod("cash"); setChequeNo(""); setChequeDate(todayIso()); setChequeBank(""); setNote("");
+    setMethod("cash"); setModeName(""); setChequeNo(""); setChequeDate(todayIso()); setChequeBank(""); setNote("");
     setChequeReceivedBy(""); setVendorReceiptNo(""); setChequeMonth("");
     setRefNo(""); setRefBank(""); setRefDate(todayIso());
     setDiscount(""); setSummaryPrint(false);
@@ -320,7 +324,7 @@ export default function AgainstInvoiceVoucherWindow({
     const created = await onSave({
       editId: editing?.id || null,
       partyId: party.id || null, partyName: party.name, partyMobile: party.mobile || "",
-      date, method, note: note.trim(),
+      date, method, paymentModeName: keptModeName(modeName, method, paymentModes, "voucher"), note: note.trim(),
       chequeNo: method === "cheque" ? chequeNo.trim() : "", chequeBank: method === "cheque" ? chequeBank : "", chequeDate: method === "cheque" ? chequeDate : "",
       refNo: hasRef ? refNo.trim() : "", refBank: hasRef ? refBank : "", refDate: hasRef ? refDate : "",
       ...(n2(discount) > 0 ? { discountAmount: n2(discount) } : { discountAmount: 0 }),
@@ -539,6 +543,13 @@ export default function AgainstInvoiceVoucherWindow({
                   </label>
                 ))}
               </div>
+              {(paymentModes.length > 0 || (ro ? viewing.paymentModeName : modeName)) && (
+                <div style={{ marginTop: 4 }}>
+                  <OwnPayModeSelect className="" style={{ width: "100%", fontSize: 12, padding: "2px 2px" }} lang={lang} surface="voucher" disabled={ro} modes={paymentModes}
+                    name={ro ? viewing.paymentModeName || "" : keptModeName(modeName, method, paymentModes, "voucher")} method={method}
+                    onPick={(p) => { setMethod(p.method); setModeName(p.paymentModeName); }} />
+                </div>
+              )}
             </fieldset>
             {shownMethod === "bank_transfer" || shownMethod === "card" ? (
               <fieldset style={{ flex: "0 0 320px", border: `1px solid ${C.border}`, borderRadius: 3, margin: 0, padding: "4px 10px 8px" }}>

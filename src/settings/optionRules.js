@@ -195,3 +195,44 @@ export function rateBoxBlur(current) {
   delete rest.rateInclText;
   return rest;
 }
+
+// --- the shop's own payment modes outside the sales bill ------------------------------------------------------------------
+// Each screen has its own keys for the built-in ways money moves; a custom mode ("as" cash / bank / card) maps onto them.
+// A purchase bill has no card method, so a card mode pays through the bank there.
+export const PAY_SURFACES = {
+  sales: { cash: "cash", bank: "bank", card: "card" },
+  purchase: { cash: "cash", bank: "bank", card: "bank" },
+  voucher: { cash: "cash", bank: "bank_transfer", card: "card" },
+};
+/** The screen's method key a custom mode pays through. */
+export const ownModeMethod = (mode, surface = "sales") => (PAY_SURFACES[surface] || PAY_SURFACES.sales)[mode?.as] || "cash";
+/** Picking a mode by name on a screen -> { method, paymentModeName }; "" or an unknown name clears the name and keeps `method`. */
+export function pickOwnMode(name, modes, surface, method = "cash") {
+  const mode = ownPayMode(name, modes);
+  return mode ? { method: ownModeMethod(mode, surface), paymentModeName: mode.name } : { method, paymentModeName: "" };
+}
+/** The name to save with a document: kept only while the mode still exists and the document is paid the way it says. */
+export function keptModeName(name, method, modes, surface) {
+  const mode = ownPayMode(name, modes);
+  return mode && ownModeMethod(mode, surface) === method ? mode.name : "";
+}
+
+// --- MRP typed on a sales bill, written back to Product Master ------------------------------------------------------------
+/**
+ * The Product Master changes a saved sales bill asks for (Options: 'MRP on a bill also updates Product Master').
+ * Only lines sold in the product's base unit with an MRP different from the master's; free lines and combo parts are
+ * left alone; the last line of a product wins. -> [{ productId, mrp }]
+ */
+export function mrpMasterPatches(items, productOf) {
+  const out = new Map();
+  (items || []).forEach((it) => {
+    const mrp = r2(it?.mrp);
+    if (!it?.productId || !(mrp > 0) || it.free === true || it.comboOf) return;
+    if (n(it.unitFactor) > 0 && n(it.unitFactor) !== 1) return;
+    const product = productOf ? productOf(it.productId) : null;
+    if (!product) return;
+    if (Math.abs(mrp - r2(product.mrp)) < 0.005) out.delete(it.productId);
+    else out.set(it.productId, mrp);
+  });
+  return [...out.entries()].map(([productId, mrp]) => ({ productId, mrp }));
+}

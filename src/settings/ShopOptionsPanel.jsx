@@ -79,6 +79,13 @@ const OPTION_ROWS = [
     noteEn: "On: the MRP cell of the lines table can be typed in. The typed MRP is saved on that bill line only - Product Master is not changed; the 'price above MRP' warning and the print use it.",
   },
   {
+    key: "mrpEditUpdatesMaster",
+    bn: "বিলে লেখা MRP প্রোডাক্ট মাস্টারেও বসবে",
+    en: "MRP typed on a bill also updates Product Master",
+    noteBn: "'সেলস বিলে লাইনের MRP বদলানো যাবে' চালু থাকলে খাটে। চালু করলে সেলস ইনভয়েস সেভের পর লাইনে লেখা MRP ওই প্রোডাক্টের মাস্টার MRP হয়ে যায় (শুধু মূল ইউনিটে বিক্রি করা লাইন; ফ্রি আর কম্বোর লাইন বাদ)। বদল Audit Log-এ থাকে। বন্ধ থাকলে (আগের মতো) MRP শুধু ওই বিলে থাকে।",
+    noteEn: "Works with 'Allow MRP edit on a sales bill line'. On: when a sales invoice is saved, the MRP typed on a line becomes that product's MRP in Product Master (lines sold in the base unit only; free and combo lines are left out). The change is written to the Audit Log. Off (as before): the MRP stays on that bill only.",
+  },
+  {
     key: "printMrpOnBill",
     bn: "বিলের প্রিন্টে MRP ছাপা হবে",
     en: "Print MRP on the sales bill",
@@ -105,6 +112,20 @@ const OPTION_ROWS = [
     en: "Print the bill number as a barcode",
     noteBn: "চালু করলে সেলস বিলের প্রিন্টে (স্ট্যান্ডার্ড ডিজাইন) কাস্টমার তথ্যের উপরে বিল নম্বরের Code 128 বারকোড ছাপা হয় - স্ক্যান করে বিল খোঁজা যায়। নিজের বানানো প্রিন্ট লেআউটে ছাপা হয় না।",
     noteEn: "On: the sales bill print (standard design) carries the bill number as a Code 128 barcode above the customer box - scan it to find the bill. Not printed on a custom print layout.",
+  },
+  {
+    key: "autoCreateCustomer",
+    bn: "বিলে লেখা নতুন কাস্টমারের নাম মাস্টারে যোগ হবে",
+    en: "A new customer name typed on a bill is added to Customer Master",
+    noteBn: "চালু করলে সেলস বিল / কোটেশন / অর্ডার সেভ করার সময় হাতে লেখা নাম কাস্টমার মাস্টারে না থাকলে নতুন কাস্টমার তৈরি হয় (কোড, মোবাইল, ঠিকানা সহ); একই নাম থাকলে তার সাথে জুড়ে যায়। 'Walk-in', 'Cash' জাতীয় নাম বাদ। ড্রাফটে হয় না। কাস্টমার যোগ করার অনুমতি লাগে। বন্ধ থাকলে (আগের মতো) নাম শুধু বিলে থাকে।",
+    noteEn: "On: when a sales bill / quotation / order is saved with a typed name that is not in Customer Master, a customer is created (code, mobile, address as typed); a name already there is linked instead. Names like 'Walk-in' or 'Cash' are left out. Not for drafts. Needs the permission to add customers. Off (as before): the name stays on the bill only.",
+  },
+  {
+    key: "autoCreateVendor",
+    bn: "বিলে লেখা নতুন সাপ্লায়ারের নাম মাস্টারে যোগ হবে",
+    en: "A new supplier name typed on a bill is added to Vendor Master",
+    noteBn: "চালু করলে পারচেজ বিল সেভ করার সময় হাতে লেখা সাপ্লায়ারের নাম ভেন্ডর মাস্টারে না থাকলে নতুন সাপ্লায়ার তৈরি হয়; একই নাম থাকলে জুড়ে যায়। ড্রাফটে হয় না। বন্ধ থাকলে (আগের মতো) নাম শুধু বিলে থাকে।",
+    noteEn: "On: when a purchase bill is saved with a typed supplier name that is not in Vendor Master, a supplier is created; a name already there is linked instead. Not for drafts. Off (as before): the name stays on the bill only.",
   },
   {
     key: "customerCodeIsCardNo",

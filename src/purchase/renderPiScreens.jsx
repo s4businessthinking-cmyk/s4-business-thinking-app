@@ -1,3 +1,4 @@
+import { shopOptionsOf } from "../settings/shopOptions.js";
 import AgainstInvoiceVoucherWindow from "../vouchers/AgainstInvoiceVoucherWindow.jsx";
 import { DocDateRange, DocListSummary, DocStatusPills } from "../components/DocListFilters.jsx";
 import PendingBillsPanel from "../components/PendingBillsPanel.jsx";
@@ -207,7 +208,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
               partyCodes={Object.fromEntries((vendors||[]).filter(v=>v.vendorCode).map(v=>[v.id, v.vendorCode]))}
               partyTrns={Object.fromEntries((vendors||[]).filter(v=>v.trnNumber).map(v=>[v.id, v.trnNumber]))}
               invoices={piMoneyInvoices.map(inv=>({ id:inv.id, no:inv.invoiceNo, date:String(inv.invoiceDate||"").slice(0,10), partyId:inv.vendorId||null, partyName:inv.vendorName||"", partyMobile:inv.vendorMobile||"", total:inv.grandTotal, paid:inv.amountPaid, status:inv.status, ref:inv.supplierInvoiceNo||"", method:inv.paymentMethod, raw:inv }))}
-              vouchers={(canVendorPayments ? payments.map(p=>({ id:p.id, no:p.paymentNo, date:String(p.paymentDate||"").slice(0,10), partyId:p.vendorId||null, partyName:p.vendorName||"", partyMobile:p.vendorMobile||"", method:p.method, amount:p.totalAmount, ...(p.isRefund ? refundVoucherStatementFields(p) : {}), status:p.status, allocations:p.isRefund ? [] : withSupRefs(p).allocations, raw:p })) : [])
+              vouchers={(canVendorPayments ? payments.map(p=>({ id:p.id, no:p.paymentNo, date:String(p.paymentDate||"").slice(0,10), partyId:p.vendorId||null, partyName:p.vendorName||"", partyMobile:p.vendorMobile||"", method:p.method, paymentModeName:p.paymentModeName||"", amount:p.totalAmount, ...(p.isRefund ? refundVoucherStatementFields(p) : {}), status:p.status, allocations:p.isRefund ? [] : withSupRefs(p).allocations, raw:p })) : [])
                 .concat(returnsAsLedgerVouchers(billReturns, "purchase"))}
               resumePartyKey={piLedgerPartyKey}
               onPartyKeyChange={(key)=>setPiLedgerPartyKey?.(key)}
@@ -230,6 +231,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                 voucherNo={piFormatPaymentNo(piMaxLocalPaymentSerial() + 1)}
                 parties={voucherParties(vendors, openAll, "vendorId", "vendorName", v=>v.vendorName, v=>v.mobileNumber||v.whatsappNumber)}
                 banks={bankChoicesForShop(UAE_BANKS.map((b) => b.name), shop)}
+                paymentModes={shopOptionsOf(shop).paymentModes}
                 defaultBankAccount={shopBankAccountName(shop)}
                 getOpenInvoices={(p)=>getVendorOpenInvoices(p.id, p.name)}
                 vouchers={payments.map(p=>toVoucherView(withSupRefs(p),"payment"))}
@@ -239,7 +241,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                 getReturnCreditPlan={vendorReturnCreditPlan}
                 onApplyReturnCredit={(p)=>applyVendorReturnCreditSettle(p)}
                 onSave={async (d)=>{
-                  const created = await piSavePaymentVoucher({ editId:d.editId||null, vendorId:d.partyId, vendorName:d.partyName, vendorMobile:d.partyMobile, method:d.method, paymentDate:d.date, note:d.note, chequeNo:d.chequeNo, chequeBank:d.chequeBank, chequeDate:d.chequeDate, chequeReceivedBy:d.chequeReceivedBy, vendorReceiptNo:d.vendorReceiptNo, chequeMonth:d.chequeMonth, refNo:d.refNo, refBank:d.refBank, refDate:d.refDate, discountAmount:d.discountAmount, allocations:d.allocations }, { stayOpen:true });
+                  const created = await piSavePaymentVoucher({ editId:d.editId||null, vendorId:d.partyId, vendorName:d.partyName, vendorMobile:d.partyMobile, method:d.method, paymentModeName:d.paymentModeName||"", paymentDate:d.date, note:d.note, chequeNo:d.chequeNo, chequeBank:d.chequeBank, chequeDate:d.chequeDate, chequeReceivedBy:d.chequeReceivedBy, vendorReceiptNo:d.vendorReceiptNo, chequeMonth:d.chequeMonth, refNo:d.refNo, refBank:d.refBank, refDate:d.refDate, discountAmount:d.discountAmount, allocations:d.allocations }, { stayOpen:true });
                   return created ? toVoucherView(withSupRefs(created),"payment") : null;
                 }}
                 onCancelVoucher={(isOwner||canVendorPayments) ? async (v)=>{ const u = await piCancelPaymentVoucher(v.raw); return u ? toVoucherView(u,"payment") : null; } : undefined}

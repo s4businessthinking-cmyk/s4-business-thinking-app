@@ -1,3 +1,4 @@
+import { shopOptionsOf } from "../settings/shopOptions.js";
 import AgainstInvoiceVoucherWindow from "../vouchers/AgainstInvoiceVoucherWindow.jsx";
 import { bankChoicesForShop, shopBankAccountName } from "../ledger/ledgerShopOpts.js";
 import PartyLedgerWindow from "../vouchers/PartyLedgerWindow.jsx";
@@ -111,7 +112,7 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
       const totalAmount = parseFloat(siFmt2(allocations.reduce((s,a)=>s+siN2(a.amount),0)));
       const body = {
         customerId: d.partyId || null, customerName: d.partyName, customerMobile: d.partyMobile || "",
-        receiptDate: d.date || entryDay(), method: d.method,
+        receiptDate: d.date || entryDay(), method: d.method, paymentModeName: d.paymentModeName || "",
         totalAmount,
         chequeNo: d.chequeNo || "", chequeBank: d.chequeBank || "", chequeDate: d.chequeDate || "",
         chequeStatus: d.method === "cheque" ? (prior?.chequeStatus || "pending") : null,
@@ -223,6 +224,7 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
         parties={voucherParties(customers, openAll, "customerId", "customerName", c=>c.customerName, c=>c.mobileNumber)}
         salesmen={salesmen}
         banks={bankChoicesForShop(UAE_BANKS.map((b) => b.name), shop)}
+        paymentModes={shopOptionsOf(shop).paymentModes}
         defaultBankAccount={shopBankAccountName(shop)}
         getOpenInvoices={(p)=>getCustomerOpenInvoices(p.id, p.name)}
         vouchers={receipts.map(r=>toVoucherView(r,"receipt"))}
@@ -265,6 +267,7 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
         voucherNo={rcptFormatNo(rcptMaxLocalSerial() + 1)}
         parties={voucherParties(customers, openAllCash, "customerId", "customerName", c=>c.customerName, c=>c.mobileNumber)}
         banks={bankChoicesForShop(UAE_BANKS.map((b) => b.name), shop)}
+        paymentModes={shopOptionsOf(shop).paymentModes}
         defaultBankAccount={shopBankAccountName(shop)}
         getOpenInvoices={(p)=>getCustomerCashOpenInvoices(p.id, p.name)}
         vouchers={receipts.map(r=>toVoucherView(r,"receipt"))}
@@ -303,7 +306,7 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
           const allocations = (r.allocations||[]).filter(a=>visible.has(a.invoiceId));
           return allocations.length ? { ...r, allocations, totalAmount:allocations.reduce((s,a)=>s+siN2(a.amount),0) } : null;
         }).filter(Boolean);
-      })()).map(r=>({ id:r.id, no:r.receiptNo, date:String(r.receiptDate||"").slice(0,10), partyId:r.customerId||null, partyName:r.customerName||"", partyMobile:r.customerMobile||"", method:r.method, amount:r.totalAmount, ...(r.isRefund ? refundVoucherStatementFields(r) : {}), status:r.status, allocations:r.isRefund ? [] : (r.allocations||[]), raw:r }))
+      })()).map(r=>({ id:r.id, no:r.receiptNo, date:String(r.receiptDate||"").slice(0,10), partyId:r.customerId||null, partyName:r.customerName||"", partyMobile:r.customerMobile||"", method:r.method, paymentModeName:r.paymentModeName||"", amount:r.totalAmount, ...(r.isRefund ? refundVoucherStatementFields(r) : {}), status:r.status, allocations:r.isRefund ? [] : (r.allocations||[]), raw:r }))
         .concat(returnsAsLedgerVouchers(isOwner ? billReturns : billReturns.filter(r=>invoices.some(inv=>inv.id===r.invoiceId)), "sales"))}
       resumePartyKey={siLedgerPartyKey}
       onPartyKeyChange={(key)=>setSiLedgerPartyKey?.(key)}
