@@ -1,6 +1,7 @@
 // Trial Balance hub: opening, period debits / credits and closing of every Global Ledger account for a date range,
 // arranged ledger group > the shop's own CoA groups > account, with fold / unfold, an optional compare period, an
 // account statement on click and the document behind a line. Print and CSV. Read-only; rules in trialBalance.js.
+// "Account groups" shows the same figures by group only (accountGroupsReport.js).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -19,6 +20,7 @@ import { fyStartDate } from "./balanceSheet.js";
 import { r2 } from "./reportFilters.js";
 import { csvText } from "./vatExport.js";
 import { buildTrialBalance, closingByKey, comparePeriod, trialBalanceFileName, trialBalanceRows } from "./trialBalance.js";
+import { accountGroupsFileName, accountGroupsReport, accountGroupsRows } from "./accountGroupsReport.js";
 import { ledgerOptsWithBranches, loadBranchMaster } from "../branch-transfer/branchLedgerOpts.js";
 import MonthEndPackPanel from "./MonthEndPackPanel.jsx";
 import YearEndPanel from "./YearEndPanel.jsx";
@@ -66,6 +68,7 @@ export default function TrialBalanceReport({ lang = "en", shopId, shop, customer
   const [showYear, setShowYear] = useState(false);
   const [showFx, setShowFx] = useState(false);
   const [beforeClose, setBeforeClose] = useState(false);
+  const [groupsOnly, setGroupsOnly] = useState(false);
   const mobile = usePmMobile();
   const rootRef = useRef(null);
   const fitH = usePmFitHeight(rootRef, mobile);
@@ -109,6 +112,8 @@ export default function TrialBalanceReport({ lang = "en", shopId, shop, customer
   const tb = useMemo(() => (ledger && !badRange ? buildTrialBalance(ledger, { from, to, ...opts }) : null), [ledger, from, to, badRange, shop?.chartOfAccounts, shop?.coaGroups, includeZero, excludeDocIds]); // eslint-disable-line react-hooks/exhaustive-deps
   const cmpRange = compareMode ? comparePeriod(from, to, compareMode) : null;
   const cmp = useMemo(() => (ledger && cmpRange ? closingByKey(buildTrialBalance(ledger, { ...cmpRange, ...opts, includeZero: true })) : null), [ledger, cmpRange?.from, cmpRange?.to, shop?.chartOfAccounts, shop?.coaGroups]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Account Groups report: the trial balance by group, without the accounts
+  const groupsRep = useMemo(() => (tb && groupsOnly ? accountGroupsReport(tb, shop?.coaGroups || [], bn) : null), [tb, groupsOnly, shop?.coaGroups, bn]);
   const stmt = useMemo(() => (ledger && selKey ? accountStatement(ledger.postings, selKey, { from, to }) : null), [ledger, selKey, from, to]);
   const selAccount = selKey && ledger ? ledger.accounts.get(selKey) : null;
 
@@ -134,6 +139,16 @@ export default function TrialBalanceReport({ lang = "en", shopId, shop, customer
 
   const print = () => {
     if (!tb) return;
+    if (groupsRep) {
+      const rows = accountGroupsRows(groupsRep);
+      printWithSettings(generateStatementHTML({
+        shopName, title: "ACCOUNT GROUPS", subtitle: period,
+        partyLine: "The trial balance by group: the ledger's sides and the groups made in the Chart of Accounts, with the accounts each holds in the period. A group's figures include its sub-groups.",
+        cols: rows[0].slice(1).map((label, i) => ({ label, align: i >= 2 ? "right" : undefined })),
+        rows: rows.slice(1, -1).map((r) => r.slice(1)), foot: rows[rows.length - 1].slice(1),
+      }), { lang });
+      return;
+    }
     const rows = trialBalanceRows(tb, { compare: cmp });
     printWithSettings(generateStatementHTML({
       shopName, title: "TRIAL BALANCE", subtitle: `${period}${cmp ? `   vs ${cmpLabel}` : ""}`,
@@ -144,6 +159,11 @@ export default function TrialBalanceReport({ lang = "en", shopId, shop, customer
   };
   const exportCsv = async () => {
     if (!tb) return;
+    if (groupsRep) {
+      try { await saveTextFile(accountGroupsFileName(from, to || today), csvText([["ACCOUNT GROUPS", period], [], ...accountGroupsRows(groupsRep)])); }
+      catch (e) { toast?.(e.message || String(e), "err"); }
+      return;
+    }
     try { await saveTextFile(trialBalanceFileName(from, to || today), csvText(trialBalanceRows(tb, { compare: cmp, compareLabel: `Closing ${cmpRange?.from || ""} to ${cmpRange?.to || ""}` }))); }
     catch (e) { toast?.(e.message || String(e), "err"); }
   };
@@ -207,6 +227,7 @@ export default function TrialBalanceReport({ lang = "en", shopId, shop, customer
           <option value="lastYear" disabled={!from}>{L("গত বছরের একই সময়ের সাথে", "Same period last year")}</option>
         </select>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><input type="checkbox" checked={includeZero} onChange={(e) => setIncludeZero(e.target.checked)} /> {L("শূন্য খাতও", "Show zero accounts")}</label>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }} title={L("খাত ছাড়া শুধু গ্রুপ: প্রতি গ্রুপে কয়টা খাত আর মোট", "Groups only, without the accounts: how many accounts in each and its totals")}><input type="checkbox" checked={groupsOnly} onChange={(e) => { setGroupsOnly(e.target.checked); setSelKey(""); }} /> {L("হিসাবের গ্রুপ", "Account groups")}</label>
         {closeIds.size > 0 && <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }} title={L("বছর শেষের বন্ধের জার্নাল বাদ দিয়ে", "Leave out the year-end closing journal")}><input type="checkbox" checked={beforeClose} onChange={(e) => setBeforeClose(e.target.checked)} /> {L("বছর বন্ধের আগের হিসাব", "Before year-end closing")}</label>}
         <span className="si-toolbar-gap" />
         <button type="button" className="pm-btn-secondary" onClick={() => setFolded(new Set())}>{L("সব খুলুন", "Expand all")}</button>
@@ -237,6 +258,38 @@ export default function TrialBalanceReport({ lang = "en", shopId, shop, customer
         {badRange && <div className="si-paid-box is-due">{L("শুরুর তারিখ শেষ তারিখের পরে", "The start date is after the end date")}</div>}
         {!tb && !error && !badRange && <div className="si-empty">{L("লোড হচ্ছে…", "Loading…")}</div>}
         {tb && (
+          groupsRep ? (
+            <fieldset className="pm-panel" style={{ margin: 0 }}>
+              <legend className="pm-panel-legend">{L(`হিসাবের গ্রুপ (${groupsRep.groups}টি নিজের গ্রুপ${groupsRep.empty ? `, ${groupsRep.empty}টি খালি` : ""})`, `Account groups (${groupsRep.groups} own group${groupsRep.groups === 1 ? "" : "s"}${groupsRep.empty ? `, ${groupsRep.empty} empty` : ""})`)}</legend>
+              <div className="si-panel-body" style={{ overflow: "auto", maxHeight: mobile ? undefined : 520 }}>
+                {!groupsRep.rows.length ? <div className="si-empty">{L("এই সময়ে কোনো লেনদেন নেই", "No entries in this period")}</div> : (
+                  <table className="tb-table">
+                    <thead><tr>
+                      <th>{L("গ্রুপ", "Group")}</th><th>{L("কোড", "Code")}</th><th className="num">{L("খাত", "Accounts")}</th><th className="num">{L("শুরু", "Opening")}</th>
+                      <th className="num">{L("ডেবিট", "Debit")}</th><th className="num">{L("ক্রেডিট", "Credit")}</th><th className="num">{L("শেষ", "Closing")}</th>
+                    </tr></thead>
+                    <tbody>
+                      {groupsRep.rows.map((r) => (
+                        <tr key={r.id} className={r.kind === "section" ? "is-sec" : r.kind === "group" ? "is-grp" : undefined} style={{ cursor: "default" }}>
+                          <td style={{ paddingLeft: 8 + r.level * 16, fontStyle: r.kind === "ungrouped" ? "italic" : undefined }}>{r.name}{r.active ? "" : ` (${L("বন্ধ", "inactive")})`}</td>
+                          <td>{r.code}</td><td className="num">{r.accounts}</td>
+                          <td className="num">{drCr(r.opening)}</td><td className="num">{amt(r.dr)}</td><td className="num">{amt(r.cr)}</td><td className="num" style={{ fontWeight: 700 }}>{drCr(r.closing)}</td>
+                        </tr>
+                      ))}
+                      <tr className="is-total">
+                        <td>{L("মোট", "Total")}</td><td /><td className="num">{groupsRep.totals.accounts}</td>
+                        <td className="num">{drCr(groupsRep.totals.opening) || "0.00"}</td><td className="num">{money(groupsRep.totals.dr)}</td><td className="num">{money(groupsRep.totals.cr)}</td><td className="num">{drCr(groupsRep.totals.closing) || "0.00"}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                )}
+                <div className="si-muted" style={{ marginTop: 4 }}>
+                  {L("লেজারের ভাগ, তার নিচে হিসাবের খাতে বানানো গ্রুপ ও সাব-গ্রুপ। গ্রুপের খাত-সংখ্যা ও অঙ্কে তার সাব-গ্রুপও ধরা। 'কোনো গ্রুপে নেই' = ওই ভাগের যে খাত কোনো গ্রুপে রাখা হয়নি। খাত-সংখ্যা = এই সময়ে যে খাতে লেনদেন বা ব্যালেন্স আছে ('শূন্য খাতও' দিলে সব)। খালি গ্রুপও দেখায়।",
+                    "The ledger's sides, and under each the groups and sub-groups made in the Chart of Accounts. A group's account count and figures include its sub-groups. 'Not in a group' = the side's accounts put in no group. Accounts = those with an entry or a balance in the period (all of them with 'Show zero accounts'). Empty groups are listed too.")}
+                </div>
+              </div>
+            </fieldset>
+          ) : (
           <div className={mobile || !selKey ? "" : "si-cols"} style={mobile || !selKey ? { display: "flex", flexDirection: "column", gap: 4 } : { alignItems: "start", gridTemplateColumns: "minmax(0, 3fr) minmax(0, 2fr)" }}>
             <fieldset className="pm-panel" style={{ margin: 0 }}>
               <legend className="pm-panel-legend">{L(`খাত (${tb.accounts.length})`, `Accounts (${tb.accounts.length})`)}</legend>
@@ -297,6 +350,7 @@ export default function TrialBalanceReport({ lang = "en", shopId, shop, customer
               </fieldset>
             )}
           </div>
+          )
         )}
         <div className="si-note">
           {L(
