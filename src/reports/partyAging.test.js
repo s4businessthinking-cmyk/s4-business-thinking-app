@@ -81,3 +81,18 @@ test("as-at date drops later documents and ages from that date", () => {
   // PI-1 is 91 days old on 31 Oct
   assert.deepEqual(ven.rows[0].buckets, [0, 0, 0, 500]);
 });
+
+test("plain balance list: dues and advances in one list by name, with code and mobile; net = due - advances", async () => {
+  const { balanceList } = await import("./partyAging.js");
+  const aging = {
+    rows: [{ key: "c:2", name: "Beta", partyId: "c2", due: 300 }, { key: "c:1", name: "Al Noor", partyId: "c1", due: 120.5 }],
+    advances: [{ key: "c:3", name: "Gamma", partyId: "c3", amount: 40 }],
+  };
+  const list = balanceList(aging, [{ id: "c1", customerCode: "C-0001", mobileNumber: "0501" }, { id: "c3", customerCode: "C-0003" }], "customer");
+  assert.deepEqual(list.rows.map((r) => [r.name, r.code, r.mobile, r.balance, r.kind]), [
+    ["Al Noor", "C-0001", "0501", 120.5, "due"], ["Beta", "", "", 300, "due"], ["Gamma", "C-0003", "", -40, "advance"],
+  ]);
+  assert.deepEqual(list.totals, { count: 3, due: 420.5, advance: 40, net: 380.5 });
+  assert.equal(balanceList(aging, [{ id: "c1", vendorCode: "V-1" }], "vendor").rows[0].code, "V-1");
+  assert.deepEqual(balanceList(null), { rows: [], totals: { count: 0, due: 0, advance: 0, net: 0 } });
+});

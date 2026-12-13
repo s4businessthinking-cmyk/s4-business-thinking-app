@@ -80,3 +80,21 @@ export function buildAging(postings, accounts, { side = "customer", asOf = "" } 
   const totals = { due, buckets: AGE_BUCKETS.map((_, i) => r2(rows.reduce((t, r) => t + r.buckets[i], 0))), advance, net: r2(due - advance) };
   return { rows, advances, totals };
 }
+
+/**
+ * Plain balance list: every party with a balance as one line - no ageing. aging: buildAging result (already as at a
+ * date). masters: the customers or suppliers, for code and mobile. side: "customer" | "vendor".
+ * -> { rows: [{ key, name, partyId, code, mobile, balance, kind: "due" | "advance" }], totals: { count, due, advance, net } }
+ * balance: positive = the party owes (customer) / is owed (supplier); negative = an advance the other way.
+ * rows: by name.
+ */
+export function balanceList(aging, masters = [], side = "customer") {
+  const codeKey = side === "vendor" ? "vendorCode" : "customerCode";
+  const byId = new Map((masters || []).filter((m) => m?.id).map((m) => [m.id, m]));
+  const line = (r, balance, kind) => { const m = byId.get(r.partyId); return { key: r.key, name: r.name, partyId: r.partyId, code: m?.[codeKey] || "", mobile: m?.mobileNumber || "", balance, kind }; };
+  const rows = [...(aging?.rows || []).map((r) => line(r, r.due, "due")), ...(aging?.advances || []).map((r) => line(r, r2(-r.amount), "advance"))]
+    .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+  const due = r2(rows.reduce((t, r) => t + (r.balance > 0 ? r.balance : 0), 0));
+  const advance = r2(rows.reduce((t, r) => t + (r.balance < 0 ? -r.balance : 0), 0));
+  return { rows, totals: { count: rows.length, due, advance, net: r2(due - advance) } };
+}

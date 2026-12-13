@@ -11,7 +11,7 @@ import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { buildGlobalLedger } from "../ledger/globalLedger.js";
 import { r2 } from "./reportFilters.js";
-import { AGE_BUCKETS, buildAging } from "./partyAging.js";
+import { AGE_BUCKETS, buildAging, balanceList } from "./partyAging.js";
 import DateField from "../components/DateField.jsx";
 import { shopAccountNature } from "../ledger/accountNature.js";
 import { useBranchLedgerOpts } from "./useBranchLedgerOpts.js";
@@ -44,6 +44,7 @@ export default function PartyAgingReport({ lang = "en", shopId, shop = null, cus
   const [asOf, setAsOf] = useState(() => localDay());
   const [search, setSearch] = useState("");
   const [minBucket, setMinBucket] = useState(0);
+  const [plain, setPlain] = useState(false);
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
@@ -97,6 +98,8 @@ export default function PartyAgingReport({ lang = "en", shopId, shop = null, cus
     advance: r2(advances.reduce((t, r) => t + r.amount, 0)),
   }), [rows, advances]);
 
+  // plain balance list (partyAging.js balanceList): the same parties, one line each, no ageing
+  const plainList = useMemo(() => (aging && plain ? balanceList({ rows, advances }, side === "customer" ? customers : vendors, side) : null), [aging, plain, rows, advances, side, customers, vendors]);
   const isCustomer = side === "customer";
   const sideLabel = (s) => (bn ? s.bn : s.en);
   const title = isCustomer ? L("ডেটরস এজিং", "Debtors Ageing") : L("ক্রেডিটরস এজিং", "Creditors Ageing");
@@ -109,8 +112,21 @@ export default function PartyAgingReport({ lang = "en", shopId, shop = null, cus
   const tableRows = () => rows.map((r) => [r.name, money(r.due), ...r.buckets.map((v) => (v ? money(v) : "")), String(r.oldestDays)]);
   const footRow = [L("মোট", "Total"), money(shown.due), ...shown.buckets.map(money), ""];
 
+  const plainTitle = isCustomer ? L("ডেটরস ব্যালেন্স তালিকা", "Debtors Balance List") : L("ক্রেডিটরস ব্যালেন্স তালিকা", "Creditors Balance List");
+  const drCr = (v) => `${money(Math.abs(v))} ${(v > 0) === isCustomer ? "Dr" : "Cr"}`;
+  const plainHead = [L("কোড", "Code"), partyCol, L("মোবাইল", "Mobile"), `${L("ব্যালেন্স", "Balance")} (${cur})`];
+  const plainRows = () => plainList.rows.map((r) => [r.code, r.name, r.mobile, drCr(r.balance)]);
+  const plainFoot = () => [["", L("মোট বাকি", "Total due"), "", money(plainList.totals.due)], ["", L("মোট অগ্রিম", "Total advances"), "", money(plainList.totals.advance)], ["", L("নিট (বাকি − অগ্রিম)", "Net (due − advances)"), "", money(plainList.totals.net)]];
+
   const print = () => {
     if (!aging) return;
+    if (plainList) {
+      printWithSettings(generateStatementHTML({
+        shopName, title: plainTitle.toUpperCase(), subtitle,
+        cols: plainHead.map((label, i) => ({ label, align: i === 3 ? "right" : undefined })), rows: [...plainRows(), ...plainFoot()],
+      }), { lang });
+      return;
+    }
     const rowsOut = [...tableRows()];
     if (advances.length) {
       rowsOut.push(["", "", "", "", "", "", ""]);
@@ -127,6 +143,15 @@ export default function PartyAgingReport({ lang = "en", shopId, shop = null, cus
 
   const exportCsv = async () => {
     if (!aging) return;
+    if (plainList) {
+      // plain numbers for Excel: balance and its side in two columns
+      const out = [[L("কোড", "Code"), partyCol, L("মোবাইল", "Mobile"), `${L("ব্যালেন্স", "Balance")} (${cur})`, "Dr / Cr"],
+        ...plainList.rows.map((r) => [r.code, r.name, r.mobile, Math.abs(r.balance).toFixed(2), (r.balance > 0) === isCustomer ? "Dr" : "Cr"]),
+        ...plainFoot().map((r) => [r[0], r[1], r[2], String(r[3]).replace(/,/g, ""), ""])];
+      const text = "\uFEFF" + out.map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
+      try { await saveTextFile(`${isCustomer ? "debtors" : "creditors"}-balance-list-${day}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+      return;
+    }
     const out = [tableHead, ...tableRows(), footRow];
     if (advances.length) {
       out.push([], [advanceLabel, `${L("টাকা", "Amount")} (${cur})`]);
@@ -147,7 +172,7 @@ export default function PartyAgingReport({ lang = "en", shopId, shop = null, cus
       <style>{SI_CSS}</style>
       <style>{AG_CSS}</style>
       <div className="pm-reference-title">
-        <strong> {title}</strong>
+        <strong> {plainList ? plainTitle : title}</strong>
         <span>{subtitle}</span>
       </div>
       <div className="si-toolbar">
@@ -159,6 +184,9 @@ export default function PartyAgingReport({ lang = "en", shopId, shop = null, cus
             <button key={s.id} type="button" className={`pm-btn-secondary${side === s.id ? " is-active" : ""}`} onClick={() => setSide(s.id)}>{sideLabel(s)}</button>
           ))}
         </div>
+        <label className="pm-btn-secondary" style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }} title={L("এজিং ছাড়া: প্রতি পার্টির এক লাইনে শুধু ব্যালেন্স", "No ageing: each party's balance on one line")}>
+          <input type="checkbox" checked={plain} onChange={(e) => setPlain(e.target.checked)} /> {L("সাদা ব্যালেন্স তালিকা", "Plain balance list")}
+        </label>
         <span className="si-toolbar-gap" />
         <input className="pm-input" style={{ width: mobile ? "100%" : 180 }} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={L("পার্টির নাম খুঁজুন", "Search party name")} />
         <select className="pm-input" style={{ width: mobile ? "48%" : 150 }} value={minBucket} onChange={(e) => setMinBucket(Number(e.target.value))} title={L("কত দিনের পুরনো", "How old")}>
@@ -179,6 +207,33 @@ export default function PartyAgingReport({ lang = "en", shopId, shop = null, cus
         {error && <div className="si-paid-box is-due">{L("ডেটা পড়া যায়নি: ", "Could not load: ")}{error}</div>}
         {!aging && !error ? (
           <div className="si-empty">{L("লোড হচ্ছে…", "Loading…")}</div>
+        ) : plainList ? (
+          <>
+            <fieldset className="pm-panel" style={{ margin: 0 }}>
+              <legend className="pm-panel-legend">{plainTitle} ({plainList.totals.count})</legend>
+              <div className="si-panel-body" style={{ overflow: "auto", maxHeight: mobile ? undefined : 520 }}>
+                <table className="ag-table">
+                  <thead><tr><th>{L("কোড", "Code")}</th><th>{partyCol}</th><th>{L("মোবাইল", "Mobile")}</th><th className="num">{L("ব্যালেন্স", "Balance")} ({cur})</th></tr></thead>
+                  <tbody>
+                    {plainList.rows.map((r) => (
+                      <tr key={r.key}><td>{r.code}</td><td>{r.name}</td><td>{r.mobile}</td><td className="num" style={{ fontWeight: 700, color: r.kind === "advance" ? "#475569" : undefined }}>{drCr(r.balance)}</td></tr>
+                    ))}
+                    {!plainList.rows.length && <tr><td colSpan={4} className="si-empty">{filtered ? L("এই ফিল্টারে কিছু নেই", "Nothing matches this filter") : L("কারো কোনো ব্যালেন্স নেই", "No party has a balance")}</td></tr>}
+                  </tbody>
+                  {plainList.rows.length > 0 && (
+                    <tfoot>{plainFoot().map((r) => <tr key={r[1]}><td /><td colSpan={2}>{r[1]}</td><td className="num">{r[3]}</td></tr>)}</tfoot>
+                  )}
+                </table>
+              </div>
+            </fieldset>
+            <div className="si-note">
+              {isCustomer
+                ? L("এই তারিখ পর্যন্ত যে কাস্টমারের ব্যালেন্স আছে, নাম ধরে। Dr = কাস্টমারের কাছে পাওনা, Cr = কাস্টমারের অগ্রিম (জমা বেশি)। অঙ্ক গ্লোবাল লেজার থেকে, তাই পার্টি লেজারের সাথে মেলে। শূন্য ব্যালেন্সের পার্টি নেই। খোঁজা আর 'কত দিনের পুরনো' ফিল্টার এখানেও খাটে।",
+                  "Every customer with a balance as at the date, by name. Dr = the customer owes you, Cr = the customer has paid in advance. Figures come from the Global Ledger, so they agree with the party ledger. Parties with a zero balance are not listed. The search and 'how old' filters apply here too.")
+                : L("এই তারিখ পর্যন্ত যে সাপ্লায়ারের ব্যালেন্স আছে, নাম ধরে। Cr = সাপ্লায়ারকে দেনা, Dr = সাপ্লায়ারকে অগ্রিম (বেশি দেওয়া)। অঙ্ক গ্লোবাল লেজার থেকে, তাই পার্টি লেজারের সাথে মেলে। শূন্য ব্যালেন্সের পার্টি নেই।",
+                  "Every supplier with a balance as at the date, by name. Cr = you owe the supplier, Dr = you have paid the supplier in advance. Figures come from the Global Ledger, so they agree with the party ledger. Parties with a zero balance are not listed.")}
+            </div>
+          </>
         ) : aging && (
           <>
             <fieldset className="pm-panel" style={{ margin: 0 }}>

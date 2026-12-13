@@ -11,6 +11,8 @@ import { generateStatementHTML } from "../print/printDesign.js";
 import { clearLinkOnOtherSide, syncBothSidesParty } from "../utils/bothSidesParty.js";
 import { memberNoIssue } from "../counter/loyalty.js";
 import DateField from "../components/DateField.jsx";
+import { saveTextFile } from "../utils/saveTextFile.js";
+import { partyListCsv, partyListFileName } from "../masters/partyListCsv.js";
 
 export const EMPTY_CUSTOMER = {
   customerName:"", customerCode:"", customerType:"", status:"active",
@@ -441,6 +443,11 @@ export default function CustomerMasterScreen({
       cols: [{ label: L("ফিল্ড", "Field") }, { label: L("বিবরণ", "Details") }], rows: fields,
     }), { lang });
   };
+  const exportList = async () => {
+    const d = new Date();
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    try { await saveTextFile(partyListFileName("customer", day), partyListCsv("customer", filtered)); } catch (e) { toast?.(e?.message || String(e), "err"); }
+  };
   const printList = () => {
     printWithSettings(generateStatementHTML({
       shopName, title: L("কাস্টমার তালিকা", "CUSTOMER LIST"), subtitle: `${filtered.length}`,
@@ -653,6 +660,9 @@ export default function CustomerMasterScreen({
         )}
         {canPrint && (
           <button type="button"className="pm-btn-secondary"onClick={printList} disabled={!filtered.length}> {L("তালিকা", "List")}</button>
+        )}
+        {canPrint && (
+          <button type="button" className="pm-btn-secondary" onClick={exportList} disabled={!filtered.length} title={L("দেখানো তালিকা CSV ফাইলে (Excel-এ খোলে)", "The listed rows as a CSV file (opens in Excel)")}>Excel</button>
         )}
         {canDelete && renderImport && (
           <button type="button"className="pm-btn-secondary"onClick={() => setShowImport(true)}>{L("ইমপোর্ট", "Import")}</button>
