@@ -664,7 +664,8 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="stockHub"&&(isOwner||can("stockAdjust"))&&(
         <StockHubReport lang={lang} shopId={shopId} products={products} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast}
           canPrint={isOwner||can("printStock")} canSeeCost={isOwner||!!canSeeProductCost}
-          shop={localShop} user={user} profile={profile} isOwner={isOwner} canMove={isOwner||can("stockAdjust")} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} />
+          shop={localShop} user={user} profile={profile} isOwner={isOwner} canMove={isOwner||can("stockAdjust")} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))}
+          canManageProducts={isOwner||can("manageProducts")} onProductPatched={patchProductInList} />
       )}
       {tab==="reorderAlerts"&&((isOwner&&ownerUnlocked)||(!isOwner&&(can("viewProducts")||can("stockAdjust"))))&&(
         <ReorderReport lang={lang} shopId={shopId} products={products} vendors={vendors} shop={localShop} shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printStock")}

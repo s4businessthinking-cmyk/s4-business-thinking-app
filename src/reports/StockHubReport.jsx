@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
-import { offlineList } from "../offline/offlineRepository";
+import { offlineList, offlinePatch } from "../offline/offlineRepository";
 import { computeStockMap, loadInvoiceRows, rowsOf } from "../inventory/stockFromInvoices";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
@@ -22,6 +22,7 @@ import { batchStockByProduct } from "../inventory/batchStock.js";
 import { r2 } from "./reportFilters.js";
 import { openingStockRegister } from "./openingStock.js";
 import { batchRegister } from "./batchRegister.js";
+import { deactivatePatch, deactivatedItems, isInactiveProduct, reactivatePatch } from "../products/productStatus.js";
 import { branchStock, itemLedger, movementByProduct, movingItems, MOVING_FAST_DAYS, MOVING_SLOW_DAYS, onHandAt, productMatches, stockMovements, valuation } from "./stockHub.js";
 import DateField from "../components/DateField.jsx";
 
@@ -44,6 +45,7 @@ const TABS = [
   { id: "opening", bn: "ওপেনিং স্টক", en: "Opening stock" },
   { id: "locations", bn: "র‍্যাক / ব্রাঞ্চ", en: "Rack / branch" },
   { id: "godowns", bn: "ওয়্যারহাউস / গোডাউন", en: "Warehouse / godown" },
+  { id: "inactive", bn: "বন্ধ করা আইটেম", en: "Deactivated items" },
   { id: "batches", bn: "ব্যাচ অনুযায়ী স্টক", en: "Batch wise stock" },
   // only when a batch has an expiry date (inventory/batchExpiry.js)
   { id: "expiry", bn: "ব্যাচের মেয়াদ", en: "Batch expiry" },
@@ -75,6 +77,8 @@ const TAB_HELP = {
   locations: ["ব্রাঞ্চে কত মাল আছে, পথে থাকা ট্রান্সফার, আর র‍্যাক অনুযায়ী মালের জায়গা।",
     "Stock at branches, transfers still on the way, and where goods sit by rack."],
   godowns: ["প্রতিটি গোডাউনে কত মাল আছে এবং গোডাউন থেকে গোডাউনে মাল সরানো।", "Stock in each godown, and moving goods from one godown to another."],
+  inactive: ["যে প্রোডাক্ট বন্ধ করা - মোছা নয়। স্টক, বিল আর ইতিহাস থাকে, সব রিপোর্টে আসে, কিন্তু নতুন বিক্রয় / ক্রয় / রিটার্নের লাইনে আর বাছা যায় না। 'চালু করুন' চাপলে আবার ফিরে আসে।",
+    "Products switched off, not deleted. Stock, bills and history stay and every report still counts them, but they can no longer be picked on a new sales / purchase / return line. 'Reactivate' brings one back."],
   batches: ["প্রতিটি ব্যাচ - কোন বিলে এসেছে, কত ঢুকেছে, কত বেরিয়েছে, কত বাকি। ব্যাচ ছাড়া রাখা মাল 'মূল স্টক' সারিতে, তাই একটা প্রোডাক্টের সব সারি যোগ করলে তার হাতে স্টক হয়।",
     "Every batch - the bill it came on, how much came in, went out and is left. Stock kept without a batch is the 'Main stock' row, so a product's rows add up to its stock on hand."],
   expiry: ["ব্যাচ অনুযায়ী মেয়াদ - কোন ব্যাচের মেয়াদ শেষ বা শেষ হতে চলেছে।", "Batches by expiry date - which are expired or about to expire."],
@@ -88,6 +92,7 @@ const TAB_HEAD = {
   opening: ["ওপেনিং স্টক রেজিস্টার", "Opening Stock Register"],
   locations: ["র‍্যাক / ব্রাঞ্চ - মাল কোথায় আছে", "Rack / branch - where the stock sits"],
   godowns: ["ওয়্যারহাউস / গোডাউন - গোডাউন অনুযায়ী স্টক", "Warehouse / godown - stock in each godown"],
+  inactive: ["বন্ধ করা আইটেম", "Deactivated items"],
   batches: ["স্টক রেজিস্টার - ব্যাচ অনুযায়ী", "Stock Register - batch wise"],
   expiry: ["ব্যাচের মেয়াদ", "Batch expiry"],
 };
@@ -118,7 +123,7 @@ const SH_CSS = `
 `;
 
 export default function StockHubReport({ lang = "en", shopId, products = [], shopName = "", toast, canPrint = false, canSeeCost = false, cur = "AED",
-  shop = null, user = null, profile = null, isOwner = false, canMove = false, onShopUpdated }) {
+  shop = null, user = null, profile = null, isOwner = false, canMove = false, onShopUpdated, canManageProducts = false, onProductPatched = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [tab, setTab] = useState("onhand");
@@ -139,6 +144,9 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const [onlyNegative, setOnlyNegative] = useState(false);
   const [showZero, setShowZero] = useState(false);
   const [batchInStock, setBatchInStock] = useState(false);
+  const [offId, setOffId] = useState("");
+  const [offReason, setOffReason] = useState("");
+  const [statusBusy, setStatusBusy] = useState("");
   const [moveDetail, setMoveDetail] = useState(false);
   const [kind, setKind] = useState("");
   const [ledgerId, setLedgerId] = useState("");
@@ -268,6 +276,30 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   // Opening stock register (openingStock.js): the listed products that started with a quantity
   const opening = useMemo(() => openingStockRegister(listed), [listed]);
 
+  // Deactivated items (products/productStatus.js): the listed products that are switched off, with today's stock
+  const inactive = useMemo(() => deactivatedItems(listed, qtyNow || new Map()), [listed, qtyNow]);
+  const offChoices = useMemo(() => listed.filter((p) => !isInactiveProduct(p)).slice(0, 300), [listed]);
+  const setProductStatus = async (id, off) => {
+    const p = productById.get(id);
+    if (!canManageProducts || !p || statusBusy) return;
+    const stock = qtyNow?.get(id) || 0;
+    if (!window.confirm(off
+      ? L(`"${p.name}" বন্ধ করবেন? নতুন বিলে আর বাছা যাবে না${Math.abs(stock) > 1e-9 ? `; হাতে ${qf(stock)} আছে, সেটা স্টকেই থাকবে` : ""}। পরে আবার চালু করা যায়।`,
+        `Deactivate "${p.name}"? It can no longer be picked on new bills${Math.abs(stock) > 1e-9 ? `; ${qf(stock)} on hand stays in stock` : ""}. It can be reactivated later.`)
+      : L(`"${p.name}" আবার চালু করবেন?`, `Reactivate "${p.name}"?`))) return;
+    setStatusBusy(id);
+    try {
+      const who = { by: user?.uid || "", byName: profile?.personName || profile?.name || "" };
+      const patch = off ? deactivatePatch({ ...who, reason: offReason }) : reactivatePatch(who);
+      await offlinePatch("products", id, patch, p);
+      onProductPatched?.(id, patch);
+      logAudit({ shopId, user, profile, action: "edit", collection: "products", docId: id, docNo: p.code || "", note: `${off ? "Deactivated" : "Reactivated"}: ${p.name}${off && offReason.trim() ? ` - ${offReason.trim()}` : ""}` });
+      toast?.(off ? L("প্রোডাক্ট বন্ধ করা হয়েছে", "Product deactivated") : L("প্রোডাক্ট আবার চালু হয়েছে", "Product reactivated"));
+      if (off) { setOffId(""); setOffReason(""); }
+      if (navigator.onLine) window.S4Offline?.syncNow?.().catch(() => {});
+    } catch (e) { toast?.(e?.message || String(e), "err"); } finally { setStatusBusy(""); }
+  };
+
   // Stock register batch wise (batchRegister.js): every batch as at the date, with the stock of that date for the main stock
   const batchReg = useMemo(() => {
     if (tab !== "batches" || !data || !qtyAt) return null;
@@ -319,6 +351,11 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
       const rows = [["", "", "", L("ওপেনিং", "Opening"), "", "", qf(ledger.opening)], ...ledger.lines.map((m) => [fmtDay(m.date), kindName(m.kind), m.no, m.party, m.qtyIn ? qf(m.qtyIn) : "", m.qtyOut ? qf(m.qtyOut) : "", qf(m.balance)])];
       return { title: `${L("আইটেম লেজার", "ITEM LEDGER")} — ${fmtDay(from)} - ${fmtDay(to)}`, party: `${ledgerProduct.code || ""} ${ledgerProduct.name} (${ledgerProduct.unit || "Pcs"})`.trim(), cols, rows, num: [4, 5, 6], foot: ["", "", "", L("সমাপনী", "Closing"), qf(ledger.qtyIn), qf(ledger.qtyOut), qf(ledger.closing)] };
     }
+    if (tab === "inactive") {
+      const cols = [codeCol, prodCol, L("ব্র্যান্ড", "Brand"), L("ক্যাটাগরি", "Category"), L("ইউনিট", "Unit"), L("হাতে স্টক", "Stock on hand"), L("বন্ধের তারিখ", "Deactivated on"), L("করেছেন", "By"), L("কারণ", "Reason")];
+      const rows = inactive.rows.map((r) => [r.code, r.name, r.brand, r.category, r.unit, qf(r.qty), fmtDay(r.date), r.by, r.reason]);
+      return { title: L("বন্ধ করা আইটেম", "DEACTIVATED ITEMS"), cols, rows, num: [5], foot: ["", `${inactive.totals.count} ${L("টি প্রোডাক্ট", "products")}`, "", "", "", qf(inactive.totals.qty), "", "", ""] };
+    }
     if (tab === "batches") {
       const list = batchReg?.rows || [];
       const t = batchReg?.totals;
@@ -359,7 +396,7 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const exportCsv = async () => {
     const s = sheet();
     const text = "\uFEFF" + [s.cols, ...s.rows, ...(s.foot ? [s.foot] : [])].map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
-    try { await saveTextFile(tab === "opening" ? "opening-stock-register.csv" : `stock-${tab}-${tab === "onhand" || tab === "valuation" || tab === "batches" ? day : `${from || "start"}_${to || "today"}`}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+    try { await saveTextFile(tab === "opening" ? "opening-stock-register.csv" : tab === "inactive" ? "deactivated-items.csv" : `stock-${tab}-${tab === "onhand" || tab === "valuation" || tab === "batches" ? day : `${from || "start"}_${to || "today"}`}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
   };
 
   const openLedger = (id) => { setLedgerId(id); setTab("ledger"); };
@@ -514,6 +551,11 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
             {kpi(L("বেরিয়েছে", "Out"), qf(ledger.qtyOut), "#b91c1c")}
             {kpi(L("সমাপনী", "Closing"), qf(ledger.closing), ledger.closing < 0 ? "#b91c1c" : undefined)}
             {kpi(L("এখন হাতে", "On hand now"), qf(qtyNow?.get(ledgerProduct.id) || 0))}
+          </>}
+          {tab === "inactive" && <>
+            {kpi(L("বন্ধ করা প্রোডাক্ট", "Deactivated products"), String(inactive.totals.count))}
+            {kpi(L("যেগুলোতে এখনো স্টক", "Still holding stock"), String(inactive.totals.withStock), inactive.totals.withStock ? "#b45309" : undefined)}
+            {kpi(L("তাদের মোট স্টক", "Their stock on hand"), qf(inactive.totals.qty))}
           </>}
           {tab === "batches" && batchReg && <>
             {kpi(L("ব্যাচ", "Batches"), `${batchReg.totals.batches} (${L("মাল আছে", "in stock")} ${batchReg.totals.inStock})`)}
@@ -707,6 +749,50 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
                   <tfoot><tr><td colSpan={mobile ? 3 : 4}>{L("সমাপনী", "Closing")}</td><td className="num">{qf(ledger.qtyIn)}</td><td className="num">{qf(ledger.qtyOut)}</td><td className="num">{qf(ledger.closing)}</td></tr></tfoot>
                 </table>
               )}
+            </div>
+          </fieldset>
+        )}
+
+        {ready && tab === "inactive" && (
+          <fieldset className="pm-panel" style={{ margin: 0 }}>
+            <legend className="pm-panel-legend">{L(`বন্ধ করা আইটেম (${inactive.totals.count})`, `Deactivated items (${inactive.totals.count})`)}</legend>
+            <div className="si-panel-body" style={tableBox}>
+              {canManageProducts && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 6 }}>
+                  <span className="sh-lbl">{L("একটা প্রোডাক্ট বন্ধ করুন:", "Deactivate a product:")}</span>
+                  <select className="pm-input" style={{ width: mobile ? "100%" : 280 }} value={offId} onChange={(e) => setOffId(e.target.value)}>
+                    <option value="">{L("প্রোডাক্ট বাছুন", "Choose a product")}{listed.length - inactive.totals.count > offChoices.length ? ` (${L("খুঁজে কমান", "search to narrow")})` : ""}</option>
+                    {offChoices.map((p) => <option key={p.id} value={p.id}>{[p.code, p.name].filter(Boolean).join("  ")}</option>)}
+                  </select>
+                  <input className="pm-input" style={{ width: mobile ? "100%" : 240 }} value={offReason} onChange={(e) => setOffReason(e.target.value)} placeholder={L("কারণ (ঐচ্ছিক)", "Reason (optional)")} maxLength={120} />
+                  <button type="button" className="pm-btn-secondary" disabled={!offId || !!statusBusy} onClick={() => setProductStatus(offId, true)}>{L("বন্ধ করুন", "Deactivate")}</button>
+                </div>
+              )}
+              {!inactive.rows.length ? <div className="si-empty">{L("কোনো প্রোডাক্ট বন্ধ করা নেই", "No deactivated products")}</div> : (
+                <table className="sh-table">
+                  <thead><tr>
+                    <th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th><th>{L("ক্যাটাগরি", "Category")}</th><th>{L("ইউনিট", "Unit")}</th><th className="num">{L("হাতে স্টক", "Stock on hand")}</th>
+                    <th>{L("বন্ধের তারিখ", "Deactivated on")}</th><th>{L("করেছেন", "By")}</th><th>{L("কারণ", "Reason")}</th>{canManageProducts && <th />}
+                  </tr></thead>
+                  <tbody>
+                    {inactive.rows.map((r) => (
+                      <tr key={r.id}>
+                        <td>{r.code}</td><td className="is-link" style={{ cursor: "pointer", textDecoration: "underline" }} onClick={() => openLedger(r.id)} title={L("স্টক খাতা খুলুন", "Open the stock ledger")}>{r.name}</td>
+                        <td>{r.category}</td><td>{r.unit}</td>
+                        <td className="num" style={{ fontWeight: 700, color: r.qty < 0 ? "#b91c1c" : Math.abs(r.qty) > 1e-9 ? "#b45309" : undefined }}>{qf(r.qty)}</td>
+                        <td>{fmtDay(r.date)}</td><td>{r.by}</td><td>{r.reason}</td>
+                        {canManageProducts && <td style={{ textAlign: "right" }}><button type="button" className="pm-btn-secondary" disabled={!!statusBusy} onClick={() => setProductStatus(r.id, false)}>{L("চালু করুন", "Reactivate")}</button></td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot><tr><td colSpan={4}>{L("মোট", "Total")}</td><td className="num">{qf(inactive.totals.qty)}</td><td colSpan={canManageProducts ? 4 : 3} /></tr></tfoot>
+                </table>
+              )}
+              <div className="si-muted" style={{ marginTop: 4 }}>
+                {L("বন্ধ করা প্রোডাক্ট মোছা হয় না: স্টক, খরচ আর পুরনো বিল যেমন ছিল তেমন থাকে, স্টক ও হিসাবের সব রিপোর্টে আসে। শুধু নতুন বিক্রয়, ক্রয় আর রিটার্নের লাইনে প্রোডাক্ট খোঁজার তালিকায় আর আসে না। স্টক থাকা অবস্থায় বন্ধ করলে সেটা কমলা রঙে দেখায় - আগে মাল শেষ করা ভালো। বন্ধ / চালু করা অডিট লগে লেখা হয়।",
+                  "A deactivated product is not deleted: its stock, cost and old bills stay as they were and every stock and accounts report still counts it. It only stops appearing in the product search on new sales, purchase and return lines. Stock still held by one is shown in orange - it is better to clear the stock first. Deactivating / reactivating is written to the audit log.")}
+                {!canManageProducts && L(" বন্ধ / চালু করতে প্রোডাক্ট ম্যানেজ করার অনুমতি লাগে।", " Deactivating / reactivating needs the manage-products permission.")}
+              </div>
             </div>
           </fieldset>
         )}
