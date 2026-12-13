@@ -2,6 +2,7 @@
 // purchases, VAT, expenses, partners, journal accounts. Left: accounts with balances; right: the chosen account's
 // statement, or the trial balance when none is chosen. Read-only, worked out from the saved documents.
 // Multiple ledgers: tick several accounts for one combined statement (globalLedger.js combinedStatement).
+// Group vouchers: pick an account group for the vouchers of all its accounts (groupVouchers.js).
 // embedded: shown as a page (menu / dashboard) instead of a window over the screen.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C, inp, lbl, btn, fmtDate } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
@@ -16,6 +17,7 @@ import { generateStatementHTML } from "../print/printDesign.js";
 import { accountNatureOf } from "./accountNature.js";
 import { buildGlobalLedger, balances, accountStatement, combinedStatement, GROUPS } from "./globalLedger.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
+import { accountGroupChoices } from "./groupVouchers.js";
 import { ledgerOptsWithBranches, loadBranchMaster } from "../branch-transfer/branchLedgerOpts.js";
 import { groupPath, normalizeGroups } from "./coaGroups.js";
 import DateField from "../components/DateField.jsx";
@@ -56,6 +58,8 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
   // Multiple ledgers: the accounts ticked for one combined statement, in the order they were ticked
   const [multiOn, setMultiOn] = useState(false);
   const [multi, setMulti] = useState([]);
+  // Group vouchers: the account group whose vouchers are shown ("" = none)
+  const [groupSel, setGroupSel] = useState("");
   const toggleMulti = (key) => setMulti((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
   const searchRef = useRef(null);
   const listRef = useRef(null);
@@ -106,7 +110,12 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
 
   // the combined statement of the ticked accounts (only accounts that still exist)
   const multiKeys = useMemo(() => (ledger ? multi.filter((k) => ledger.accounts.has(k)) : []), [ledger, multi]);
-  const combo = useMemo(() => (ledger && multiOn && multiKeys.length ? combinedStatement(ledger.postings, multiKeys, { from, to }) : null), [ledger, multiOn, multiKeys, from, to]);
+  // the ledger's own groups and the shop's chart-of-accounts groups that have accounts
+  const groupChoices = useMemo(() => (ledger ? accountGroupChoices(ledger.accounts, chartOfAccounts, coaGroups, lang === "bn") : []), [ledger, chartOfAccounts, coaGroups, lang]);
+  const groupPick = groupChoices.find((c) => c.id === groupSel) || null;
+  // one combined statement serves both: a picked group's accounts, else the ticked ones
+  const comboKeys = groupPick ? groupPick.keys : multiOn ? multiKeys : [];
+  const combo = useMemo(() => (ledger && comboKeys.length ? combinedStatement(ledger.postings, comboKeys, { from, to }) : null), [ledger, comboKeys, from, to]);
   const nameOf = (key) => ledger?.accounts.get(key)?.name || key;
 
   const trial = useMemo(() => {
@@ -149,13 +158,15 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
       foot: [L("মোট", "Total"), "", "", "", "", "", money(combo.dr), money(combo.cr), drCr(combo.closing)],
     },
   });
-  const comboTitle = () => L(`একাধিক লেজার (${combo.accounts.length}টি খাত)`, `MULTIPLE LEDGERS (${combo.accounts.length} accounts)`);
+  const comboTitle = () => (groupPick
+    ? L(`গ্রুপ ভাউচার — ${groupPick.label} (${combo.accounts.length}টি খাত)`, `GROUP VOUCHERS — ${groupPick.label} (${combo.accounts.length} accounts)`)
+    : L(`একাধিক লেজার (${combo.accounts.length}টি খাত)`, `MULTIPLE LEDGERS (${combo.accounts.length} accounts)`));
   const exportCombo = async () => {
     if (!combo) return;
     const t = comboTables();
     const out = [[comboTitle(), period], [], t.summary.cols, ...t.summary.rows, t.summary.foot, [], t.lines.cols, ...t.lines.rows, t.lines.foot];
     const text = "\uFEFF" + out.map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
-    try { await saveTextFile(`multiple-ledgers-${from || "start"}_${to || "today"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+    try { await saveTextFile(`${groupPick ? "group-vouchers" : "multiple-ledgers"}-${from || "start"}_${to || "today"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
   };
 
   const print = () => {
@@ -165,7 +176,7 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
       const width = t.lines.cols.length;
       const pad = (r) => [...r, ...Array(width).fill("")].slice(0, width);
       printWithSettings(generateStatementHTML({
-        shopName, title: comboTitle(), subtitle: period, partyLine: combo.accounts.map((a) => nameOf(a.key)).join(", "),
+        shopName, title: comboTitle(), subtitle: period, partyLine: groupPick ? groupPick.label : combo.accounts.map((a) => nameOf(a.key)).join(", "),
         cols: t.lines.cols.map((label, i) => ({ label, align: i >= 6 ? "right" : undefined })),
         rows: [...t.lines.rows, pad(t.lines.foot), pad([]), pad(t.summary.cols), ...t.summary.rows.map(pad), pad(t.summary.foot)],
       }), { lang });
@@ -210,6 +221,13 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
             <label style={{ ...lbl, fontWeight: 600, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
               <input type="checkbox"checked={hideZero} onChange={(e) => setHideZero(e.target.checked)} /> {L("শূন্য ব্যালেন্স লুকান", "Hide zero balances")}
             </label>
+            {groupChoices.length > 0 && (
+              <select style={inp({ width: 230 })} value={groupPick ? groupSel : ""} onChange={(e) => setGroupSel(e.target.value)} aria-label={L("গ্রুপ ভাউচার", "Group vouchers")}
+                title={L("একটা অ্যাকাউন্ট গ্রুপ বাছুন — তার সব খাতের ভাউচার একসাথে", "Pick an account group for the vouchers of all its accounts")}>
+                <option value="">{L("গ্রুপ ভাউচার: —", "Group vouchers: —")}</option>
+                {groupChoices.map((c) => <option key={c.id} value={c.id}>{`${c.label} (${c.keys.length})`}</option>)}
+              </select>
+            )}
             <label title={L("কয়েকটা খাতে টিক দিন — সবগুলোর একসাথে স্টেটমেন্ট", "Tick several accounts for one combined statement")} style={{ ...lbl, fontWeight: 700, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
               <input type="checkbox"checked={multiOn} onChange={(e) => setMultiOn(e.target.checked)} /> {L("একাধিক লেজার", "Multiple ledgers")}{multiOn && multiKeys.length ? ` (${multiKeys.length})` : ""}
             </label>
@@ -254,10 +272,12 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", minHeight: mobile ? 320 : 0, gap: 6 }}>
-                {multiOn ? (combo ? (
+                {multiOn || groupPick ? (combo ? (
                   <>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "baseline", padding: "6px 10px", background: "#fff7e6", border: `1px solid ${C.border}` }}>
-                      <span style={{ fontSize: 15, fontWeight: 900 }}>{L(`একাধিক লেজার — ${combo.accounts.length}টি খাত`, `Multiple ledgers — ${combo.accounts.length} account${combo.accounts.length === 1 ? "" : "s"}`)}</span>
+                      <span style={{ fontSize: 15, fontWeight: 900 }}>{groupPick
+                        ? L(`গ্রুপ ভাউচার — ${groupPick.label} (${combo.accounts.length}টি খাত)`, `Group vouchers — ${groupPick.label} (${combo.accounts.length} account${combo.accounts.length === 1 ? "" : "s"})`)
+                        : L(`একাধিক লেজার — ${combo.accounts.length}টি খাত`, `Multiple ledgers — ${combo.accounts.length} account${combo.accounts.length === 1 ? "" : "s"}`)}</span>
                       <span style={{ fontSize: 12 }}>{period}</span>
                       <span style={{ marginLeft: "auto", fontSize: 13 }}>{L("ওপেনিং", "Opening")}: <b>{drCr(combo.opening)}</b> · {L("শেষ ব্যালেন্স", "Closing")}: <b>{drCr(combo.closing)}</b></span>
                     </div>
@@ -285,8 +305,9 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
                       );
                     })()}
                     <div style={{ fontSize: 11.5, color: "#475569", padding: "0 2px" }}>
-                      {L("টিক দেওয়া খাতগুলোর সব লাইন তারিখ অনুযায়ী একসাথে; 'মোট ব্যালেন্স' সবগুলো মিলিয়ে চলতি ব্যালেন্স (Dr ধনাত্মক)। উপরের টেবিলে প্রতিটা খাতের নিজের ওপেনিং, মোট আর শেষ ব্যালেন্স — এগুলোর যোগফলই নিচের মোট। দুটো টিক দেওয়া খাতের মধ্যে লেনদেন (যেমন ক্যাশ থেকে ব্যাংক) দুই খাতেই দেখায়, মোট ব্যালেন্স বদলায় না।",
-                        "Every line of the ticked accounts together in date order; 'Combined balance' is the running balance of them all (Dr positive). The table above has each account's own opening, totals and closing — they add up to the totals below. A voucher between two ticked accounts (cash to bank) shows on both and leaves the combined balance unchanged.")}
+                      {groupPick && L("এই গ্রুপের সব খাতের ভাউচার (দোকানের নিজের গ্রুপ হলে তার সাব-গ্রুপের খাতও)। ", "The vouchers of every account in this group (for one of the shop's own groups, its sub-groups' accounts too). ")}
+                      {L("বাছা খাতগুলোর সব লাইন তারিখ অনুযায়ী একসাথে; 'মোট ব্যালেন্স' সবগুলো মিলিয়ে চলতি ব্যালেন্স (Dr ধনাত্মক)। উপরের টেবিলে প্রতিটা খাতের নিজের ওপেনিং, মোট আর শেষ ব্যালেন্স — এগুলোর যোগফলই নিচের মোট। দুটো বাছা খাতের মধ্যে লেনদেন (যেমন ক্যাশ থেকে ব্যাংক) দুই খাতেই দেখায়, মোট ব্যালেন্স বদলায় না।",
+                        "Every line of the chosen accounts together in date order; 'Combined balance' is the running balance of them all (Dr positive). The table above has each account's own opening, totals and closing — they add up to the totals below. A voucher between two chosen accounts (cash to bank) shows on both and leaves the combined balance unchanged.")}
                     </div>
                   </>
                 ) : (
