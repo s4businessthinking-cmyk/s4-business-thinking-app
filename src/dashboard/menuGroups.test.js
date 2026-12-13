@@ -23,3 +23,10 @@ test("P1-13: groupMenuItems keeps sales/purchase without inventing DN/GRN", () =
   assert.ok(tx);
   assert.deepEqual(tx.items.map(([k]) => k), ["purchase", "sales"]);
 });
+
+test("F9: the HQ consolidated report sits in Reports (shown only when the tab is visible)", () => {
+  const groups = groupMenuItems([["trialBalance", "Trial Balance"], ["companyConsolidated", "All branches (HQ)"], ["labels", "Barcode Labels"]], "en");
+  assert.deepEqual(groups.find((g) => g.key === "reports").items.map(([k]) => k), ["trialBalance", "companyConsolidated"]);
+  assert.equal(groups.find((g) => g.key === "utilities").items.some(([k]) => k === "companyConsolidated"), false);
+  assert.equal(groupMenuItems([["trialBalance", "Trial Balance"]], "en").find((g) => g.key === "reports").items.length, 1);
+});

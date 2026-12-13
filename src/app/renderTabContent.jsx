@@ -615,7 +615,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       )}
       {tab==="trialBalance"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"ট্রায়াল ব্যালেন্স লক করা":"Trial Balance is locked")}
       {tab==="companyConsolidated"&&isOwner&&ownerUnlocked&&(
-        <ConsolidatedCompanyReport lang={lang} homeShopId={homeShopId || branchAdminShopId || shopId} customers={customers} vendors={vendors} cur={t.cur||"AED"} />
+        <ConsolidatedCompanyReport lang={lang} homeShopId={homeShopId || branchAdminShopId || shopId} customers={customers} vendors={vendors} cur={t.cur||"AED"} shopName={localShop?.companyName||""} toast={toast} />
       )}
       {tab==="companyConsolidated"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"কনসোলিডেটেড রিপোর্ট লক করা":"Consolidated report is locked")}
       {tab==="fundsSummary"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(

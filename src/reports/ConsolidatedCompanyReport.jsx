@@ -1,4 +1,5 @@
-// HQ consolidated snapshot: one row per company file (parent + branch child shops).
+// HQ consolidated snapshot: one row per company file (parent + branch child shops) - cash and bank, sales and purchase
+// (reports/consolidatedTrade.js, inter-company receipts left out of the group's purchases), P&L, balance sheet, trial balance.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -24,10 +25,16 @@ import { loadShopRecord } from "../offline/shopService.js";
 import { shopBankAccountName } from "../ledger/ledgerShopOpts.js";
 import { buildTrialBalance } from "./trialBalance.js";
 import { r2 } from "./reportFilters.js";
+import { consolidatedTrade } from "./consolidatedTrade.js";
+import { printWithSettings } from "../print/printSettings.js";
+import { generateStatementHTML } from "../print/printDesign.js";
+import { saveTextFile } from "../utils/saveTextFile.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const monthStart = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
+const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const drCr = (v) => {
   if (Math.abs(v) < 0.005) return "-";
   return v > 0 ? `${money(v)} Dr` : `${money(-v)} Cr`;
@@ -84,7 +91,7 @@ function bankTotal(ledger, asOf, preferName = "") {
   return r2(t);
 }
 
-export default function ConsolidatedCompanyReport({ lang = "en", homeShopId, customers = [], vendors = [], cur = "AED" }) {
+export default function ConsolidatedCompanyReport({ lang = "en", homeShopId, customers = [], vendors = [], cur = "AED", shopName = "", toast }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [asOf, setAsOf] = useState(() => localDay());
@@ -229,6 +236,80 @@ export default function ConsolidatedCompanyReport({ lang = "en", homeShopId, cus
     sales: r2(rows.reduce((t, r) => t + Math.abs(r.sales), 0)),
   }), [rows]);
 
+  // sales and purchase per company file for the dates (the same rules as each file's analytics screens)
+  const trade = useMemo(() => (data && files.length ? consolidatedTrade(data, files, { from, to, today: localDay(), products, customers, vendors }) : null),
+    [data, files, from, to, products, customers, vendors]);
+  const pctText = (v) => (v == null ? "" : `${v.toFixed(1)}%`);
+  const fileName = (r) => `${r.label}${r.kind === "hq" ? " · HQ" : ""}`;
+  const period = `${from ? fmtDay(from) : L("শুরু", "Start")} — ${to ? fmtDay(to) : L("আজ", "Today")}`;
+  // the consolidated sales / purchase tables: { title, cols, num, rows, foot } (screen, Print and Excel)
+  const salesSection = () => {
+    const t = trade.sales.totals;
+    return { title: `${L("সংযুক্ত বিক্রি", "CONSOLIDATED SALES")} — ${period}`,
+      cols: [L("কোম্পানি ফাইল", "Company file"), L("বিল", "Bills"), `${L("মোট বিক্রি (VAT সহ)", "Gross sales (incl. VAT)")} (${cur})`, "VAT", `${L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)")} (${cur})`,
+        `${L("নিট বিক্রি (রিটার্নের পরে)", "Net sales (after returns)")} (${cur})`, L("গড় বিল", "Average bill"), L("ভাগ", "Share")], num: [1, 2, 3, 4, 5, 6, 7],
+      rows: trade.sales.rows.map((r) => [fileName(r), String(r.bills), money(r.gross), money(r.vat), r.returns ? money(-r.returns) : "", money(r.netSales), r.bills ? money(r.avgBill) : "", pctText(r.share)]),
+      foot: [L("গ্রুপ মোট", "Group total"), String(t.bills), money(t.gross), money(t.vat), t.returns ? money(-t.returns) : "", money(t.netSales), t.bills ? money(t.avgBill) : "", ""] };
+  };
+  const purchaseSection = () => {
+    const t = trade.purchase.totals;
+    return { title: `${L("সংযুক্ত ক্রয়", "CONSOLIDATED PURCHASE")} — ${period}`,
+      cols: [L("কোম্পানি ফাইল", "Company file"), L("বিল", "Bills"), `${L("মোট ক্রয় (VAT সহ)", "Gross purchases (incl. VAT)")} (${cur})`, "VAT", `${L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)")} (${cur})`,
+        `${L("নিট ক্রয় (রিটার্নের পরে)", "Net purchases (after returns)")} (${cur})`, L("ইন্টার-কোম্পানি (অন্য ফাইল থেকে)", "Inter-company (from other files)"), `${L("বাইরের ক্রয়", "Outside purchases")} (${cur})`, L("ভাগ", "Share")], num: [1, 2, 3, 4, 5, 6, 7, 8],
+      rows: trade.purchase.rows.map((r) => [fileName(r), String(r.bills), money(r.gross), money(r.vat), r.returns ? money(-r.returns) : "", money(r.netPurchases),
+        r.icBills ? `${money(-r.interCompany)} (${r.icBills})` : "", money(r.outside), pctText(r.share)]),
+      foot: [L("গ্রুপ মোট", "Group total"), String(t.bills), money(t.gross), money(t.vat), t.returns ? money(-t.returns) : "", money(t.netPurchases), t.icBills ? money(-t.interCompany) : "", money(t.outside), ""] };
+  };
+  // every table of the screen, for Print / Excel: { title, cols, num, rows, foot }
+  const sections = () => {
+    const out = [];
+    if (rows.length) {
+      out.push({ title: `${L("ক্যাশ ও ব্যাংক", "CASH AND BANK")} — ${L("পর্যন্ত", "as at")} ${fmtDay(asOf)}`, cols: [L("কোম্পানি ফাইল", "Company file"), L("ক্যাশ", "Cash"), L("ব্যাংক", "Bank"), L("সেলস (ক্রেডিট)", "Sales (Cr)")], num: [1, 2, 3],
+        rows: rows.map((r) => [fileName(r), money(r.cash), money(r.bank), money(Math.abs(r.sales))]), foot: [L("মোট", "Total"), money(totals.cash), money(totals.bank), money(totals.sales)] });
+    }
+    if (trade?.sales.rows.length) out.push(salesSection(), purchaseSection());
+    if (consolidatedPl?.rows?.length) {
+      const t = consolidatedPl.totals;
+      out.push({ title: `${L("সংযুক্ত লাভ-ক্ষতি", "CONSOLIDATED PROFIT & LOSS")} — ${period}`, cols: [L("কোম্পানি ফাইল", "Company file"), L("নিট বিক্রি", "Net sales"), L("মোট লাভ", "Gross profit"), L("খরচ", "Expenses"), L("নিট লাভ", "Net profit")], num: [1, 2, 3, 4],
+        rows: consolidatedPl.rows.map((r) => [r.label, money(r.netSales), money(r.grossProfit), money(r.expenseTotal), money(r.netProfit)]), foot: [L("মোট", "Total"), money(t.netSales), money(t.grossProfit), money(t.expenseTotal), money(t.netProfit)] });
+    }
+    if (consolidatedBs?.rows?.length) {
+      const t = consolidatedBs.totals;
+      out.push({ title: `${L("সংযুক্ত ব্যালেন্স শিট", "CONSOLIDATED BALANCE SHEET")} — ${L("পর্যন্ত", "as at")} ${fmtDay(asOf)}`, cols: [L("কোম্পানি ফাইল", "Company file"), L("মোট সম্পদ", "Total assets"), L("মোট দেনা", "Liabilities"), L("ইকুইটি", "Equity"), L("ওয়ার্কিং ক্যাপিটাল", "Working capital")], num: [1, 2, 3, 4],
+        rows: consolidatedBs.rows.map((r) => [r.label, money(r.totalAssets), money(r.totalLiabilities), money(r.totalEquity), money(r.workingCapital)]), foot: [L("গ্রুপ মোট", "Group total"), money(t.totalAssets), money(t.totalLiabilities), money(t.totalEquity), ""] });
+    }
+    return out;
+  };
+  const title = L("সব শাখা — এক নজরে (HQ)", "All branches — HQ consolidated");
+  // one printed table: each section's title, column names, rows and total under each other, padded to the widest
+  const print = () => {
+    const list = sections();
+    if (!list.length) return;
+    const width = Math.max(...list.map((x) => x.cols.length));
+    const pad = (r) => [...r, ...Array(width).fill("")].slice(0, width);
+    const rowsOut = list.flatMap((x, i) => [...(i ? [pad([])] : []), pad([x.title]), pad(x.cols), ...x.rows.map(pad), ...(x.foot ? [pad(x.foot)] : [])]);
+    printWithSettings(generateStatementHTML({
+      shopName, title, subtitle: period,
+      cols: Array.from({ length: width }, (_, i) => ({ label: "", align: i ? "right" : undefined })), rows: rowsOut,
+    }), { lang });
+  };
+  const exportCsv = async () => {
+    const list = sections();
+    if (!list.length) return;
+    const out = [[title, period], ...list.flatMap((x) => [[], [x.title], x.cols, ...x.rows, ...(x.foot ? [x.foot] : [])])];
+    const text = "\uFEFF" + out.map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
+    try { await saveTextFile(`consolidated-${from || "start"}_${to || "today"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+  };
+  const tradeTable = (x) => (
+    <table className="pm-table" style={{ width: "100%" }}>
+      <thead><tr>{x.cols.map((c, i) => <th key={c} className={x.num.includes(i) ? "num" : undefined}>{c}</th>)}</tr></thead>
+      <tbody>
+        {x.rows.map((r) => <tr key={r[0]}>{r.map((c, i) => <td key={i} className={x.num.includes(i) ? "num" : undefined}>{c}</td>)}</tr>)}
+        <tr style={{ fontWeight: 800 }}>{x.foot.map((c, i) => <td key={i} className={x.num.includes(i) ? "num" : undefined}>{c}</td>)}</tr>
+      </tbody>
+    </table>
+  );
+
   return (
     <div ref={rootRef} className="si-root" style={fitH ? { height: fitH } : undefined}>
       <style>{PM_CSS}</style>
@@ -239,14 +320,18 @@ export default function ConsolidatedCompanyReport({ lang = "en", homeShopId, cus
       </div>
       <div className="si-toolbar">
         <input className="pm-input" type="date" style={{ width: mobile ? "100%" : 140 }} value={asOf} onChange={(e) => setAsOf(e.target.value)} />
-        <input className="pm-input" type="date" title={L("TB শুরু", "TB from")} style={{ width: mobile ? "100%" : 128 }} value={from} onChange={(e) => setFrom(e.target.value)} />
-        <input className="pm-input" type="date" title={L("TB শেষ", "TB to")} style={{ width: mobile ? "100%" : 128 }} value={to} onChange={(e) => setTo(e.target.value)} />
+        <input className="pm-input" type="date" title={L("শুরু (বিক্রি, ক্রয়, লাভ-ক্ষতি, TB)", "From (sales, purchase, P&L, TB)")} style={{ width: mobile ? "100%" : 128 }} value={from} onChange={(e) => setFrom(e.target.value)} />
+        <input className="pm-input" type="date" title={L("শেষ (বিক্রি, ক্রয়, লাভ-ক্ষতি, TB)", "To (sales, purchase, P&L, TB)")} style={{ width: mobile ? "100%" : 128 }} value={to} onChange={(e) => setTo(e.target.value)} />
         <button type="button" className="pm-btn-secondary" onClick={() => setTick((v) => v + 1)}>{L("রিফ্রেশ", "Refresh")}</button>
+        <button type="button" className="pm-btn pm-btn--primary" onClick={print} disabled={!rows.length}>{L("প্রিন্ট", "Print")}</button>
+        <button type="button" className="pm-btn-secondary" onClick={exportCsv} disabled={!rows.length}>Excel</button>
       </div>
       <div className="si-kpis">
         <div className="si-kpi"><span>{L("মোট ক্যাশ", "Total cash")}</span><b>{cur} {money(totals.cash)}</b></div>
         <div className="si-kpi"><span>{L("মোট ব্যাংক", "Total bank")}</span><b>{cur} {money(totals.bank)}</b></div>
         <div className="si-kpi"><span>{L("কোম্পানি ফাইল", "Company files")}</span><b>{rows.length}</b></div>
+        {trade && files.length > 1 && <div className="si-kpi"><span>{L("গ্রুপের নিট বিক্রি", "Group net sales")}</span><b>{cur} {money(trade.sales.totals.netSales)}</b></div>}
+        {trade && files.length > 1 && <div className="si-kpi" title={L("ইন্টার-কোম্পানি মাল বাদে", "Inter-company stock left out")}><span>{L("গ্রুপের বাইরের ক্রয়", "Group outside purchases")}</span><b>{cur} {money(trade.purchase.totals.outside)}</b></div>}
         {icElimination >= 0.01 && (
           <div className="si-kpi" title={L("HQ Due from ও শাখার Due to HQ একে অপরকে কেটে দেয় (TB ও গ্রুপ BS)", "HQ Due from and branch Due to HQ net off in TB and group BS")}>
             <span>{L("ইন্টার-কোম্পানি এলিমিনেশন", "Inter-company elimination")}</span>
@@ -289,6 +374,20 @@ export default function ConsolidatedCompanyReport({ lang = "en", homeShopId, cus
           </p>
         )}
       </div>
+      {trade && files.length > 1 && [salesSection(), purchaseSection()].map((x) => (
+        <div key={x.title} className="pm-card" style={{ marginTop: 12, overflow: "auto" }}>
+          <div style={{ padding: "10px 12px", fontWeight: 800, borderBottom: "1px solid #e2e8f0" }}>{x.title}</div>
+          {tradeTable(x)}
+        </div>
+      ))}
+      {trade && files.length > 1 && (
+        <p style={{ padding: "8px 12px", fontSize: 12, color: "#64748b", margin: 0 }}>
+          {L(
+            "প্রতিটা কোম্পানি ফাইলের বিক্রি ও ক্রয় সেই ফাইলের Sales / Purchase Analytics-এর নিয়মে (শুধু confirmed / আংশিক / পরিশোধিত বিল, রিটার্ন বাদে, উপরের শুরু-শেষ তারিখে), তাই প্রতিটা সারি সেই ফাইলের অ্যানালিটিক্সের সাথে মেলে। শাখা HQ বা অন্য শাখা থেকে মাল পেলে শাখার ফাইলে সেটা ইন্টার-কোম্পানি ক্রয় বিল হয়; গ্রুপের ভেতরে এটা মাল সরানো, কেনা নয়, তাই 'বাইরের ক্রয়' থেকে বাদ (বিলের সংখ্যা বন্ধনীতে)। ট্রান্সফার বিক্রি নয়, তাই গ্রুপের বিক্রি ফাইলগুলোর যোগফল।",
+            "Each company file's sales and purchases follow that file's Sales / Purchase Analytics (confirmed / partial / paid bills only, after returns, for the From - To dates above), so each row matches that file's analytics. Stock a branch gets from HQ or another branch is an inter-company purchase bill in the branch file; inside the group that is a move, not a purchase, so it is left out of 'Outside purchases' (bill count in brackets). A transfer is not a sale, so the group's sales are the files' sum."
+          )}
+        </p>
+      )}
       {consolidatedPl?.rows?.length > 0 && (
         <div className="pm-card" style={{ marginTop: 12, overflow: "auto" }}>
           <div style={{ padding: "10px 12px", fontWeight: 800, borderBottom: "1px solid #e2e8f0" }}>

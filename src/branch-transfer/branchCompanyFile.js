@@ -170,7 +170,8 @@ export async function listOwnerCompanyFiles(homeShopId) {
   if (!homeShopId) return [];
   const parent = await loadShopRecord(homeShopId);
   const rows = await offlineList(BT_BRANCHES).catch(() => []);
-  const branches = (Array.isArray(rows) ? rows : []).map((r) => r?.data || r).filter((b) => b?.shopId === homeShopId && b.active !== false);
+  // offlineList answers { records } (an array only from older callers)
+  const branches = (Array.isArray(rows) ? rows : rows?.records || []).map((r) => r?.data || r).filter((b) => b?.shopId === homeShopId && b.active !== false);
   const files = [{
     shopId: homeShopId,
     label: parent?.companyName ? `${parent.companyName} (HQ)` : "HQ (Main)",
