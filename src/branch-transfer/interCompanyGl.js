@@ -1,3 +1,4 @@
+import { localDayOf } from "../utils/localIsoDate.js";
 import { checkJournal } from "../vouchers/accountVoucherDomain.js";
 import { dueFromBranchAccountName } from "./interCompanyAccounts.js";
 import { isPeerTransfer, numberValue, roundMoney } from "./branchTransferDomain.js";
@@ -24,7 +25,7 @@ export function buildHqInterCompanyJournal({ transfer, receipt, branchName, acto
   ];
   const checked = checkJournal(lines);
   if (checked.error) return null;
-  const day = String(receipt?.receivedAt || new Date().toISOString()).slice(0, 10);
+  const day = localDayOf(receipt?.receivedAt || new Date());
   return {
     id,
     shopId: transfer.shopId,
@@ -62,7 +63,7 @@ export function buildSenderInterCompanyJournal({ transfer, receipt, destinationB
   ];
   const checked = checkJournal(lines);
   if (checked.error) return null;
-  const day = String(receipt?.receivedAt || new Date().toISOString()).slice(0, 10);
+  const day = localDayOf(receipt?.receivedAt || new Date());
   return {
     id,
     shopId: sourceShopId,

@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { offlineCreate, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
 import { PM_CSS } from "../product-master/pmStyles";
@@ -28,7 +29,7 @@ const ACCENT = "#c2410c";
 const emptyForm = (settings) => {
   const w = settings.warranties.find((x) => x.id === settings.defaultWarrantyId) || settings.warranties[0] || { id: "", name: "", days: 0 };
   return {
-    jobDate: localDay(), customerId: "", customerName: "", customerMobile: "", customerAddress: "", customerTrn: "",
+    jobDate: entryDay(), customerId: "", customerName: "", customerMobile: "", customerAddress: "", customerTrn: "",
     vehicleNo: "", vehicleModel: "", odometer: "", itemDesc: "", serialNo: "", complaint: "", diagnosis: "",
     technicianId: "", expectedDate: "", warrantyId: w.id, note: "", services: [], parts: [],
   };

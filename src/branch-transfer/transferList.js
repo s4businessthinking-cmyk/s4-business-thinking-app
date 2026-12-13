@@ -1,17 +1,14 @@
 // Branch / internal stock transfer list report. Per transfer: quantity sent, accepted, damaged and still to come, and
 // the value sent (quantity x the unit cost saved on the line); the same by receiving branch, with totals and the CSV
 // rows. Cancelled transfers count in `count` only.
+import { localDayOf } from "../utils/localIsoDate.js";
 import { handledQuantityForLine, numberValue, receivedQuantityForLine } from "./branchTransferDomain.js";
 
 const r2 = (v) => Math.round((numberValue(v) + Number.EPSILON) * 100) / 100;
 const q4 = (v) => parseFloat(numberValue(v).toFixed(4));
 
-const dayOf = (value) => {
-  if (!value) return "";
-  const raw = value?.toDate?.() || value;
-  const parsed = raw instanceof Date ? raw : new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? String(value).slice(0, 10) : parsed.toISOString().slice(0, 10);
-};
+// the local day, not the UTC day of the timestamp (utils/localIsoDate.js)
+const dayOf = localDayOf;
 
 /** The day a transfer left: dispatched, else created (as the list's date filter reads it). */
 export const transferDay = (t) => dayOf(t?.dispatchedAt || t?.createdAt || t?.updatedAt);

@@ -1,3 +1,4 @@
+import { localDayOf } from "../utils/localIsoDate.js";
 export const BRANCH_TRANSFER_STATUSES = Object.freeze({
   DRAFT: "draft",
   REQUESTED: "requested",
@@ -227,7 +228,7 @@ export function buildInternalPurchaseInvoice({
     shopId: transfer.shopId,
     invoiceNo: `PI-BT-${transferNo}-${receiptSequence}`,
     supplierInvoiceNo: String(transfer?.supplierInvoiceNo || "").trim(),
-    invoiceDate: String(receipt?.receivedAt || createdAt).slice(0, 10),
+    invoiceDate: localDayOf(receipt?.receivedAt || createdAt),
     vendorId: transfer?.vendorId || null,
     vendorName: String(transfer?.vendorName || "").trim(),
     vendorMobile: String(transfer?.vendorMobile || "").trim(),

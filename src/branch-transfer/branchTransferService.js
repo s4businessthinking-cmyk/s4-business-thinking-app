@@ -1,3 +1,4 @@
+import { entryStamp } from "../utils/workingDate.js";
 import { restoreLocalAuthSession } from "../auth/localAuthBootstrap";
 import {
   offlineCreate,
@@ -496,7 +497,8 @@ export async function createBranchTransfer({
     updatedBy: actor.uid || actor.localUserId || "",
     ...(dispatched
       ? {
-          dispatchedAt: timestamp,
+          // the owner's working date (Options) dates the dispatch; the record's own stamps stay the real time
+          dispatchedAt: entryStamp(),
           dispatchedBy: actor.uid || actor.localUserId || "",
           dispatchedByName: actor.personName || "",
         }
@@ -589,7 +591,7 @@ export async function updateTransferStatus({ transfer: given, status, actor }) {
     patch.acceptedByName = actor.personName || "";
   }
   if (status === BRANCH_TRANSFER_STATUSES.DISPATCHED) {
-    patch.dispatchedAt = transfer.dispatchedAt || timestamp;
+    patch.dispatchedAt = transfer.dispatchedAt || entryStamp();
     patch.dispatchedBy = actor.uid || actor.localUserId || "";
     patch.dispatchedByName = actor.personName || "";
   }

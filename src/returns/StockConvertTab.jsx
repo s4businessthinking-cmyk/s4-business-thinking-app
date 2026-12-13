@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -77,7 +78,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   const [stockMap, setStockMap] = useState(null);
   const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
   useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
-  const [date, setDate] = useState(localDay());
+  const [date, setDate] = useState(entryDay());
   const [note, setNote] = useState("");
   const [single, setSingle] = useState(null);
   const [singleQty, setSingleQty] = useState("1");
@@ -198,7 +199,7 @@ export default function StockConvertTab({ kind = "loosen", lang = "en", shopId, 
   };
 
   const openNew = () => {
-    setDate(localDay()); setNote(""); setSingle(null); setSingleQty("1"); setLines([]); setEmployeeId(""); setLocationId(""); setAutoQty(false); setView("form");
+    setDate(entryDay()); setNote(""); setSingle(null); setSingleQty("1"); setLines([]); setEmployeeId(""); setLocationId(""); setAutoQty(false); setView("form");
   };
 
   // New loose item: Product Master opens over this screen and the saved product comes back into the list (as Sales / Purchase do).

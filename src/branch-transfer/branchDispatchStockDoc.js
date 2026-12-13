@@ -1,3 +1,4 @@
+import { localDayOf } from "../utils/localIsoDate.js";
 import { numberValue } from "./branchTransferDomain.js";
 
 function dispatchAdjustId(transferId) {
@@ -10,7 +11,7 @@ export function buildHqDispatchStockAdjustDoc({ transfer, actor, dispatchShopId 
   const items = (transfer.items || []).filter((it) => numberValue(it.quantity) > 0);
   if (!items.length) return null;
   const id = dispatchAdjustId(transfer.id);
-  const day = String(transfer.dispatchedAt || new Date().toISOString()).slice(0, 10);
+  const day = localDayOf(transfer.dispatchedAt || new Date());
   return {
     id,
     shopId,

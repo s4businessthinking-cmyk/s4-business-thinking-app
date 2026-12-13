@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -60,7 +61,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
   const [stockRev, setStockRev] = useState(invoiceRowsCacheGen);
   useEffect(() => subscribeInvoiceRowsCache(setStockRev), []);
 
-  const [date, setDate] = useState(localDay());
+  const [date, setDate] = useState(entryDay());
   const [reason, setReason] = useState("count");
   const [note, setNote] = useState("");
   const [prodQ, setProdQ] = useState("");
@@ -375,7 +376,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
 
   const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
   const backToList = () => { if (leaveOk()) { setSel(null); setView("list"); } };
-  const openNew = () => { setDate(localDay()); setReason("count"); setNote(""); setLines([]); setCurrent(null); setProdQ(""); setView("form"); };
+  const openNew = () => { setDate(entryDay()); setReason("count"); setNote(""); setLines([]); setCurrent(null); setProdQ(""); setView("form"); };
   const removeLine = (id) => setLines((ls) => ls.filter((x) => x.productId !== id));
   const onProdKey = (e) => {
     if (e.key !== "Enter") return;

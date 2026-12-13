@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import { comboLineIn } from "../products/comboProduct.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
@@ -170,7 +171,7 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     );
   };
 
-  const emptyForm = () => ({ date: localDay(), extra: "", refNo: "", vendorId: "", vendorName: "", vendorMobile: "", note: "", purchaseOrderId: "", purchaseOrderNo: "" });
+  const emptyForm = () => ({ date: entryDay(), extra: "", refNo: "", vendorId: "", vendorName: "", vendorMobile: "", note: "", purchaseOrderId: "", purchaseOrderNo: "" });
   const dirty = view === "form" && lines.length > 0;
   const leaveOk = () => !dirty || window.confirm(L("এটা সেভ হয়নি। তবুও চলে যাবেন?", "This is not saved. Leave anyway?"));
   const backToList = () => { if (leaveOk()) { setSel(null); setEditId(null); setView("list"); } };

@@ -50,3 +50,14 @@ export function onWorkingDayChange(fn) {
   listeners.add(fn);
   return () => listeners.delete(fn);
 }
+
+/**
+ * A timestamp for "now" on the entry day: the real moment when no working date is set, else the working date with the
+ * current time of day - for documents dated by a timestamp (branch transfer dispatch) instead of a date box.
+ */
+export function entryStamp(now = new Date()) {
+  const day = entryDay(localIsoDate(now));
+  if (day === localIsoDate(now)) return now.toISOString();
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d, now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds()).toISOString();
+}

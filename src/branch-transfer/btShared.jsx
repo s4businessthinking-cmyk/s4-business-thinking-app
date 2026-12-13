@@ -1,3 +1,4 @@
+import { localDayOf } from "../utils/localIsoDate.js";
 import { useState, useEffect } from "react";
 import { subscribeShopRecords } from "./branchTransferService.js";
 import { numberValue, remainingQuantityForLine, receivedQuantityForLine, statusLabel } from "./branchTransferDomain.js";
@@ -300,13 +301,8 @@ export function TransferRemaining(transfer) {
   return (transfer?.items || []).reduce((sum, item) => sum + remainingQuantityForLine(transfer, item), 0);
 }
 
-export function dateOnly(value) {
-  if (!value) return "";
-  const raw = value?.toDate?.() || value;
-  const parsed = raw instanceof Date ? raw : new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return String(value).slice(0, 10);
-  return parsed.toISOString().slice(0, 10);
-}
+// the local day, not the UTC day of the timestamp (utils/localIsoDate.js)
+export const dateOnly = localDayOf;
 
 export function transferSentDate(transfer) {
   return dateOnly(transfer?.dispatchedAt || transfer?.createdAt || transfer?.updatedAt);

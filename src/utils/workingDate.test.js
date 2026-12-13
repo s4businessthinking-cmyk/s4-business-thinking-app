@@ -46,3 +46,19 @@ test("customer code as card number: a member's card number is the customer code 
   assert.equal(cardNoFor({ ...c, loyaltyMember: false }, true), "M-77");
   assert.equal(cardNoFor({ loyaltyMember: true, loyaltyNo: "M-1", customerCode: "" }, true), "M-1");
 });
+
+test("timestamps: the day of a saved stamp is the local day; a stamp for a working-date entry keeps the time of day", async () => {
+  const { localDayOf, localIsoDate } = await import("./localIsoDate.js");
+  const { entryStamp } = await import("./workingDate.js");
+  const late = new Date(2026, 11, 13, 1, 30, 0); // 01:30 local on 13 Dec - the UTC day can be the 12th
+  assert.equal(localDayOf(late.toISOString()), "2026-12-13");
+  assert.equal(localDayOf(late), "2026-12-13");
+  assert.deepEqual([localDayOf("2026-12-01"), localDayOf(""), localDayOf("not a date")], ["2026-12-01", "", "not a date"]);
+  assert.equal(localDayOf({ toDate: () => late }), "2026-12-13");
+  // no working date: the real moment
+  assert.equal(entryStamp(late), late.toISOString());
+  setWorkingDay("2026-12-10", { shopId: "s1", today: localIsoDate(late) });
+  const stamped = new Date(entryStamp(late));
+  assert.deepEqual([localIsoDate(stamped), stamped.getHours(), stamped.getMinutes()], ["2026-12-10", 1, 30]);
+  setWorkingDay("", { shopId: "s1" });
+});
