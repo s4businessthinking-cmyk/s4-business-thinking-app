@@ -306,3 +306,27 @@ export function accountStatement(postings, key, { from = "", to = "" } = {}) {
   const dr = r2(rows.reduce((t, p) => t + p.dr, 0)), cr = r2(rows.reduce((t, p) => t + p.cr, 0));
   return { opening, lines, dr, cr, closing: bal };
 }
+
+/**
+ * Several accounts in one statement (Multiple Ledgers): every line of the chosen accounts in date order, each naming
+ * its account, with the running balance of them all together (debit positive).
+ * -> { accounts: [{ key, opening, dr, cr, closing, lines }] in the order of `keys`, opening, lines, dr, cr, closing }
+ * A voucher between two chosen accounts (cash to bank) shows on both, so it leaves the combined balance unchanged.
+ */
+export function combinedStatement(postings, keys, { from = "", to = "" } = {}) {
+  const order = [...new Set(keys || [])];
+  const per = new Map(order.map((key) => [key, { key, opening: 0, dr: 0, cr: 0, closing: 0, lines: 0 }]));
+  const rows = [];
+  (postings || []).forEach((p) => {
+    const a = per.get(p.key);
+    if (!a || (to && p.date > to)) return;
+    if (from && p.date < from) { a.opening = r2(a.opening + p.dr - p.cr); return; }
+    a.dr = r2(a.dr + p.dr); a.cr = r2(a.cr + p.cr); a.lines += 1;
+    rows.push(p);
+  });
+  const accounts = order.map((key) => { const a = per.get(key); return { ...a, closing: r2(a.opening + a.dr - a.cr) }; });
+  const opening = r2(accounts.reduce((t, a) => t + a.opening, 0));
+  let bal = opening;
+  const lines = rows.map((p) => { bal = r2(bal + p.dr - p.cr); return { ...p, balance: bal }; });
+  return { accounts, opening, lines, dr: r2(accounts.reduce((t, a) => t + a.dr, 0)), cr: r2(accounts.reduce((t, a) => t + a.cr, 0)), closing: bal };
+}

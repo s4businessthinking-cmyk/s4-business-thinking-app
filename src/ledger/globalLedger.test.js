@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildGlobalLedger, balances, accountStatement } from "./globalLedger.js";
+import { buildGlobalLedger, balances, accountStatement, combinedStatement } from "./globalLedger.js";
 
 const S = "s1";
 const data = {
@@ -200,4 +200,30 @@ test("stock adjustments and warranty replacements: loss out of Purchase, surplus
   assert.equal(buildGlobalLedger(d, { shopId: S }).postings.filter((p) => p.col === "stockAdjustments").length, 0);
   // the same documents in extras / rows.extras are read too
   assert.equal(buildGlobalLedger({ purchaseInvoices: d.purchaseInvoices, rows: { extras: { stockAdjustments: d.stockAdjustments } } }, { shopId: S, products }).postings.filter((p) => p.col === "stockAdjustments").length, 4);
+});
+
+test("H1 multiple ledgers: lines of the chosen accounts together, combined running balance, per-account totals", () => {
+  const { postings, accounts } = buildGlobalLedger(data, opts);
+  const key = (name) => [...accounts.values()].find((a) => a.name === name).key;
+  const cash = key("Cash in Hand"), bank = key("Bank - ADCB");
+  const range = { from: "2026-10-01", to: "2026-10-31" };
+  const c = combinedStatement(postings, [cash, bank], range);
+  const one = (k) => accountStatement(postings, k, range);
+  // each account's part is its own statement
+  c.accounts.forEach((a) => { const st = one(a.key); assert.deepEqual([a.opening, a.dr, a.cr, a.closing, a.lines], [st.opening, st.dr, st.cr, st.closing, st.lines.length]); });
+  assert.deepEqual(c.accounts.map((a) => a.key), [cash, bank]);
+  // and the whole is their sum
+  assert.equal(c.opening, one(cash).opening + one(bank).opening);
+  assert.equal(c.closing, Math.round((one(cash).closing + one(bank).closing) * 100) / 100);
+  assert.equal(c.lines.length, one(cash).lines.length + one(bank).lines.length);
+  assert.equal(c.lines[c.lines.length - 1].balance, c.closing);
+  // the contra voucher shows on both accounts and leaves the combined balance where it was
+  const cv = c.lines.filter((l) => l.no === "CV-1");
+  assert.deepEqual(cv.map((l) => [l.key === bank ? "bank" : "cash", l.dr, l.cr]).sort(), [["bank", 40, 0], ["cash", 0, 40]]);
+  const before = c.lines[c.lines.indexOf(cv[0]) - 1].balance;
+  assert.equal(cv[1].balance, before);
+  // lines stay in date order; a repeated key counts once; nothing chosen is an empty statement
+  assert.deepEqual(c.lines.map((l) => l.date), [...c.lines.map((l) => l.date)].sort());
+  assert.equal(combinedStatement(postings, [cash, cash], range).lines.length, one(cash).lines.length);
+  assert.deepEqual(combinedStatement(postings, [], range), { accounts: [], opening: 0, lines: [], dr: 0, cr: 0, closing: 0 });
 });

@@ -1,6 +1,7 @@
 // Global Ledger (Ctrl+L): every account of the shop in one window - customers, suppliers, cash & bank, sales,
 // purchases, VAT, expenses, partners, journal accounts. Left: accounts with balances; right: the chosen account's
 // statement, or the trial balance when none is chosen. Read-only, worked out from the saved documents.
+// Multiple ledgers: tick several accounts for one combined statement (globalLedger.js combinedStatement).
 // embedded: shown as a page (menu / dashboard) instead of a window over the screen.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C, inp, lbl, btn, fmtDate } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
@@ -13,7 +14,8 @@ import { expenseCategoryLabel } from "../expenses/ExpensesTab.jsx";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { accountNatureOf } from "./accountNature.js";
-import { buildGlobalLedger, balances, accountStatement, GROUPS } from "./globalLedger.js";
+import { buildGlobalLedger, balances, accountStatement, combinedStatement, GROUPS } from "./globalLedger.js";
+import { saveTextFile } from "../utils/saveTextFile.js";
 import { ledgerOptsWithBranches, loadBranchMaster } from "../branch-transfer/branchLedgerOpts.js";
 import { groupPath, normalizeGroups } from "./coaGroups.js";
 import DateField from "../components/DateField.jsx";
@@ -22,6 +24,7 @@ import { hintFind, hintPrint } from "../utils/desktopFormShortcuts.js";
 
 const money = (v) => (Math.round((Number(v) || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const drCr = (v) => (Math.abs(v) < 0.005 ? "0.00" : `${money(Math.abs(v))} ${v > 0 ? "Dr" : "Cr"}`);
+const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 export const TYPE_LABEL = {
@@ -34,7 +37,7 @@ export const TYPE_LABEL = {
   stockAdjust: ["স্টক অ্যাডজাস্টমেন্ট", "Stock adjustment"], warrantyStock: ["ওয়ারেন্টি বদলি স্টক", "Warranty replacement"],
 };
 
-export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = null, shopName = "", cur = "AED", customers = [], vendors = [], products = [], valuation = "average", onClose, embedded = false, canPrint = false, chartOfAccounts = null, coaGroups = null }) {
+export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = null, shopName = "", cur = "AED", customers = [], vendors = [], products = [], valuation = "average", onClose, embedded = false, canPrint = false, chartOfAccounts = null, coaGroups = null, toast = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const win = useWindowState({ maximized: true });
@@ -50,6 +53,10 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
   const [search, setSearch] = useState("");
   const [hideZero, setHideZero] = useState(false);
   const [selKey, setSelKey] = useState("");
+  // Multiple ledgers: the accounts ticked for one combined statement, in the order they were ticked
+  const [multiOn, setMultiOn] = useState(false);
+  const [multi, setMulti] = useState([]);
+  const toggleMulti = (key) => setMulti((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
   const searchRef = useRef(null);
   const listRef = useRef(null);
 
@@ -89,13 +96,18 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
     return GROUPS.map((g) => ({
       ...g,
       accounts: [...ledger.accounts.values()]
-        .filter((a) => a.group === g.id && (!q || a.name.toLowerCase().includes(q) || String(codeOf.get(a.name.toLowerCase()) || "").toLowerCase().includes(q)) && (!hideZero || Math.abs(bal.get(a.key) || 0) >= 0.005 || a.key === selKey))
+        .filter((a) => a.group === g.id && (!q || a.name.toLowerCase().includes(q) || String(codeOf.get(a.name.toLowerCase()) || "").toLowerCase().includes(q)) && (!hideZero || Math.abs(bal.get(a.key) || 0) >= 0.005 || a.key === selKey || multi.includes(a.key)))
         .sort((a, b) => a.name.localeCompare(b.name)),
     })).filter((g) => g.accounts.length);
-  }, [ledger, search, hideZero, bal, selKey]);
+  }, [ledger, search, hideZero, bal, selKey, multi]);
   const flat = useMemo(() => groups.flatMap((g) => g.accounts), [groups]);
   const selected = ledger?.accounts.get(selKey) || null;
   const st = useMemo(() => (ledger && selKey ? accountStatement(ledger.postings, selKey, { from, to }) : null), [ledger, selKey, from, to]);
+
+  // the combined statement of the ticked accounts (only accounts that still exist)
+  const multiKeys = useMemo(() => (ledger ? multi.filter((k) => ledger.accounts.has(k)) : []), [ledger, multi]);
+  const combo = useMemo(() => (ledger && multiOn && multiKeys.length ? combinedStatement(ledger.postings, multiKeys, { from, to }) : null), [ledger, multiOn, multiKeys, from, to]);
+  const nameOf = (key) => ledger?.accounts.get(key)?.name || key;
 
   const trial = useMemo(() => {
     if (!ledger) return null;
@@ -121,7 +133,44 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
   const typeName = (t) => { const x = TYPE_LABEL[t]; return x ? (bn ? x[0] : x[1]) : t; };
   const period = `${from ? fmtDate(from) : L("শুরু", "Start")} — ${to ? fmtDate(to) : L("আজ", "Today")}`;
 
+  // the combined statement as two tables: the accounts with their totals, then every line
+  const comboTables = () => ({
+    summary: {
+      cols: [L("খাত", "Account"), L("গ্রুপ", "Group"), L("লাইন", "Lines"), L("ওপেনিং", "Opening"), `Debit (${cur})`, `Credit (${cur})`, L("শেষ ব্যালেন্স", "Closing")],
+      rows: combo.accounts.map((a) => [nameOf(a.key), groupName(ledger.accounts.get(a.key)?.group), String(a.lines), drCr(a.opening), money(a.dr), money(a.cr), drCr(a.closing)]),
+      foot: [L("মোট", "Total"), "", String(combo.lines.length), drCr(combo.opening), money(combo.dr), money(combo.cr), drCr(combo.closing)],
+    },
+    lines: {
+      cols: ["Date", L("খাত", "Account"), "Type", "No", L("বিপরীত খাত", "Particulars"), L("বিবরণ", "Narration"), `Debit (${cur})`, `Credit (${cur})`, L("মোট ব্যালেন্স", "Combined balance")],
+      rows: [
+        ["", "", "", "", L("ওপেনিং ব্যালেন্স", "Opening balance"), "", "", "", drCr(combo.opening)],
+        ...combo.lines.map((p) => [fmtDate(p.date), nameOf(p.key), typeName(p.type), p.no, p.against, p.narration, p.dr ? money(p.dr) : "", p.cr ? money(p.cr) : "", drCr(p.balance)]),
+      ],
+      foot: [L("মোট", "Total"), "", "", "", "", "", money(combo.dr), money(combo.cr), drCr(combo.closing)],
+    },
+  });
+  const comboTitle = () => L(`একাধিক লেজার (${combo.accounts.length}টি খাত)`, `MULTIPLE LEDGERS (${combo.accounts.length} accounts)`);
+  const exportCombo = async () => {
+    if (!combo) return;
+    const t = comboTables();
+    const out = [[comboTitle(), period], [], t.summary.cols, ...t.summary.rows, t.summary.foot, [], t.lines.cols, ...t.lines.rows, t.lines.foot];
+    const text = "\uFEFF" + out.map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
+    try { await saveTextFile(`multiple-ledgers-${from || "start"}_${to || "today"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+  };
+
   const print = () => {
+    if (combo) {
+      const t = comboTables();
+      // one printed table: the lines and their total, a gap, then the accounts' totals (padded to the lines' columns)
+      const width = t.lines.cols.length;
+      const pad = (r) => [...r, ...Array(width).fill("")].slice(0, width);
+      printWithSettings(generateStatementHTML({
+        shopName, title: comboTitle(), subtitle: period, partyLine: combo.accounts.map((a) => nameOf(a.key)).join(", "),
+        cols: t.lines.cols.map((label, i) => ({ label, align: i >= 6 ? "right" : undefined })),
+        rows: [...t.lines.rows, pad(t.lines.foot), pad([]), pad(t.summary.cols), ...t.summary.rows.map(pad), pad(t.summary.foot)],
+      }), { lang });
+      return;
+    }
     if (selected && st) {
       const rows = [
         ["", "", "", L("ওপেনিং ব্যালেন্স", "Opening balance"), "", "", "", drCr(st.opening)],
@@ -161,7 +210,12 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
             <label style={{ ...lbl, fontWeight: 600, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
               <input type="checkbox"checked={hideZero} onChange={(e) => setHideZero(e.target.checked)} /> {L("শূন্য ব্যালেন্স লুকান", "Hide zero balances")}
             </label>
+            <label title={L("কয়েকটা খাতে টিক দিন — সবগুলোর একসাথে স্টেটমেন্ট", "Tick several accounts for one combined statement")} style={{ ...lbl, fontWeight: 700, display: "flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+              <input type="checkbox"checked={multiOn} onChange={(e) => setMultiOn(e.target.checked)} /> {L("একাধিক লেজার", "Multiple ledgers")}{multiOn && multiKeys.length ? ` (${multiKeys.length})` : ""}
+            </label>
+            {multiOn && multi.length > 0 && <button type="button"onClick={() => setMulti([])} style={btn()}>{L("টিক সরান", "Clear ticks")}</button>}
             <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+              {canPrint && combo && <button type="button"onClick={exportCombo} style={btn()}>Excel</button>}
               {selected && <button type="button"onClick={() => setSelKey("")} style={btn()}> {L("ট্রায়াল ব্যালেন্স", "Trial balance")}</button>}
               {canPrint && <button type="button"title="Ctrl+P" onClick={print} disabled={!ledger} style={btn("#dbeafe", "#1e40af")}> {L("প্রিন্ট", "Print")}{hintPrint()}</button>}
             </span>
@@ -184,11 +238,11 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
                       <div style={{ padding: "4px 8px", background: C.panel, fontSize: 11.5, fontWeight: 800, position: "sticky", top: 0 }}>{bn ? g.bn : g.en} ({g.accounts.length})</div>
                       {g.accounts.map((a) => {
                         const v = bal.get(a.key) || 0;
-                        const on = a.key === selKey;
+                        const on = multiOn ? multi.includes(a.key) : a.key === selKey;
                         return (
-                          <div key={a.key} data-sel={on ? "1" : "0"} onClick={() => setSelKey(a.key)}
+                          <div key={a.key} data-sel={on ? "1" : "0"} onClick={() => (multiOn ? toggleMulti(a.key) : setSelKey(a.key))}
                             style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 8px 4px 14px", cursor: "pointer", fontSize: 12.5, background: on ? C.sel : "transparent", fontWeight: on ? 800 : 500, borderBottom: "1px solid #eef2f7" }}>
-                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{codeOf.get(a.name.toLowerCase()) ? <span style={{ color: "#64748b" }}>{codeOf.get(a.name.toLowerCase())} </span> : null}{a.name}{subGroupOf.get(a.name.toLowerCase()) ? <span style={{ color: "#64748b", fontSize: "0.9em" }}> · {subGroupOf.get(a.name.toLowerCase())}</span> : null}</span>
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{multiOn && <input type="checkbox"readOnly checked={multi.includes(a.key)} style={{ marginRight: 5, verticalAlign: "middle" }} aria-label={a.name} />}{codeOf.get(a.name.toLowerCase()) ? <span style={{ color: "#64748b" }}>{codeOf.get(a.name.toLowerCase())} </span> : null}{a.name}{subGroupOf.get(a.name.toLowerCase()) ? <span style={{ color: "#64748b", fontSize: "0.9em" }}> · {subGroupOf.get(a.name.toLowerCase())}</span> : null}</span>
                             <span style={{ whiteSpace: "nowrap", color: v > 0 ? C.label : v < 0 ? C.green : "#64748b", fontVariantNumeric: "tabular-nums" }}>{drCr(v)}</span>
                           </div>
                         );
@@ -200,7 +254,46 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", minHeight: mobile ? 320 : 0, gap: 6 }}>
-                {selected && st ? (
+                {multiOn ? (combo ? (
+                  <>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "baseline", padding: "6px 10px", background: "#fff7e6", border: `1px solid ${C.border}` }}>
+                      <span style={{ fontSize: 15, fontWeight: 900 }}>{L(`একাধিক লেজার — ${combo.accounts.length}টি খাত`, `Multiple ledgers — ${combo.accounts.length} account${combo.accounts.length === 1 ? "" : "s"}`)}</span>
+                      <span style={{ fontSize: 12 }}>{period}</span>
+                      <span style={{ marginLeft: "auto", fontSize: 13 }}>{L("ওপেনিং", "Opening")}: <b>{drCr(combo.opening)}</b> · {L("শেষ ব্যালেন্স", "Closing")}: <b>{drCr(combo.closing)}</b></span>
+                    </div>
+                    {(() => {
+                      const t = comboTables();
+                      // numFrom: the first right-aligned column; nameCol: the account name column
+                      const table = (x, numFrom, nameCol) => (
+                        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                          <thead><tr>{x.cols.map((h, i) => <th key={h} style={{ ...th, textAlign: i >= numFrom ? "right" : "left" }}>{h}</th>)}</tr></thead>
+                          <tbody>
+                            {x.rows.map((r, ri) => (
+                              <tr key={ri} style={{ background: ri % 2 ? C.rowAlt : "#fff" }}>
+                                {r.map((c, i) => <td key={i} style={i >= numFrom ? { ...num, fontWeight: i === r.length - 1 ? 700 : undefined } : { ...td, fontWeight: i === nameCol ? 600 : undefined }}>{c}</td>)}
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot><tr style={{ background: C.panel, fontWeight: 800 }}>{x.foot.map((c, i) => <td key={i} style={i >= numFrom ? num : td}>{c}</td>)}</tr></tfoot>
+                        </table>
+                      );
+                      return (
+                        <>
+                          <div style={{ overflow: "auto", maxHeight: "32%", flexShrink: 0, background: "#fff", border: `1px solid ${C.border}` }}>{table(t.summary, 2, 0)}</div>
+                          <div style={{ overflow: "auto", flex: 1, background: "#fff", border: `1px solid ${C.border}` }}>{table(t.lines, 6, 1)}</div>
+                        </>
+                      );
+                    })()}
+                    <div style={{ fontSize: 11.5, color: "#475569", padding: "0 2px" }}>
+                      {L("টিক দেওয়া খাতগুলোর সব লাইন তারিখ অনুযায়ী একসাথে; 'মোট ব্যালেন্স' সবগুলো মিলিয়ে চলতি ব্যালেন্স (Dr ধনাত্মক)। উপরের টেবিলে প্রতিটা খাতের নিজের ওপেনিং, মোট আর শেষ ব্যালেন্স — এগুলোর যোগফলই নিচের মোট। দুটো টিক দেওয়া খাতের মধ্যে লেনদেন (যেমন ক্যাশ থেকে ব্যাংক) দুই খাতেই দেখায়, মোট ব্যালেন্স বদলায় না।",
+                        "Every line of the ticked accounts together in date order; 'Combined balance' is the running balance of them all (Dr positive). The table above has each account's own opening, totals and closing — they add up to the totals below. A voucher between two ticked accounts (cash to bank) shows on both and leaves the combined balance unchanged.")}
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ padding: 24, textAlign: "center", color: "#475569", fontWeight: 700, background: "#fff", border: `1px solid ${C.border}` }}>
+                    {L("বাঁ দিক থেকে দুই বা তার বেশি খাতে টিক দিন — সবগুলোর একসাথে স্টেটমেন্ট এখানে আসবে", "Tick two or more accounts on the left — their combined statement shows here")}
+                  </div>
+                )) : selected && st ? (
                   <>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "baseline", padding: "6px 10px", background: "#fff7e6", border: `1px solid ${C.border}` }}>
                       <span style={{ fontSize: 15, fontWeight: 900 }}>{selected.name}</span>

@@ -551,7 +551,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       )}
 
       {tab==="globalLedger"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewGlobalLedger")))&&(
-        <GlobalLedgerWindow embedded lang={lang} shopId={shopId} shop={localShop} shopName={localShop?.companyName||""} cur={t.cur||"AED"} customers={customers} vendors={vendors} products={products} valuation={localShop?.stockValuationMethod==="fifo"?"fifo":"average"} canPrint={isOwner||can("printLedger")} chartOfAccounts={localShop?.chartOfAccounts} coaGroups={localShop?.coaGroups} />
+        <GlobalLedgerWindow embedded toast={toast} lang={lang} shopId={shopId} shop={localShop} shopName={localShop?.companyName||""} cur={t.cur||"AED"} customers={customers} vendors={vendors} products={products} valuation={localShop?.stockValuationMethod==="fifo"?"fifo":"average"} canPrint={isOwner||can("printLedger")} chartOfAccounts={localShop?.chartOfAccounts} coaGroups={localShop?.coaGroups} />
       )}
       {tab==="globalLedger"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"গ্লোবাল লেজার লক করা":"Global Ledger is locked")}
       {tab==="mergeMasters"&&(isOwner||can("manageCustomers")||can("manageEmployees"))&&(
