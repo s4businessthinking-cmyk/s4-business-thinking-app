@@ -3,7 +3,7 @@
 // an advance still to pay out / receive (refundMode "advance") - with totals and the CSV rows for Excel.
 // A credit / debit note for money only (noteType "value") has no goods, so no quantity. Cancelled returns count in
 // `count` only, never in the money.
-import { isAdvanceRefund } from "./returnsDomain.js";
+import { isAdvanceRefund, isValueNote } from "./returnsDomain.js";
 
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v) => Math.round((n2(v) + Number.EPSILON) * 100) / 100;
@@ -11,7 +11,7 @@ const q4 = (v) => parseFloat(n2(v).toFixed(4));
 
 /** -> { state: "live" | "cancelled", valueNote, qty, subtotal, vat, total, offBill, refunded, advance } */
 export function returnSettlement(r) {
-  const valueNote = r.noteType === "value";
+  const valueNote = isValueNote(r);
   const total = r2(r.total), vat = r2(r.totalVat);
   const refund = r2(r.refundAmount), advance = isAdvanceRefund(r) ? refund : 0;
   return {

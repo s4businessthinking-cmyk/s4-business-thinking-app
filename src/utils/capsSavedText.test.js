@@ -153,4 +153,7 @@ it("a return's refund mode and method stay lowercase; old capital ones are put b
   assert.deepEqual([out.refundMode, out.refundMethod, out.partyName], ["advance", "cash", "AL NOOR"]);
   assert.deepEqual(repairSystemEnums({ refundMode: "ADVANCE", refundMethod: "BANK_TRANSFER", partyName: "AL NOOR" }),
     { refundMode: "advance", refundMethod: "bank_transfer", partyName: "AL NOOR" });
+  // a value note's marker too
+  assert.equal(capsSavedText({ noteType: "value" }).noteType, "value");
+  assert.deepEqual(repairSystemEnums({ noteType: "VALUE", reason: "RATE DIFFERENCE" }), { noteType: "value", reason: "RATE DIFFERENCE" });
 });

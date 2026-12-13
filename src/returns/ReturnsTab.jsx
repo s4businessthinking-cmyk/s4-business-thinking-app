@@ -14,7 +14,7 @@ import { savedAverageCost } from "../reports/averageCost.js";
 import { rowsOf } from "../inventory/stockFromInvoices";
 import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
-import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, isAdvanceRefund, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
+import { RETURN_KINDS, RETURNABLE_STATUSES, billHaystack, isAdvanceRefund, isValueNote as isValueNoteDoc, billVatPerc, grnLabel, planPartyReturnSettlement, returnedQtyByLine, valueNoteRoom, valueNoteTotals } from "./returnsDomain.js";
 import { convertRefundToAdvance, lineValue, payReturnAdvance, refundConvertBlock, reverseReturnEffects, saveReturn } from "./returnsPost.js";
 import { clearClaimReturnLink, purchaseReturnCancelBlock, salesReturnCancelCheck } from "./warrantyMoney.js";
 import { normalizeAdjustments, reasonsFor, rowName } from "../masters/simpleMasters.js";
@@ -254,9 +254,9 @@ export default function ReturnsTab({
     });
     setQtys(q);
     setSerials(s);
-    setNoteMode(r.noteType === "value" ? "value" : "goods");
-    setValueAmt(r.noteType === "value" ? String(r.subtotal ?? "") : "");
-    setValueVat(r.noteType === "value" ? String(r.vatPerc ?? "") : "");
+    setNoteMode(isValueNoteDoc(r) ? "value" : "goods");
+    setValueAmt(isValueNoteDoc(r) ? String(r.subtotal ?? "") : "");
+    setValueVat(isValueNoteDoc(r) ? String(r.vatPerc ?? "") : "");
     setReason(r.reason || "");
     setRefundMethod(r.refundMethod || "cash");
     setRefundMode(isAdvanceRefund(r) ? "advance" : "paid");
@@ -499,7 +499,7 @@ export default function ReturnsTab({
       { label: "#" }, { label: "Item" }, { label: "Qty", align: "right" },
       { label: "Rate", align: "right" }, { label: `Amount (${cur})`, align: "right" },
     ];
-    const rows = r.noteType === "value"
+    const rows = isValueNoteDoc(r)
       ? [["1", `Value adjustment (no goods)${r.reason ? ` - ${r.reason}` : ""}`, "", n2(r.vatPerc) ? `VAT ${n2(r.vatPerc)}%` : "", f2(r.subtotal)]]
       : (r.items || []).map((it, i) => [
         String(i + 1), [it.name, it.code, it.serialNo && `S/N ${it.serialNo}`].filter(Boolean).join(" · "),
@@ -838,7 +838,7 @@ export default function ReturnsTab({
                 {vRow(L("বিল", "Bill"), `${r.invoiceNo}${r.supplierInvoiceNo ? ` (${r.supplierInvoiceNo})` : ""}${r.invoiceDate ? ` · ${fmtDay(r.invoiceDate)}` : ""}`)}
                 {r.purchaseOrderNo && vRow("PO", r.purchaseOrderNo)}
                 {grnLabel(r) && vRow("GRN", grnLabel(r))}
-                {r.noteType === "value" && vRow(L("ধরন", "Type"), L(`শুধু দামের নোট - মাল ছাড়া${n2(r.vatPerc) ? `, VAT ${n2(r.vatPerc)}%` : ""}`, `Value note - no goods${n2(r.vatPerc) ? `, VAT ${n2(r.vatPerc)}%` : ""}`), { strong: true })}
+                {isValueNoteDoc(r) && vRow(L("ধরন", "Type"), L(`শুধু দামের নোট - মাল ছাড়া${n2(r.vatPerc) ? `, VAT ${n2(r.vatPerc)}%` : ""}`, `Value note - no goods${n2(r.vatPerc) ? `, VAT ${n2(r.vatPerc)}%` : ""}`), { strong: true })}
                 {r.reason && vRow(L("কারণ", "Reason"), r.reason)}
                 {r.refundVoucherNo && vRow(L("রিফান্ড ভাউচার", "Refund voucher"), r.refundVoucherNo)}
                 {vRow(L("লিখেছেন", "By"), r.createdByName || "—")}
@@ -990,7 +990,7 @@ export default function ReturnsTab({
             <button key={r.id} type="button"className="si-mrow"onClick={() => openDetail(r)} style={r.status === "cancelled" ? { opacity: 0.6 } : undefined}>
               <div className="si-mrow-top"><span style={{ color: K.accent }}>{r.returnNo}</span><span>{cur} {f2(r.total)}</span></div>
               <div className="si-mrow-sub"><span>{fmtDay(r.returnDate)} · {L("বিল", "Bill")} {r.invoiceNo}</span>{statusBadge(r)}</div>
-              <div className="si-mrow-sub"><span>{r.partyName || "—"} · {r.noteType === "value" ? L("দামের নোট", "Value note") : `${(r.items || []).length} ${L("টি পণ্য", "items")}`}</span>{n2(r.refundAmount) > 0 && <span>{L("ফেরত", "Refund")} <b>{f2(r.refundAmount)}</b></span>}</div>
+              <div className="si-mrow-sub"><span>{r.partyName || "—"} · {isValueNoteDoc(r) ? L("দামের নোট", "Value note") : `${(r.items || []).length} ${L("টি পণ্য", "items")}`}</span>{n2(r.refundAmount) > 0 && <span>{L("ফেরত", "Refund")} <b>{f2(r.refundAmount)}</b></span>}</div>
             </button>
           )) : filtered.length > 0 && (
             <table className="pm-table">
@@ -1014,7 +1014,7 @@ export default function ReturnsTab({
                     <td className="si-strong"style={{ color: r.status === "cancelled" ? undefined : K.accent }}>{r.returnNo}</td>
                     <td>{r.invoiceNo}{r.supplierInvoiceNo ? ` (${r.supplierInvoiceNo})` : ""}</td>
                     <td title={r.partyName || ""}>{r.partyName || "—"}</td>
-                    <td className="si-center" title={r.noteType === "value" ? "" : L(`${(r.items || []).length}টি পণ্য`, `${(r.items || []).length} item(s)`)}>{r.noteType === "value" ? L("নোট", "Note") : returnSettlement(r).qty}</td>
+                    <td className="si-center" title={isValueNoteDoc(r) ? "" : L(`${(r.items || []).length}টি পণ্য`, `${(r.items || []).length} item(s)`)}>{isValueNoteDoc(r) ? L("নোট", "Note") : returnSettlement(r).qty}</td>
                     <td title={r.reason || ""}>{r.reason || ""}</td>
                     <td className="si-num">{f2(r.totalVat)}</td>
                     <td className="si-num">{f2(r.appliedToInvoice)}</td>

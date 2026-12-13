@@ -157,7 +157,8 @@ async function validReturnDoc(c, req, invCol, retCol, exceptId = null) {
   if (req.status === "cancelled") return true;
   if (!(typeof req.total === "number" && req.total > 0)) return false;
   // Value note (credit / debit note for money only): no goods, and no more than the bill less its other returns / notes.
-  if (req.noteType === "value") {
+  // compared without case: an earlier client build saved "VALUE"
+  if (String(req.noteType || "").toLowerCase() === "value") {
     if (!Array.isArray(req.items) || req.items.length) return false;
     const bill = await c.get(invCol, req.invoiceId);
     if (!bill || bill.shopId !== req.shopId || bill.isDeleted || bill.deleted || !RETURNABLE_INV.has(bill.status)) return false;

@@ -14,6 +14,8 @@ const ENUM_KEYS = new Set([
   "reordermode", "approval",
   // a return's refund: paid now / kept as an advance, and how it was paid (returns/returnsDomain.js isAdvanceRefund)
   "refundmode", "refundmethod",
+  // a money-only credit / debit note (returns/returnApplied.js isValueNote)
+  "notetype",
 ]);
 
 // "category" is free text for products but a fixed key for expenses.

@@ -9,7 +9,7 @@ const rows = [
   ret("SR-1"),
   ret("SR-2", { appliedToInvoice: 40, refundAmount: 65, refundMethod: "cash" }),
   ret("SR-3", { items: [{ qty: 4 }], subtotal: 40, totalVat: 2, total: 42, appliedToInvoice: 0, refundAmount: 42, refundMode: "advance" }),
-  ret("SR-4", { noteType: "value", items: [], subtotal: 20, totalVat: 1, total: 21, appliedToInvoice: 21 }),
+  ret("SR-4", { noteType: "VALUE", items: [], subtotal: 20, totalVat: 1, total: 21, appliedToInvoice: 21 }),
   ret("SR-5", { status: "cancelled" }),
 ].map((r) => ({ ret: r, ...returnSettlement(r) }));
 

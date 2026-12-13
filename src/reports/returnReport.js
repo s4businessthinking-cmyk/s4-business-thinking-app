@@ -9,6 +9,7 @@ import { itemBaseQty } from "../inventory/unitConversion.js";
 import { locationOf, payStatus, salesmanOf } from "./salesAnalytics.js";
 import { enteredBy, payStatus as purchasePayStatus } from "./purchaseAnalytics.js";
 import { partyAreaLookup } from "./partyArea.js";
+import { isValueNote } from "../returns/returnApplied.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
@@ -50,7 +51,7 @@ function buildReturnReport(returnDocs, bills, opts) {
     if (!partyMatches(ret, bill)) return;
     if (billFilter && !(bill && billMatches(bill))) return;
     const goods = (ret.items || []).filter((it) => n(it.qty) > 0 || n(it.amount) > 0);
-    const valueNote = ret.noteType === "value" || !goods.length;
+    const valueNote = isValueNote(ret) || !goods.length;
     if (lineFilter && valueNote) return;
     const lines = lineFilter ? goods.filter(lineMatches) : goods;
     if (lineFilter && !lines.length) return;
