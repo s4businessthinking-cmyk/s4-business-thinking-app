@@ -1,3 +1,4 @@
+import { comboLineIn } from "../products/comboProduct.js";
 import { STOCK_AFFECTING_INVOICE_STATUSES, applyInvoiceStockEffect, deviceSerialTag, piFmt2, piN2, reserveShopSerial, unlinkedStockOk } from "../shared/appShared.jsx";
 import { isBranchTransferBill } from "../branch-transfer/branchTransferDomain.js";
 import { billLocationFields, billLocationsOf } from "../inventory/billLocation.js";
@@ -52,6 +53,9 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     // a free line saves at cost 0 with no discount or VAT (shared/freeLine.js)
     const valid=piLines.filter(it=>it.name.trim()).map((it)=>freeLinePriced(it, "purchase"));
     if (!valid.length){ toast(t.pi_errItems,"err"); return null; }
+    // a combo product is sold as its components and never bought (products/comboProduct.js)
+    const comboLine = comboLineIn(valid, (id) => products.find((p) => p.id === id));
+    if (comboLine){ toast(lang==="bn"?`"${comboLine.name}" কম্বো প্রোডাক্ট - কেনা যায় না, এর উপাদানগুলো কিনুন`:`"${comboLine.name}" is a combo product - it cannot be purchased; buy its components`,"err"); return null; }
     for (const it of valid){
       if (!it.name.trim()){ toast(t.pi_errName,"err"); return null; }
       if (!it.qty.toString().trim()||piN2(it.qty)<=0){ toast(t.pi_errQty,"err"); return null; }

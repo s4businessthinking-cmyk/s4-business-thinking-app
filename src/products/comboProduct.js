@@ -51,3 +51,11 @@ export function expandCombo(product, entry, productOf) {
   }));
   return { lines };
 }
+
+/**
+ * Buying side: a combo is sold, never bought (its components are). The first line of a purchase bill / order / GRN
+ * whose product is a combo, or null. lines: [{ productId, name }]; productOf(id) -> product.
+ */
+export function comboLineIn(lines, productOf) {
+  return (lines || []).find((l) => l?.productId && isComboProduct(productOf ? productOf(l.productId) : null)) || null;
+}

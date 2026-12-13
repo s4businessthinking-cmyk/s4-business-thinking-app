@@ -1,3 +1,4 @@
+import { isComboProduct } from "../products/comboProduct.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { shopOptionsOf } from "../settings/shopOptions.js";
 import { ProductNameLookup, ProductCodeLookup, codeLine } from "../sales-invoice/ProductLookupInputs.jsx";
@@ -275,6 +276,8 @@ export default function PurchaseInvoiceDesktopForm({
 
   const pickProduct = (prod) => {
     setCodeChoices(null);
+    // a combo product is sold as its components and never bought
+    if (isComboProduct(prod)) { toast?.(bn ? `"${prod.name}" কম্বো প্রোডাক্ট - কেনা যায় না, এর উপাদানগুলো কিনুন` : `"${prod.name}" is a combo product - it cannot be purchased; buy its components`, "err"); return; }
     onSelectProduct(prod);
   };
 

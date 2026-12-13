@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { comboParts, expandCombo, isComboProduct } from "./comboProduct.js";
+import { comboLineIn, comboParts, expandCombo, isComboProduct } from "./comboProduct.js";
 import { billLineNotes } from "../settings/optionRules.js";
 
 const products = [
@@ -46,4 +46,10 @@ test("components without a price share by quantity; a combo that cannot be sold 
 test("the combo name prints under each component line", () => {
   assert.deepEqual(billLineNotes({ name: "Oil Filter", comboName: "Service Kit" }, {}, {}), ["Combo: Service Kit"]);
   assert.deepEqual(billLineNotes({ name: "Oil Filter" }, {}, {}), []);
+});
+
+test("buying side: a purchase line of a combo product is found; component and free-text lines pass", () => {
+  assert.equal(comboLineIn([{ productId: "f", name: "Oil Filter" }, { productId: "c", name: "Service Kit" }], productOf)?.name, "Service Kit");
+  assert.equal(comboLineIn([{ productId: "f" }, { productId: null, name: "Typed" }, { productId: "gone" }], productOf), null);
+  assert.equal(comboLineIn([], productOf), null);
 });

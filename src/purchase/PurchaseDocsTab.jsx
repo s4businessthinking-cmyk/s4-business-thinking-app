@@ -1,3 +1,4 @@
+import { comboLineIn } from "../products/comboProduct.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -273,6 +274,8 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
     const used = lines.filter((l) => n2(l.qty) > 0);
     if (!used.length) return toast?.(L("অন্তত একটা পণ্য ও পরিমাণ দিন", "Add at least one product with a quantity"), "err");
     const bad = used.find((l) => n2(l.unitCost) < 0 || n2(l.taxPerc) < 0);
+    const comboLine = comboLineIn(used, (id) => products.find((p) => p.id === id));
+    if (comboLine) return toast?.(L(`"${comboLine.name}" কম্বো প্রোডাক্ট - কেনা যায় না, এর উপাদানগুলো কিনুন`, `"${comboLine.name}" is a combo product - it cannot be purchased; buy its components`), "err");
     if (bad) return toast?.(L(` "${bad.name}": দাম বা VAT মাইনাস হতে পারে না`, ` "${bad.name}": cost or VAT can't be negative`), "err");
     if (editLineKey) return toast?.(L("একটা লাইন এডিট চলছে — আপডেট চাপুন বা ✕ দিয়ে বাতিল করুন", "A line is being edited - press Update or cancel it with the cross"), "err");
     const noRate = used.filter((l) => !(n2(l.unitCost) > 0));
