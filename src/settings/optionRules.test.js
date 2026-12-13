@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
 import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
 import { averageCosts } from "../reports/averageCost.js";
-import { unitCostsAt } from "../reports/stockValuation.js";
+import { lastPurchaseCosts, unitCostsAt } from "../reports/stockValuation.js";
 import { lineNetCost } from "../inventory/lastPurchaseCost.js";
 import { marginPatchKeepingPrice, pricingPatchFromLanding } from "../product-master/pricingFromLanding.js";
 
@@ -73,4 +73,20 @@ test("purchase price update off: a new landing cost keeps the price and restates
   // cost above the price: no margin left; a product priced without a margin is not touched
   assert.deepEqual(marginPatchKeepingPrice(prod, 12), { marginAmount: "", marginPerc: "" });
   assert.deepEqual(marginPatchKeepingPrice({ vatExclusive: "10" }, 5), {});
+});
+
+test("last purchase price view: the newest bill up to the day; never bought falls back to the opening rate, then landing cost", () => {
+  const products = [{ id: "p1" }, { id: "p2", openingRate: "3", landingCost: "9" }, { id: "p3", landingCost: "7" }, { id: "p4" }];
+  const line = (lineTotal, extra = {}) => ({ productId: "p1", qty: 10, unit: "Pcs", unitFactor: 1, lineTotal, taxAmt: 0, ...extra });
+  const purchaseInvoices = [
+    { id: "a", shopId: "s1", status: "paid", invoiceDate: "2026-12-01", items: [line(40)] },
+    { id: "b", shopId: "s1", status: "paid", invoiceDate: "2026-12-10", items: [line(60, { landedExtra: 10 })] },
+    { id: "c", shopId: "s1", status: "cancelled", invoiceDate: "2026-12-12", items: [line(990)] },
+    { id: "d", shopId: "s2", status: "paid", invoiceDate: "2026-12-12", items: [line(880)] },
+  ];
+  const at = (upTo) => [...lastPurchaseCosts(products, { purchaseInvoices }, { shopId: "s1", upTo }).entries()];
+  assert.deepEqual(at(""), [["p1", 7], ["p2", 3], ["p3", 7], ["p4", 0]]);
+  assert.deepEqual(at("2026-12-05")[0], ["p1", 4]);
+  // the books' own cost is not touched: the average of the two bills
+  assert.equal(unitCostsAt("average", products, { purchaseInvoices }, { shopId: "s1" }).get("p1"), 5.5);
 });

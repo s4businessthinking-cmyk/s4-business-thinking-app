@@ -12,7 +12,7 @@ import { splitRack } from "../sales-invoice/rackLocation.js";
 import { BRANCH_TRANSFER_COLLECTIONS, loadBranchTransferSettings } from "../branch-transfer/branchTransferService.js";
 import { BRANCH_TRANSFER_STATUSES, remainingQuantityForLine, statusLabel } from "../branch-transfer/branchTransferDomain.js";
 import { branchSalesMap } from "../branch-transfer/BranchTransferNative.jsx";
-import { unitCostsAt, valuationMethodOf } from "./stockValuation.js";
+import { lastPurchaseCosts, unitCostsAt, valuationMethodOf } from "./stockValuation.js";
 import { saveShopRecord } from "../offline/shopService";
 import { logAudit } from "../utils/auditLog.js";
 import GodownsPanel from "../inventory/GodownsPanel.jsx";
@@ -271,7 +271,13 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const ledger = useMemo(() => (movements && ledgerProduct ? itemLedger(products, movements, ledgerProduct.id, { from, to }) : null), [movements, products, ledgerProduct, from, to]);
 
   // Valuation
-  const val = useMemo(() => (qtyAt ? valuation(listed, qtyAt, avgCost) : null), [qtyAt, listed, avgCost]);
+  // valBy "last": the same stock at the last purchase price - a view on this tab only, the books keep their method
+  const [valBy, setValBy] = useState("books");
+  const lastCost = useMemo(() => (tab === "valuation" && valBy === "last" && data && canSeeCost ? lastPurchaseCosts(products, data.rows, { shopId, upTo: day }) : null), [tab, valBy, data, products, shopId, day, canSeeCost]);
+  const booksVal = useMemo(() => (qtyAt ? valuation(listed, qtyAt, avgCost) : null), [qtyAt, listed, avgCost]);
+  const val = useMemo(() => (lastCost && qtyAt ? valuation(listed, qtyAt, lastCost) : booksVal), [lastCost, qtyAt, listed, booksVal]);
+  const byLast = !!lastCost;
+  const costLabel = byLast ? L("শেষ ক্রয়মূল্য", "Last purchase price") : L("গড় খরচ", "Avg cost");
 
   // Opening stock register (openingStock.js): the listed products that started with a quantity
   const opening = useMemo(() => openingStockRegister(listed), [listed]);
@@ -376,9 +382,9 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
         foot: ["", `${opening.totals.count} ${L("টি প্রোডাক্ট", "products")}`, "", "", "", "", "", qf(opening.totals.qty), ...(canSeeCost ? ["", money(opening.totals.value)] : [])] };
     }
     if (tab === "valuation") {
-      const cols = [codeCol, prodCol, L("ক্যাটাগরি", "Category"), qtyCol, `${L("গড় খরচ", "Avg cost")} (${cur})`, `${L("মূল্য", "Value")} (${cur})`];
+      const cols = [codeCol, prodCol, L("ক্যাটাগরি", "Category"), qtyCol, `${costLabel} (${cur})`, `${L("মূল্য", "Value")} (${cur})`];
       const rows = (val?.rows || []).map((r) => [r.code, r.name, r.category, qf(r.qty), r.qty > 0 ? money(r.cost) : "", r.qty > 0 ? money(r.value) : L("মাইনাস", "negative")]);
-      return { title: `${L("স্টকের মূল্য", "STOCK VALUATION")} — ${fmtDay(day)}`, cols, rows, num: [3, 4, 5], foot: ["", `${rows.length}`, "", "", "", money(val?.total || 0)] };
+      return { title: `${L("স্টকের মূল্য", "STOCK VALUATION")}${byLast ? ` (${L("শেষ ক্রয়মূল্যে", "AT LAST PURCHASE PRICE")})` : ""} — ${fmtDay(day)}`, cols, rows, num: [3, 4, 5], foot: ["", `${rows.length}`, "", "", "", money(val?.total || 0)] };
     }
     const cols = [L("ব্রাঞ্চ", "Branch"), codeCol, prodCol, L("পাঠানো / রিসিভ", "Received"), L("ব্রাঞ্চে বিক্রি", "Sold at branch"), L("ব্রাঞ্চে এখন", "At branch now")];
     const rows = branchRows.map((r) => [r.branchName, codeOf(r.productId), nameOf(r.productId), qf(r.received), qf(r.sold), qf(r.current)]);
@@ -434,6 +440,16 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
         {canPrint && tab !== "godowns" && tab !== "expiry" && (tab !== "valuation" || canSeeCost) && <button type="button" className="pm-btn pm-btn--primary" onClick={print} disabled={!ready || (tab === "ledger" && !ledger)}> {L("প্রিন্ট", "Print")}</button>}
         {canPrint && tab !== "godowns" && tab !== "expiry" && (tab !== "valuation" || canSeeCost) && <button type="button" className="pm-btn-secondary" onClick={exportCsv} disabled={!ready || (tab === "ledger" && !ledger)}> Excel</button>}
         <button type="button" className="pm-btn-secondary" onClick={() => setTick((v) => v + 1)}> {L("রিফ্রেশ", "Refresh")}</button>
+        {canSeeCost && tab === "valuation" && (
+          <>
+            <span className="sh-lbl">{L("মূল্য দেখুন:", "Value at:")}</span>
+            <select className="pm-input" style={{ width: 240 }} value={valBy} onChange={(e) => setValBy(e.target.value)} aria-label="Value at"
+              title={L("শেষ ক্রয়মূল্যে দেখা শুধু এই ট্যাবের জন্য; লাভ-ক্ষতি, Balance Sheet আর খাতা বইয়ের নিয়মেই থাকে", "The last purchase price is a view on this tab only; the P&L, Balance Sheet and ledger keep the books' method")}>
+              <option value="books">{L("হিসাবের বইয়ের খরচ", "Books cost")}</option>
+              <option value="last">{L("শেষ ক্রয়মূল্য (শুধু দেখা)", "Last purchase price (view only)")}</option>
+            </select>
+          </>
+        )}
         {showMethod && (
           <>
             <span className="sh-lbl" title={L("স্টকের টাকার মূল্য কোন খরচ ধরে হিসাব হবে", "Which cost is used to put a money value on the stock")}>{L("মূল্য ধরার নিয়ম:", "Value method:")}</span>
@@ -573,7 +589,8 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
             {kpi(L("মাইনাস ওপেনিং", "Negative opening"), String(opening.totals.negative), opening.totals.negative ? "#b91c1c" : undefined)}
           </>}
           {tab === "valuation" && val && <>
-            {canSeeCost && kpi(L("মোট মূল্য (গড় খরচে)", "Total value (average cost)"), `${cur} ${money(val.total)}`, "#15803d")}
+            {canSeeCost && kpi(byLast ? L("মোট মূল্য (শেষ ক্রয়মূল্যে)", "Total value (last purchase price)") : L("মোট মূল্য (গড় খরচে)", "Total value (average cost)"), `${cur} ${money(val.total)}`, "#15803d")}
+            {canSeeCost && byLast && booksVal && kpi(L("হিসাবের বইয়ের মূল্য থেকে পার্থক্য", "Difference from the books' value"), `${cur} ${money(val.total - booksVal.total)}`, Math.abs(val.total - booksVal.total) >= 0.005 ? "#b45309" : undefined)}
             {kpi(L("প্রোডাক্ট", "Products"), String(val.rows.length))}
             {kpi(L("ক্রয়মূল্য নেই", "No purchase cost"), String(val.unpriced), val.unpriced ? "#b45309" : undefined)}
             {kpi(L("মাইনাস (মূল্য ধরা হয়নি)", "Negative (not valued)"), String(val.negative), val.negative ? "#b91c1c" : undefined)}
@@ -879,7 +896,7 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
                   <div className="si-empty">{L("ক্রয়মূল্য দেখার অনুমতি নেই, তাই মূল্য দেখানো হচ্ছে না।", "You are not allowed to see purchase cost, so values are hidden.")}</div>
                 ) : (
                   <table className="sh-table">
-                    <thead><tr><th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th><th className="num">{L("পরিমাণ", "Qty")}</th><th className="num">{L("গড় খরচ", "Avg cost")}</th><th className="num">{L("মূল্য", "Value")}</th></tr></thead>
+                    <thead><tr><th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th><th className="num">{L("পরিমাণ", "Qty")}</th><th className="num">{costLabel}</th><th className="num">{L("মূল্য", "Value")}</th></tr></thead>
                     <tbody>
                       {[...val.rows].sort((a, b) => b.value - a.value || a.qty - b.qty).map((r) => (
                         <tr key={r.id} className={`is-link${r.qty < 0 ? " is-neg" : ""}`} onClick={() => openLedger(r.id)}>

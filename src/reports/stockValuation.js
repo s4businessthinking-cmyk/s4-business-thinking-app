@@ -19,6 +19,7 @@ import { itemBaseQty } from "../inventory/unitConversion.js";
 import { addAdjustments, addWarrantyClaims, adjustmentDay, warrantyStockDay } from "../inventory/stockMovements.js";
 import { averageCosts } from "./averageCost.js";
 import { lineLandedNet } from "../settings/optionRules.js";
+import { lastPurchaseCostByProduct } from "../inventory/lastPurchaseCost.js";
 import { n, dayOf, inRange, liveSalesOf, livePurchasesOf, liveReturnsOf } from "./reportFilters.js";
 
 export const VALUATION_METHODS = ["average", "fifo"];
@@ -184,4 +185,19 @@ export function fifoPeriod(run, { from = "", to = "" } = {}) {
     if (x.kind === "adjustOut" || x.kind === "transferOut" || x.kind === "adjustIn" || x.kind === "warranty") byDoc.set(x.docId, (byDoc.get(x.docId) || 0) + (x.kind === "adjustOut" || x.kind === "transferOut" ? x.value : -x.value) * (x.kind === "warranty" ? -1 : 1));
   });
   return { cogs, adjustLoss, warrantyGain, byDoc };
+}
+
+/**
+ * Last purchase price per base unit on `upTo` (all bills when empty) - a Stock Hub view only: the books keep the
+ * shop's method (average / FIFO), so the P&L, the Balance Sheet and the ledger never use this.
+ * The newest live purchase bill line up to that day (after discount, VAT left out, with its freight share); a product
+ * never bought takes its opening rate, else its landing cost.
+ * -> Map(productId -> cost)
+ */
+export function lastPurchaseCosts(products, data, { shopId = "", upTo = "" } = {}) {
+  const bills = livePurchasesOf(data?.purchaseInvoices || data?.rows?.purchaseInvoices, shopId).filter((inv) => !upTo || dayOf(inv.invoiceDate) <= upTo);
+  const last = lastPurchaseCostByProduct(bills, null, shopId);
+  const out = new Map();
+  (products || []).forEach((p) => { if (p?.id) out.set(p.id, last[p.id]?.cost || n(p.openingRate) || n(p.landingCost) || 0); });
+  return out;
 }
