@@ -236,3 +236,17 @@ export function mrpMasterPatches(items, productOf) {
   });
   return [...out.entries()].map(([productId, mrp]) => ({ productId, mrp }));
 }
+
+// --- voucher number typed by hand ------------------------------------------------------------------------------------
+/**
+ * Options > "Voucher number can be typed": the number typed on a new receipt / payment voucher.
+ * typed: the box ("" = automatic). existing: voucher numbers the shop already has (cancelled ones too).
+ * -> { no: "" } automatic, { no } accepted (upper case), { error: "bad" | "used" }.
+ */
+export function manualVoucherNo(typed, existing = []) {
+  const no = String(typed ?? "").trim().toUpperCase();
+  if (!no) return { no: "" };
+  if (no.length > 20 || !/^[A-Z0-9][A-Z0-9/-]*$/.test(no)) return { error: "bad" };
+  const taken = new Set((existing || []).map((x) => String(x || "").trim().toUpperCase()));
+  return taken.has(no) ? { error: "used" } : { no };
+}

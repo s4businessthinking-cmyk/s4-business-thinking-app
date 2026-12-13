@@ -43,6 +43,8 @@ export const SHOP_OPTION_DEFAULTS = Object.freeze({
   printDnNoOnLines: false,
   // the bill number is also printed as a Code 128 barcode
   printBillBarcode: false,
+  // a new receipt / payment voucher may carry a number typed by hand (empty box = the automatic number)
+  manualVoucherNo: false,
   // a loyalty member's card / member number is the customer code (counter/loyalty.js cardNoFor)
   customerCodeIsCardNo: false,
   // a name typed on a bill that is not in the master becomes a master record when the bill is saved (masters/partyAutoCreate.js)

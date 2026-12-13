@@ -1,3 +1,5 @@
+import { manualVoucherNo } from "../settings/optionRules.js";
+import { shopOptionsOf } from "../settings/shopOptions.js";
 import { logAudit } from "../utils/auditLog.js";
 import { offlineCreate, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
@@ -5,7 +7,7 @@ import { piFmt2, piN2 } from "../shared/appShared.jsx";
 import { entryDay } from "../utils/workingDate.js";
 import { useEffect } from "react";
 
-export function usePiPaymentActions({ canVendorPayments, genPaymentNo, invoices, isOwner, lang, onVoucherHandled, payments, piView, profile, setInvoices, setPayments, setPiSubTab, setPmtPrefillVendorId, setPmtSaving, setPmtView, setSelInvoice, setSelVoucher, shopId, t, toast, user, voucherRequest }) {
+export function usePiPaymentActions({ shop = null, canVendorPayments, genPaymentNo, invoices, isOwner, lang, onVoucherHandled, payments, piView, profile, setInvoices, setPayments, setPiSubTab, setPmtPrefillVendorId, setPmtSaving, setPmtView, setSelInvoice, setSelVoucher, shopId, t, toast, user, voucherRequest }) {
   useEffect(()=>{
     if (!voucherRequest) return;
     onVoucherHandled?.();
@@ -145,7 +147,12 @@ export function usePiPaymentActions({ canVendorPayments, genPaymentNo, invoices,
         return updated;
       }
 
-      const paymentNo = await genPaymentNo();
+      const typedNo = shopOptionsOf(shop).manualVoucherNo ? manualVoucherNo(payload.manualNo, payments.map((p) => p.paymentNo)) : { no: "" };
+      if (typedNo.error) {
+        toast(typedNo.error === "used" ? (lang==="bn" ? "এই ভাউচার নম্বর আগে ব্যবহার হয়েছে" : "That voucher number is already used") : (lang==="bn" ? "ভাউচার নম্বরে শুধু অক্ষর, সংখ্যা, - আর / দিন (২০ ঘর পর্যন্ত)" : "A voucher number takes letters, digits, - and / only (up to 20)"), "err");
+        return null;
+      }
+      const paymentNo = typedNo.no || await genPaymentNo();
       const paymentPayload = {
         shopId,
         paymentNo,

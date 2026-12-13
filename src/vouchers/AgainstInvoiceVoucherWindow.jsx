@@ -130,7 +130,7 @@ export function InvoiceSelect({ invoices, value, onPick, disabled, inputRef, onE
 export default function AgainstInvoiceVoucherWindow({
   lang = "en", mode = "payment", cur = "AED", voucherNo = "", title = null,
   parties = [], salesmen = [], banks = [], getOpenInvoices, vouchers = [], prefill = null,
-  paymentModes = [], saving = false, onSave, onCancelVoucher, onDeleteVoucher, onSetChequeStatus, onPrint, onClose, initialViewId = null,
+  paymentModes = [], allowManualNo = false, saving = false, onSave, onCancelVoucher, onDeleteVoucher, onSetChequeStatus, onPrint, onClose, initialViewId = null,
   onPrintCheque, onPrintChequeVoucher, onHandover, getReturnCreditPlan = null, onApplyReturnCredit = null,
   onWhatsApp = null, toast,
   countryCode,
@@ -151,6 +151,8 @@ export default function AgainstInvoiceVoucherWindow({
   const [method, setMethod] = useState("cash");
   // the shop's own payment mode picked for this voucher (Options); kept only while the method still fits it
   const [modeName, setModeName] = useState("");
+  // Options > "Voucher number can be typed": the number of a new voucher, empty = automatic
+  const [manualNo, setManualNo] = useState("");
   const [chequeNo, setChequeNo] = useState("");
   const [chequeDate, setChequeDate] = useState(todayIso);
   const [chequeBank, setChequeBank] = useState("");
@@ -268,7 +270,7 @@ export default function AgainstInvoiceVoucherWindow({
   const resetNew = () => {
     setViewingId(null); setViewSnapshot(null); setEditing(null);
     setDate(entryDay()); setParty(null); setCollector(""); setRows([]); setSelInvId(""); setCurAmt("");
-    setMethod("cash"); setModeName(""); setChequeNo(""); setChequeDate(todayIso()); setChequeBank(""); setNote("");
+    setMethod("cash"); setModeName(""); setManualNo(""); setChequeNo(""); setChequeDate(todayIso()); setChequeBank(""); setNote("");
     setChequeReceivedBy(""); setVendorReceiptNo(""); setChequeMonth("");
     setRefNo(""); setRefBank(""); setRefDate(todayIso());
     setDiscount(""); setSummaryPrint(false);
@@ -322,7 +324,7 @@ export default function AgainstInvoiceVoucherWindow({
     if (n2(discount) > total + 0.001) { alert(bn ? "ছাড় মোট টাকার চেয়ে বেশি হতে পারবে না" : "Discount cannot exceed the total"); return; }
     const sm = salesmen.find((m) => m.id === collector);
     const created = await onSave({
-      editId: editing?.id || null,
+      editId: editing?.id || null, manualNo: editing ? "" : manualNo.trim(),
       partyId: party.id || null, partyName: party.name, partyMobile: party.mobile || "",
       date, method, paymentModeName: keptModeName(modeName, method, paymentModes, "voucher"), note: note.trim(),
       chequeNo: method === "cheque" ? chequeNo.trim() : "", chequeBank: method === "cheque" ? chequeBank : "", chequeDate: method === "cheque" ? chequeDate : "",
@@ -395,7 +397,11 @@ export default function AgainstInvoiceVoucherWindow({
           <div style={{ display: "grid", gridTemplateColumns: "100px 1fr 124px", gap: 4, alignItems: "stretch" }}>
             <div style={{ border: `1px solid ${C.bar}`, borderRadius: 4, overflow: "hidden", background: "#fff", textAlign: "center" }}>
               <div style={{ background: C.head, color: "#fff", fontSize: 12, fontWeight: 800, padding: "1px 0" }}>Voucher No.</div>
-              <div style={{ fontSize: 15, fontWeight: 900, padding: "3px 0", color: "#111" }}>{ro ? viewing.no : (editing?.no || voucherNo)}</div>
+              {allowManualNo && !ro && !editing
+                ? <input aria-label="Voucher number" value={manualNo} onChange={(e) => setManualNo(e.target.value)} placeholder={voucherNo} maxLength={20}
+                    title={bn ? "খালি রাখলে স্বয়ংক্রিয় নম্বর" : "Empty = the automatic number"}
+                    style={{ width: "100%", boxSizing: "border-box", border: 0, background: "transparent", textAlign: "center", fontSize: 15, fontWeight: 900, padding: "3px 0", color: "#111", textTransform: "uppercase" }} />
+                : <div style={{ fontSize: 15, fontWeight: 900, padding: "3px 0", color: "#111" }}>{ro ? viewing.no : (editing?.no || voucherNo)}</div>}
             </div>
             <div style={{ ...docTitleBar, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
               <span style={{ fontSize: 20, fontWeight: 900, letterSpacing: 6, color: "#111" }}>{isReceipt ? "RECEIPTS" : "PAYMENTS"}</span>

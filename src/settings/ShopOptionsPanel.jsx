@@ -111,7 +111,14 @@ const OPTION_ROWS = [
     bn: "বিল নম্বর বারকোড হিসেবে ছাপা হবে",
     en: "Print the bill number as a barcode",
     noteBn: "চালু করলে সেলস বিলের প্রিন্টে (স্ট্যান্ডার্ড ডিজাইন) কাস্টমার তথ্যের উপরে বিল নম্বরের Code 128 বারকোড ছাপা হয় - স্ক্যান করে বিল খোঁজা যায়। নিজের বানানো প্রিন্ট লেআউটে ছাপা হয় না।",
-    noteEn: "On: the sales bill print (standard design) carries the bill number as a Code 128 barcode above the customer box - scan it to find the bill. Not printed on a custom print layout.",
+    noteEn: "On: the sales bill print carries the bill number as a Code 128 barcode - above the customer box on the standard design, in the first free place of a custom print layout. Scan it to find the bill.",
+  },
+  {
+    key: "manualVoucherNo",
+    bn: "ভাউচার নম্বর নিজে লেখা যাবে",
+    en: "Voucher number can be typed",
+    noteBn: "চালু করলে নতুন রিসিট / পেমেন্ট ভাউচারে Voucher No. ঘরে নিজের নম্বর লেখা যায়। ঘর খালি রাখলে আগের মতো স্বয়ংক্রিয় নম্বর বসে। আগে ব্যবহার হওয়া নম্বর নেওয়া হয় না।",
+    noteEn: "On: a new receipt / payment voucher takes a number typed in its Voucher No. box. An empty box gets the automatic number as before. A number already used is refused.",
   },
   {
     key: "autoCreateCustomer",

@@ -231,7 +231,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                 voucherNo={piFormatPaymentNo(piMaxLocalPaymentSerial() + 1)}
                 parties={voucherParties(vendors, openAll, "vendorId", "vendorName", v=>v.vendorName, v=>v.mobileNumber||v.whatsappNumber)}
                 banks={bankChoicesForShop(UAE_BANKS.map((b) => b.name), shop)}
-                paymentModes={shopOptionsOf(shop).paymentModes}
+                paymentModes={shopOptionsOf(shop).paymentModes} allowManualNo={shopOptionsOf(shop).manualVoucherNo}
                 defaultBankAccount={shopBankAccountName(shop)}
                 getOpenInvoices={(p)=>getVendorOpenInvoices(p.id, p.name)}
                 vouchers={payments.map(p=>toVoucherView(withSupRefs(p),"payment"))}
@@ -241,7 +241,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                 getReturnCreditPlan={vendorReturnCreditPlan}
                 onApplyReturnCredit={(p)=>applyVendorReturnCreditSettle(p)}
                 onSave={async (d)=>{
-                  const created = await piSavePaymentVoucher({ editId:d.editId||null, vendorId:d.partyId, vendorName:d.partyName, vendorMobile:d.partyMobile, method:d.method, paymentModeName:d.paymentModeName||"", paymentDate:d.date, note:d.note, chequeNo:d.chequeNo, chequeBank:d.chequeBank, chequeDate:d.chequeDate, chequeReceivedBy:d.chequeReceivedBy, vendorReceiptNo:d.vendorReceiptNo, chequeMonth:d.chequeMonth, refNo:d.refNo, refBank:d.refBank, refDate:d.refDate, discountAmount:d.discountAmount, allocations:d.allocations }, { stayOpen:true });
+                  const created = await piSavePaymentVoucher({ editId:d.editId||null, vendorId:d.partyId, vendorName:d.partyName, vendorMobile:d.partyMobile, method:d.method, manualNo:d.manualNo||"", paymentModeName:d.paymentModeName||"", paymentDate:d.date, note:d.note, chequeNo:d.chequeNo, chequeBank:d.chequeBank, chequeDate:d.chequeDate, chequeReceivedBy:d.chequeReceivedBy, vendorReceiptNo:d.vendorReceiptNo, chequeMonth:d.chequeMonth, refNo:d.refNo, refBank:d.refBank, refDate:d.refDate, discountAmount:d.discountAmount, allocations:d.allocations }, { stayOpen:true });
                   return created ? toVoucherView(withSupRefs(created),"payment") : null;
                 }}
                 onCancelVoucher={(isOwner||canVendorPayments) ? async (v)=>{ const u = await piCancelPaymentVoucher(v.raw); return u ? toVoucherView(u,"payment") : null; } : undefined}

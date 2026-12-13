@@ -1,3 +1,4 @@
+import { manualVoucherNo } from "../settings/optionRules.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
 import AgainstInvoiceVoucherWindow from "../vouchers/AgainstInvoiceVoucherWindow.jsx";
 import { bankChoicesForShop, shopBankAccountName } from "../ledger/ledgerShopOpts.js";
@@ -136,7 +137,12 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
         return updated;
       }
 
-      const receiptNo = await genReceiptNo();
+      const typedNo = shopOptionsOf(shop).manualVoucherNo ? manualVoucherNo(d.manualNo, receipts.map((r) => r.receiptNo)) : { no: "" };
+      if (typedNo.error) {
+        toast(typedNo.error === "used" ? (lang==="bn" ? "এই ভাউচার নম্বর আগে ব্যবহার হয়েছে" : "That voucher number is already used") : (lang==="bn" ? "ভাউচার নম্বরে শুধু অক্ষর, সংখ্যা, - আর / দিন (২০ ঘর পর্যন্ত)" : "A voucher number takes letters, digits, - and / only (up to 20)"), "err");
+        return null;
+      }
+      const receiptNo = typedNo.no || await genReceiptNo();
       const payload = {
         shopId, receiptNo,
         ...body,
@@ -224,7 +230,7 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
         parties={voucherParties(customers, openAll, "customerId", "customerName", c=>c.customerName, c=>c.mobileNumber)}
         salesmen={salesmen}
         banks={bankChoicesForShop(UAE_BANKS.map((b) => b.name), shop)}
-        paymentModes={shopOptionsOf(shop).paymentModes}
+        paymentModes={shopOptionsOf(shop).paymentModes} allowManualNo={shopOptionsOf(shop).manualVoucherNo}
         defaultBankAccount={shopBankAccountName(shop)}
         getOpenInvoices={(p)=>getCustomerOpenInvoices(p.id, p.name)}
         vouchers={receipts.map(r=>toVoucherView(r,"receipt"))}
@@ -267,7 +273,7 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
         voucherNo={rcptFormatNo(rcptMaxLocalSerial() + 1)}
         parties={voucherParties(customers, openAllCash, "customerId", "customerName", c=>c.customerName, c=>c.mobileNumber)}
         banks={bankChoicesForShop(UAE_BANKS.map((b) => b.name), shop)}
-        paymentModes={shopOptionsOf(shop).paymentModes}
+        paymentModes={shopOptionsOf(shop).paymentModes} allowManualNo={shopOptionsOf(shop).manualVoucherNo}
         defaultBankAccount={shopBankAccountName(shop)}
         getOpenInvoices={(p)=>getCustomerCashOpenInvoices(p.id, p.name)}
         vouchers={receipts.map(r=>toVoucherView(r,"receipt"))}

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { manualVoucherNo } from "./optionRules.js";
 import assert from "node:assert/strict";
 import { mrpMasterPatches, keptModeName, ownModeMethod, pickOwnMode, rateBoxBlur, rateBoxChange, rateBoxValue, START_NUMBER_KINDS, billLineNotes, lineMrpOf, nextNumberOf, startNumberPatch, voucherColumns, voucherParticle, exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
 import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
@@ -167,4 +168,12 @@ test("MRP typed on a bill -> Product Master: base-unit lines with a different MR
   ], of), [{ productId: "p1", mrp: 15 }, { productId: "p3", mrp: 7.5 }]);
   // typed back to the master's own MRP: nothing to change
   assert.deepEqual(mrpMasterPatches([{ productId: "p1", mrp: 12 }, { productId: "p1", mrp: 10 }], of), []);
+});
+
+test("voucher number typed by hand: empty is automatic, a used or malformed number is refused", () => {
+  assert.deepEqual(manualVoucherNo("", ["RCT-0001"]), { no: "" });
+  assert.deepEqual(manualVoucherNo(" rv-15 ", ["RCT-0001"]), { no: "RV-15" });
+  assert.deepEqual(manualVoucherNo("rct-0001", ["RCT-0001"]), { error: "used" });
+  assert.deepEqual(manualVoucherNo("A B", []), { error: "bad" });
+  assert.deepEqual(manualVoucherNo("X".repeat(21), []), { error: "bad" });
 });
