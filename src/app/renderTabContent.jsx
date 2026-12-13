@@ -55,6 +55,7 @@ const FundsSummaryReport = lazy(() => import("../reports/FundsSummaryReport.jsx"
 const CostCentreReport = lazy(() => import("../reports/CostCentreReport.jsx"));
 const RatioAnalysisReport = lazy(() => import("../reports/RatioAnalysisReport.jsx"));
 const StatisticsReport = lazy(() => import("../reports/StatisticsReport.jsx"));
+const AddressBookScreen = lazy(() => import("../masters/AddressBookScreen.jsx"));
 const BudgetReport = lazy(() => import("../reports/BudgetReport.jsx"));
 const OverdueInterestReport = lazy(() => import("../reports/OverdueInterestReport.jsx"));
 const TallyExportReport = lazy(() => import("../reports/TallyExportReport.jsx"));
@@ -556,6 +557,11 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
         <GlobalLedgerWindow embedded toast={toast} lang={lang} shopId={shopId} shop={localShop} shopName={localShop?.companyName||""} cur={t.cur||"AED"} customers={customers} vendors={vendors} products={products} valuation={localShop?.stockValuationMethod==="fifo"?"fifo":"average"} canPrint={isOwner||can("printLedger")} chartOfAccounts={localShop?.chartOfAccounts} coaGroups={localShop?.coaGroups} />
       )}
       {tab==="globalLedger"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"গ্লোবাল লেজার লক করা":"Global Ledger is locked")}
+      {tab==="addressBook"&&(isOwner||can("manageCustomers")||can("manageEmployees"))&&(
+        <AddressBookScreen lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} customers={customers} vendors={vendors}
+          showVendors={isOwner||canStaffSupplierArea} showEmployees={isOwner||can("manageEmployees")} canEdit={isOwner||can("manageCustomers")} canPrint={isOwner||can("printCustomers")}
+          shopName={localShop?.companyName||""} toast={toast} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} />
+      )}
       {tab==="mergeMasters"&&(isOwner||can("manageCustomers")||can("manageEmployees"))&&(
         <MastersHub lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} isOwner={isOwner} customers={customers} vendors={vendors} cur={t.cur||"AED"} toast={toast}
           onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} onPartiesChanged={(kind)=>{ if (kind==="vendor") reloadVendorsFromOffline(); else reloadCustomersFromOffline(); }} leaveGuard={billLeaveGuard} />

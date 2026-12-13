@@ -7,7 +7,7 @@ export const menuHighlightKey = (tab) => MENU_TAB_ALIASES[tab] || tab;
 // Same sections as classic desktop accounting software: Masters / Transaction / Accounts / Reports / Utilities.
 export const MENU_GROUPS = [
   { key: "home", bn: "", en: "", tabs: ["dashboard", "owner", "shop"] },
-  { key: "masters", icon: "", bn: "মাস্টার (Masters)", en: "Masters", tabs: ["products", "priceList", "vendors", "customers", "employees", "mergeMasters"] },
+  { key: "masters", icon: "", bn: "মাস্টার (Masters)", en: "Masters", tabs: ["products", "priceList", "vendors", "customers", "employees", "addressBook", "mergeMasters"] },
   { key: "transaction", icon: "", bn: "লেনদেন (Transaction)", en: "Transaction", tabs: ["purchaseOrder", "salesOrder", "branchTransfer", "stockAdjust", "productExchange", "warrantyClaim", "loosen", "bundle", "purchase", "sales", "counter", "purchaseReturn", "salesReturn", "employeeExpense", "attendance", "quotation", "jobCard"] },
   { key: "accounts", icon: "", bn: "হিসাব (Accounts)", en: "Accounts", tabs: ["globalLedger", "chartOfAccounts", "openingBalances", "vouchers", "expenses", "cheque", "pdc", "securityCheque", "bankRec", "partners"] },
   { key: "reports", icon: "", bn: "রিপোর্ট (Reports)", en: "Reports", tabs: ["accounts", "balanceSheet", "trialBalance", "companyConsolidated", "booksHub", "cashFlow", "fundsSummary", "ratioAnalysis", "statistics", "costCentres", "budget", "tallyExport", "partyAging", "overdueInterest", "stockHub", "reorderAlerts", "salesAnalytics", "purchaseAnalytics", "serialRegistry", "tax", "auditLog"] },
