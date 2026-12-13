@@ -208,7 +208,8 @@ export function createStore({ db, license = null, vendorDeskSync = null }) {
     checkPath(collection, id);
     const ctx = await ctxFor(uid);
     const row = await resolveReadRow(ctx, collection, String(id));
-    if (!(await canRead(ctx, collection, id, row?.data ?? null))) fail("permission-denied", "Missing or insufficient permissions.");
+    // the log line names the document, so a refused read can be traced to its caller
+    if (!(await canRead(ctx, collection, id, row?.data ?? null))) fail("permission-denied", `Missing or insufficient permissions (get ${collection}/${id}${row ? "" : ", no such document"}).`);
     if (!row) return null;
     const viewerIsOwner = await viewerOwnsUserDoc(ctx, collection, row.data);
     return toWire(row, { viewerUid: uid, collection, docId: String(id), viewerIsOwner });

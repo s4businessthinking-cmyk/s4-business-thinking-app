@@ -215,6 +215,16 @@ test("stockBalances: the server keeps stock on hand for staff who cannot read ev
   assert.equal(await balanceOf(owner.idToken), undefined, "a removed product loses its balance");
 });
 
+test("shop secrets: before any secret is saved the owner reads 'no document', everyone else is refused", async () => {
+  const first = await api("/v1/db/get", { collection: "settings", id: "integrations-shop1" }, owner.idToken);
+  assert.deepEqual([first.status, first.doc ?? null], [200, null]);
+  assert.equal((await api("/v1/db/get", { collection: "settings", id: "integrations-shop1" }, sales.idToken)).status, 403);
+  // another shop's id, and an id that names no shop
+  assert.equal((await api("/v1/db/get", { collection: "settings", id: "integrations-shop2" }, owner.idToken)).status, 403);
+  assert.equal((await api("/v1/db/get", { collection: "settings", id: "integrations-" }, owner.idToken)).status, 403);
+  assert.equal((await api("/v1/db/get", { collection: "settings", id: "something-else" }, owner.idToken)).status, 403);
+});
+
 test("shop secrets: kept in the owner-only settings document, never on the shop record", async () => {
   const legacySave = {
     taxSettings: { eInvoiceAsp: { provider: "custom", displayName: "My ASP", apiBaseUrl: "https://asp.example", apiKey: "k-123", clientSecret: "" } },

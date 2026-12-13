@@ -47,6 +47,9 @@ export async function isOwnerOfShop(c, shopId) {
   return !!shop && (shop.ownerUid === c.uid || shop.ownerId === c.uid);
 }
 
+const SECRETS_ID_PREFIX = "integrations-";
+const shopOfSecretsId = (id) => (typeof id === "string" && id.startsWith(SECRETS_ID_PREFIX) ? id.slice(SECRETS_ID_PREFIX.length) || null : null);
+
 const hasShopPermission = (c, shopId, perm) => isShopMember(c, shopId) && c.user.permissions?.[perm] === true;
 
 // The app treats these as granted when a profile has no explicit value (DEFAULT_PERMISSIONS).
@@ -613,7 +616,9 @@ export const RULES = {
   }),
   // Integration secrets (shared/shopSecrets.js): the shop record's owner only, branch company files included.
   settings: {
-    read: async (c, { res }) => ownsShopRecord(c, res?.shopId),
+    // A shop that never saved a secret has no document yet: the owner's first read is answered "not there" (the shop
+    // is taken from the document id, integrations-<shopId>) instead of refused; anyone else is still refused.
+    read: async (c, { id, res }) => ownsShopRecord(c, res ? res.shopId : shopOfSecretsId(id)),
     create: async (c, { req }) => ownsShopRecord(c, req?.shopId),
     update: async (c, { res, req }) => req?.shopId === res?.shopId && (await ownsShopRecord(c, res?.shopId)),
     delete: deny,
