@@ -1,6 +1,7 @@
 // Merge / Masters hub: merge two customers or suppliers into one, split chosen bills to another party (owner only,
 // preview first), and the small masters for employee allowance types and bill adjustment reasons.
 // Rules in partyMerge.js and simpleMasters.js. Documents only change which party they point to; nothing is posted.
+// "History" is the Merge / Split report from the audit trail (mergeSplitReport.js).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -13,6 +14,11 @@ import { MERGE_COLLECTIONS, PARTY_KINDS, mergePlan, splitCandidates, splitPlan }
 import { ADJUSTMENT_SIDES, normalizeAdjustments, normalizeAllowances, rowName, saveMasterRow, savedAdjustments, savedAllowances } from "./simpleMasters.js";
 import { useFormSaveShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintSave } from "../utils/desktopFormShortcuts.js";
+import { printWithSettings } from "../print/printSettings.js";
+import { generateStatementHTML } from "../print/printDesign.js";
+import { saveTextFile } from "../utils/saveTextFile.js";
+import DateField from "../components/DateField.jsx";
+import { mergeSplitFileName, mergeSplitReport, mergeSplitRows } from "./mergeSplitReport.js";
 
 const money = (v) => (Math.round((Number(v) || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
@@ -46,6 +52,12 @@ export default function MastersHub({ lang = "en", shopId, shop, user, profile, i
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(null);
   const [draft, setDraft] = useState(null); // { master: "allowance" | "adjustment", row }
+  // Merge / Split report (history): audit rows and its filters
+  const [audit, setAudit] = useState(null);
+  const [hFrom, setHFrom] = useState("");
+  const [hTo, setHTo] = useState("");
+  const [hAction, setHAction] = useState("");
+  const [hParty, setHParty] = useState("");
   const mobile = usePmMobile();
   const rootRef = useRef(null);
   const fitH = usePmFitHeight(rootRef, mobile);
@@ -60,6 +72,32 @@ export default function MastersHub({ lang = "en", shopId, shop, user, profile, i
     }).catch((err) => { console.warn("[S4 Merge] load failed", err); toast?.(String(err?.message || err), "err"); });
     return () => { cancelled = true; };
   }, [needsDocs, shopId, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const showHistory = isOwner && section === "history";
+  useEffect(() => {
+    if (!showHistory) return undefined;
+    let cancelled = false;
+    offlineList("auditLogs").then((res) => { if (!cancelled) setAudit(rowsOf(res)); })
+      .catch((err) => { console.warn("[S4 Merge] history load failed", err); if (!cancelled) setAudit([]); });
+    return () => { cancelled = true; };
+  }, [showHistory, shopId, tick]);
+  const history = useMemo(
+    () => (audit ? mergeSplitReport(audit, { customers, vendors }, { shopId, from: hFrom, to: hTo, action: hAction, party: hParty }) : null),
+    [audit, customers, vendors, shopId, hFrom, hTo, hAction, hParty],
+  );
+  const hPeriod = hFrom || hTo ? `${hFrom ? fmtDay(hFrom) : "Start"} - ${hTo ? fmtDay(hTo) : "Today"}` : "All dates";
+  const printHistory = () => {
+    const rows = mergeSplitRows(history);
+    printWithSettings(generateStatementHTML({
+      shopName: shop?.companyName || "", title: "MERGE / SPLIT REPORT", subtitle: hPeriod,
+      cols: rows[0].map((label, i) => ({ label, align: i === 6 ? "right" : undefined })), rows: rows.slice(1, -1), foot: rows[rows.length - 1],
+    }), { lang });
+  };
+  const exportHistory = async () => {
+    const cell = (v) => { const x = String(v ?? ""); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const text = "\uFEFF" + [["MERGE / SPLIT REPORT", hPeriod], [], ...mergeSplitRows(history)].map((r) => r.map(cell).join(",")).join("\r\n");
+    try { await saveTextFile(mergeSplitFileName(hFrom, hTo), text); } catch (e) { toast?.(e.message || String(e), "err"); }
+  };
 
   const k = PARTY_KINDS[kind];
   const parties = useMemo(() => (kind === "customer" ? customers : vendors).filter((p) => p && p.id && !p.isDeleted)
@@ -215,7 +253,7 @@ export default function MastersHub({ lang = "en", shopId, shop, user, profile, i
   );
 
   const tabs = [
-    ...(isOwner ? [["merge", L("মার্জ", "Merge")], ["split", L("ভাগ (স্প্লিট)", "Split")]] : []),
+    ...(isOwner ? [["merge", L("মার্জ", "Merge")], ["split", L("ভাগ (স্প্লিট)", "Split")], ["history", L("মার্জ / ভাগের ইতিহাস", "History")]] : []),
     ["allowance", L("ভাতার ধরন", "Allowance types")], ["adjustment", L("সমন্বয়ের কারণ", "Adjustment reasons")],
   ];
 
@@ -335,6 +373,57 @@ export default function MastersHub({ lang = "en", shopId, shop, user, profile, i
               <div className="si-note" style={{ marginTop: 6 }}>
                 {L("প্রথম চারটা কর্মচারী প্রোফাইলের বেতনের ঘর (বাসা, যাতায়াত, খাবার, অন্যান্য) - নাম/কোড বদলানো যায়, বন্ধ বা মোছা যায় না, বেতনের হিসাব বদলায় না। বাকিগুলো কর্মচারী খরচে 'ভাতা' দিলে বাছা যায়। শুধু মালিক বদলাতে পারেন।",
                   "The first four are the salary fields on the employee profile (housing, transport, food, other) - their name / code can change, they cannot be switched off or removed, and pay is worked out as before. The others are picked on an employee expense of type 'Allowance'. Only the owner can change them.")}
+              </div>
+            </div>
+          </fieldset>
+        )}
+
+        {showHistory && (
+          <fieldset className="pm-panel" style={{ margin: 0 }}>
+            <legend className="pm-panel-legend">{L("মার্জ / ভাগের রিপোর্ট", "Merge / Split report")}{history ? ` (${history.rows.length})` : ""}</legend>
+            <div className="si-panel-body">
+              <div className="mh-form" style={{ marginBottom: 6 }}>
+                <label>{L("থেকে", "From")}<DateField className="pm-input" style={{ width: 130 }} value={hFrom} onChange={(e) => setHFrom(e.target.value)} /></label>
+                <label>{L("পর্যন্ত", "To")}<DateField className="pm-input" style={{ width: 130 }} value={hTo} onChange={(e) => setHTo(e.target.value)} /></label>
+                <label>{L("কাজ", "Action")}
+                  <select className="pm-input" style={{ width: 130 }} value={hAction} onChange={(e) => setHAction(e.target.value)}>
+                    <option value="">{L("মার্জ + ভাগ", "Merge + Split")}</option><option value="merge">{L("মার্জ", "Merge")}</option><option value="split">{L("ভাগ", "Split")}</option>
+                  </select>
+                </label>
+                <label>{L("পার্টির ধরন", "Party type")}
+                  <select className="pm-input" style={{ width: 130 }} value={hParty} onChange={(e) => setHParty(e.target.value)}>
+                    <option value="">{L("সব", "All")}</option><option value="customer">{L("কাস্টমার", "Customer")}</option><option value="vendor">{L("সাপ্লায়ার", "Supplier")}</option>
+                  </select>
+                </label>
+                <button type="button" className="pm-btn-secondary" onClick={printHistory} disabled={!history?.rows.length}>{L("প্রিন্ট", "Print")}</button>
+                <button type="button" className="pm-btn-secondary" onClick={exportHistory} disabled={!history?.rows.length}>Excel</button>
+              </div>
+              {!history ? <div className="si-empty">{L("লোড হচ্ছে…", "Loading…")}</div> : !history.rows.length ? <div className="si-empty">{L("এই সময়ে কোনো মার্জ বা ভাগ হয়নি", "No merge or split in this period")}</div> : (
+                <table className="mh-table">
+                  <thead><tr>
+                    <th>{L("তারিখ", "Date")}</th><th>{L("সময়", "Time")}</th><th>{L("কাজ", "Action")}</th><th>{L("পার্টির ধরন", "Party type")}</th>
+                    <th>{L("যেখান থেকে", "From")}</th><th>{L("যেখানে", "To")}</th><th className="num">{L("ডকুমেন্ট সরেছে", "Documents moved")}</th><th>{L("করেছেন", "By")}</th>
+                  </tr></thead>
+                  <tbody>
+                    {history.rows.map((r) => (
+                      <tr key={r.id}>
+                        <td>{fmtDay(r.date)}</td><td>{r.time}</td>
+                        <td style={{ fontWeight: 700 }}>{r.action === "merge" ? L("মার্জ", "Merge") : L("ভাগ", "Split")}</td>
+                        <td>{r.party === "customer" ? L("কাস্টমার", "Customer") : L("সাপ্লায়ার", "Supplier")}</td>
+                        <td>{r.from}</td><td>{r.to}</td>
+                        <td className="num">{r.documents == null ? "" : r.documents}</td><td>{r.by}</td>
+                      </tr>
+                    ))}
+                    <tr style={{ fontWeight: 800, background: "#f8fafc" }}>
+                      <td colSpan={6}>{L(`মোট: ${history.totals.merges}টি মার্জ, ${history.totals.splits}টি ভাগ`, `Total: ${history.totals.merges} merge(s), ${history.totals.splits} split(s)`)}</td>
+                      <td className="num">{history.totals.documents}</td><td />
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+              <div className="si-note" style={{ marginTop: 6 }}>
+                {L("অডিট লগ থেকে: প্রতিটা মার্জ আর ভাগ কবে, কে করেছেন, কোন পার্টি থেকে কোন পার্টিতে, আর কয়টা ডকুমেন্ট সরেছে। মার্জ: 'যেখান থেকে' পার্টি বন্ধ হয়ে 'যেখানে' পার্টিতে মিশেছে। ভাগ: বাছা বিলগুলো (সাথে তাদের রিসিপ্ট / রিটার্ন) সরেছে, দুই পার্টিই চালু। ডকুমেন্টের ঘর খালি = মার্জটা অন্য ডিভাইসে বা লগ চালুর আগে হয়েছে, পার্টির রেকর্ড থেকে দেখানো। মার্জ / ভাগে হিসাবে কিছু পোস্ট হয় না, তাই অঙ্কের কলাম নেই।",
+                  "From the audit log: each merge and split with its date, who did it, from which party to which, and how many documents moved. Merge: the 'From' party was closed into the 'To' party. Split: the chosen bills (with their receipts / returns) moved and both parties stay open. An empty documents cell = the merge was made on another device or before the log existed, and is shown from the party record. A merge / split posts nothing to the books, so there is no amount column.")}
               </div>
             </div>
           </fieldset>
