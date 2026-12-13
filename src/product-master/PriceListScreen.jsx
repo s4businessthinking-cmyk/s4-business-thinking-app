@@ -1,5 +1,6 @@
 // Price List: selling rates per product, unit and customer type, and what one customer pays, with CSV / print.
-// Read-only; every rate comes from siResolveRate, the same lookup a new sales invoice line uses.
+// Every rate comes from siResolveRate, the same lookup a new sales invoice line uses. The one thing edited here is a
+// customer's own price for a product (customerPrices.js), which that lookup puts first.
 import React, { useMemo, useRef, useState } from "react";
 import { PM_CSS } from "./pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -11,8 +12,10 @@ import { saveTextFile } from "../utils/saveTextFile.js";
 import { csvText, num } from "../reports/vatExport.js";
 import { customerRates, priceListRows, typesWithRates } from "./priceList.js";
 import { isInactiveProduct } from "../products/productStatus.js";
+import { specialPriceOf, withSpecialPrice } from "./customerPrices.js";
+import { offlinePatch } from "../offline/offlineRepository";
 
-const RATES = { resolve: siResolveRate, rows: siProductRateRows, normType: normCustomerType, normUnit };
+const RATES = { resolve: siResolveRate, rows: siProductRateRows, normType: normCustomerType, normUnit, own: specialPriceOf };
 const money = (v) => (Math.round((Number(v) || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const today = () => new Date().toISOString().slice(0, 10);
 const slug = (v) => String(v || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -25,9 +28,9 @@ const PL_CSS = `
 .pl-fallback { color: #94a3b8; }
 .pl-badge { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
 `;
-const SOURCE_STYLE = { special: { background: "#dbeafe", color: "#1d4ed8" }, default: { background: "#f1f5f9", color: "#334155" }, base: { background: "#fef3c7", color: "#92400e" } };
+const SOURCE_STYLE = { own: { background: "#dcfce7", color: "#166534" }, special: { background: "#dbeafe", color: "#1d4ed8" }, default: { background: "#f1f5f9", color: "#334155" }, base: { background: "#fef3c7", color: "#92400e" } };
 
-export default function PriceListScreen({ lang = "en", products = [], customers = [], shopName = "", cur = "AED", toast, canPrint = false }) {
+export default function PriceListScreen({ lang = "en", products = [], customers = [], shopName = "", cur = "AED", toast, canPrint = false, canEditCustomer = false, onCustomerSaved = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [view, setView] = useState("list");
@@ -62,7 +65,26 @@ export default function PriceListScreen({ lang = "en", products = [], customers 
   const custType = String(customer?.customerType || "").trim();
   const custHasSpecial = custType && types.some((t) => normCustomerType(t) === normCustomerType(custType));
 
-  const sourceLabel = (s) => (s === "special" ? L(`${custType}-এর বিশেষ রেট`, `Special rate for ${custType}`) : s === "default" ? L("সাধারণ রেট", "Default rate") : L("প্রোডাক্টের মূল দাম", "Product base price"));
+  // Own price of the open customer: typed in the row, saved on leaving the box (empty = back to the normal rate).
+  const [ownDraft, setOwnDraft] = useState({});
+  const saveOwn = async (r) => {
+    const key = `${r.productId}|${r.unit}`;
+    if (!(key in ownDraft) || !customer) return;
+    const typed = String(ownDraft[key]).trim();
+    const price = parseFloat(typed.replace(/,/g, "")) || 0;
+    setOwnDraft((d) => { const next = { ...d }; delete next[key]; return next; });
+    if (typed !== "" && !(price > 0)) { toast?.(L("দাম শূন্যের বেশি দিন, বা ঘর খালি রাখুন", "Type a price above zero, or leave the box empty"), "err"); return; }
+    if (Math.abs(price - (r.own || 0)) < 0.00005) return;
+    const specialPrices = withSpecialPrice(customer.specialPrices, r.productId, r.unit, price);
+    try {
+      const patch = { specialPrices, updatedAt: new Date().toISOString() };
+      await offlinePatch("customers", customer.id, patch, customer);
+      onCustomerSaved?.({ ...customer, ...patch });
+      toast?.(price > 0 ? L(`${r.name}: এই কাস্টমারের দাম ${money(price)}`, `${r.name}: own price ${money(price)} saved`) : L(`${r.name}: নিজস্ব দাম সরানো হয়েছে`, `${r.name}: own price removed`));
+    } catch (e) { toast?.(e?.message || String(e), "err"); }
+  };
+
+  const sourceLabel = (s) => (s === "own" ? L("এই কাস্টমারের নিজস্ব দাম", "This customer's own price") : s === "special" ? L(`${custType}-এর বিশেষ রেট`, `Special rate for ${custType}`) : s === "default" ? L("সাধারণ রেট", "Default rate") : L("প্রোডাক্টের মূল দাম", "Product base price"));
   const unitLabel = (r) => (r.factor > 1 ? `${r.unit} (${r.factor})` : r.unit);
 
   const listSheet = () => ({
@@ -224,6 +246,7 @@ export default function PriceListScreen({ lang = "en", products = [], customers 
                   <table className="pl-table">
                     <thead><tr>
                       <th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th><th>{L("ইউনিট", "Unit")}</th><th>{L("রেট কোথা থেকে", "Rate from")}</th>
+                      {canEditCustomer && <th className="num">{L("নিজস্ব দাম", "Own price")}</th>}
                       <th className="num">{L("দাম", "List")}</th><th className="num">{L("ছাড় %", "Disc %")}</th><th className="num">{L("নিট", "Net")}</th>{!mobile && <th className="num">{L("VAT সহ", "Incl. VAT")}</th>}
                     </tr></thead>
                     <tbody>
@@ -231,11 +254,19 @@ export default function PriceListScreen({ lang = "en", products = [], customers 
                         <tr key={`${r.productId}|${r.unit}`}>
                           <td>{r.code}</td><td>{r.name}</td><td>{unitLabel(r)}</td>
                           <td><span className="pl-badge" style={SOURCE_STYLE[r.source]}>{sourceLabel(r.source)}</span></td>
+                          {canEditCustomer && (
+                            <td className="num">
+                              <input className="pm-input" aria-label={`Own price ${r.code || r.name} ${r.unit}`} inputMode="decimal" style={{ width: 84, textAlign: "right" }}
+                                value={`${r.productId}|${r.unit}` in ownDraft ? ownDraft[`${r.productId}|${r.unit}`] : (r.own ? String(r.own) : "")}
+                                onChange={(e) => setOwnDraft((d) => ({ ...d, [`${r.productId}|${r.unit}`]: e.target.value }))}
+                                onBlur={() => saveOwn(r)} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+                            </td>
+                          )}
                           <td className="num">{money(r.list)}</td><td className="num">{r.discount ? money(r.discount) : ""}</td>
                           <td className="num" style={{ fontWeight: 700 }}>{money(r.net)}</td>{!mobile && <td className="num">{money(r.netIncl)}</td>}
                         </tr>
                       ))}
-                      {!custRows.length && <tr><td colSpan={8} className="si-empty">{L("কোনো প্রোডাক্ট পাওয়া যায়নি", "No product found")}</td></tr>}
+                      {!custRows.length && <tr><td colSpan={9} className="si-empty">{L("কোনো প্রোডাক্ট পাওয়া যায়নি", "No product found")}</td></tr>}
                     </tbody>
                   </table>
                 )}

@@ -80,9 +80,11 @@ export function customerRates(products, customer, rates, filters = {}) {
   const custDisc = n(customer?.discountPerc);
   return priceListRows(products, rates, { ...filters, types: [] }).map((row) => {
     const p = (products || []).find((x) => x.id === row.productId);
-    const list = r2(rates.resolve(p, row.unit, type).unitPrice);
+    // the customer's own price (customerPrices.js) comes before the type / default rate
+    const own = rates.own ? r2(rates.own(customer, p, row.unit)) : 0;
+    const list = own > 0 ? own : r2(rates.resolve(p, row.unit, type).unitPrice);
     const discount = Math.max(0, Math.min(100, Math.max(n(p?.defaultDiscount), custDisc)));
     const net = r2(list * (1 - discount / 100));
-    return { ...row, type, source: rateSource(p, row.unit, type, rates), list, discount, net, netIncl: withVat(net, row.vat) };
+    return { ...row, type, own, source: own > 0 ? "own" : rateSource(p, row.unit, type, rates), list, discount, net, netIncl: withVat(net, row.vat) };
   });
 }

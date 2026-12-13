@@ -709,7 +709,8 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="serialRegistry"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"সিরিয়াল / IMEI লক করা":"Serial / IMEI is locked")}
       {tab==="priceList"&&(isOwner||can("viewProducts"))&&(
         <PriceListScreen lang={lang} products={products} customers={(isOwner||can("manageCustomers")||can("manageSales"))?customers:[]}
-          shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printProducts")} />
+          shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printProducts")}
+          canEditCustomer={isOwner||can("manageCustomers")} onCustomerSaved={(row)=>setCustomers((prev)=>mergePartyRow(prev, row, "customerName"))} />
       )}
       {tab==="tax"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewTax")))&&(
         <TaxReport lang={lang} shopId={shopId} shop={localShop} secretsReady={secretsReady} user={user} profile={profile} products={products} customers={customers} vendors={vendors}

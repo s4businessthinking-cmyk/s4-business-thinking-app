@@ -179,7 +179,7 @@ export function createSiSaveActions({ shop = null, canManageCustomers = false, o
       const underPriced = valid.find((it) => {
         const prod = siFindProduct(it.productId);
         if (!prod) return false;
-        const listRate = siN2(siResolveRate(prod, it.unit, siForm.customerType).unitPrice);
+        const listRate = siN2(siResolveRate(prod, it.unit, siForm.customerType, (customers || []).find((c) => c.id === siForm.customerId) || null).unitPrice);
         const prior = (baseDoc?.items || []).find((x) => x.productId === it.productId && (x.unit || "") === (it.unit || ""));
         const floor = prior ? Math.min(listRate, siN2(prior.unitPrice)) : listRate;
         return floor > 0 && siN2(it.unitPrice) < floor - 0.005;

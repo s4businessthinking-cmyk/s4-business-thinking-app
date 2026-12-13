@@ -13,10 +13,12 @@ export function createSiLineActions({ canManageCustomers, customers, isDN, isQuo
   const siFindProduct = (productId) => productId ? products.find(p=>p.id===productId) : null;
   // Re-price a line for a new unit / customer type. Hand-typed rates stay unless forceAuto.
   // keepIfManual + prevType: only switch to the new list rate when the line still matches the old auto rate.
+  // the customer picked on the bill: their own prices (Price List > Customer rates) come first
+  const billCustomer = () => (customers || []).find((c) => c.id === siForm.customerId) || null;
   const siRepriceForUnit = (item, unit, customerType = siForm.customerType, opts = {}) => {
     const prod = siFindProduct(item.productId);
     if (!prod) return { ...item, unit };
-    const rate = siResolveRate(prod, unit, customerType);
+    const rate = siResolveRate(prod, unit, customerType, opts.customer !== undefined ? opts.customer : billCustomer());
     // a free line stays at 0 whatever the unit or customer type
     if (isFreeLine(item)) return { ...item, unit, name: item.name };
     const autoNames = new Set([prod.name, ...siProductRateRows(prod).map(r=>String(r.altName||"").trim())].filter(Boolean));
@@ -54,7 +56,7 @@ export function createSiLineActions({ canManageCustomers, customers, isDN, isQuo
   // Quick add: adds product as new line directly from picker
   const siAddProductLine = async (prod) => {
     const unit = prod.unit||"Pcs";
-    const rate = siResolveRate(prod, unit, siForm.customerType);
+    const rate = siResolveRate(prod, unit, siForm.customerType, billCustomer());
     const draftLine = {
       ...siEmptyLine(),
       productId:  prod.id,
@@ -73,7 +75,7 @@ export function createSiLineActions({ canManageCustomers, customers, isDN, isQuo
 
   const siSelectProduct=(prod)=>{
     const unit = prod.unit||"Pcs";
-    const rate = siResolveRate(prod, unit, siForm.customerType);
+    const rate = siResolveRate(prod, unit, siForm.customerType, billCustomer());
     setSiCurrent(p=>({
       ...p,
       productId: prod.id,
@@ -153,6 +155,18 @@ export function createSiLineActions({ canManageCustomers, customers, isDN, isQuo
       setSiForm((p) => ({ ...p, paymentMethod: pm, amountPaid: pm === "credit" ? "" : p.amountPaid }));
     }
     setShowCustPicker(false);
+    // The new customer's own prices: a line still at an automatic rate (the list rate or the old customer's own
+    // price) takes it; a hand-typed rate stays. Queued so it runs after the discount / type re-pricing below.
+    const ownPass = (it) => {
+      const prod = siFindProduct(it?.productId);
+      if (!prod || isFreeLine(it) || it.comboOf) return it;
+      const own = siN2(siResolveRate(prod, it.unit, c.customerType||"", c).unitPrice);
+      const prior = (customers||[]).find(x=>x.id===siForm.customerId) || null;
+      const autoRates = [siResolveRate(prod, it.unit, siForm.customerType, prior), siResolveRate(prod, it.unit, siForm.customerType), siResolveRate(prod, it.unit, c.customerType||"")].map(r=>siN2(r.unitPrice));
+      const wasAuto = autoRates.some(r=>Math.abs(siN2(it.unitPrice) - r) < 0.005);
+      return wasAuto && own > 0 && Math.abs(own - siN2(it.unitPrice)) >= 0.005 ? { ...it, unitPrice:String(own) } : it;
+    };
+    queueMicrotask(() => { setSiLines(p=>p.map(ownPass)); setSiCurrent(p=>(p?.productId ? ownPass(p) : p)); });
     // Lines still on the old automatic discount move to the new customer's; hand-typed discounts stay.
     const oldCustomer = (customers||[]).find(x=>x.id===siForm.customerId) || null;
     const applyDisc = (it) => {

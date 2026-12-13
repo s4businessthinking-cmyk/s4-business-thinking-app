@@ -1,3 +1,4 @@
+import { specialPriceOf } from "../product-master/customerPrices.js";
 import { entryDay } from "../utils/workingDate.js";
 import { withoutPeriodLock } from "../accounts/periodLock.js";
 import { offlineCreate, offlineRemove } from "../offline/offlineRepository";
@@ -46,7 +47,11 @@ export const normCustomerType = (v) => {
 export const normUnit = (v) => String(v || "").trim().toLowerCase();
 
 // Exact unit + customer type wins, then the unit's "All / Default" row, then the product's base price.
-export function siResolveRate(prod, unit, customerType) {
+// customer (optional): the customer on the bill - their own price for the product (Price List > Customer rates)
+// comes before the customer-type rate.
+export function siResolveRate(prod, unit, customerType, customer = null) {
+  const own = specialPriceOf(customer, prod, unit);
+  if (own > 0) return { unitPrice: String(own), name: prod?.name || "", own: true };
   const basePrice = prod?.vatExclusive || prod?.mrp || "";
   const wantUnit = normUnit(unit || prod?.unit || "Pcs");
   const wantType = normCustomerType(customerType);
