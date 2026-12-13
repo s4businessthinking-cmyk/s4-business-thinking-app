@@ -10,6 +10,7 @@ import { periodUnit } from "./cashFlow.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
 import { locationOf, returnLocationOf, settleLines } from "./salesAnalytics.js";
 import { partyAreaLookup } from "./partyArea.js";
+import { purchaseBillAdjustments } from "./billAdjustments.js";
 
 const lc = (v) => String(v || "").trim().toLowerCase();
 const q4 = (v) => parseFloat((Number(v) || 0).toFixed(4));
@@ -130,6 +131,8 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     bump(byLocation, loc, locationRow(loc), (row) => { count(row); row.qty = q4(row.qty + lineQty); if (!row.savedName) row.savedName = String(inv.locationName || "").trim(); });
     bump(byArea, ar.key, areaRow(ar.key, ar.name), (row) => { count(row); row.qty = q4(row.qty + lineQty); row.suppliers.add(vendKey); });
     invoices.push({
+      // the bill's own discounts and adjustments (whole bill), for the adjustment view
+      adj: purchaseBillAdjustments(inv),
       id: inv.id, no: inv.invoiceNo || "", supplierNo: inv.supplierInvoiceNo || "", date: d, vendor: vend, user: enteredBy(inv), method: inv.paymentMethod || "",
       status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : r2(n(inv.amountPaid)), balance: lineFilter ? null : r2(Math.max(0, n(inv.balanceDue))), qty: q4(lineQty),
     });

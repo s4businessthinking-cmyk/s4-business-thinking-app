@@ -18,6 +18,7 @@ import { chartSeries } from "./chartData.js";
 import AnalyticsCharts from "./AnalyticsCharts.jsx";
 import { calendarMonths, monthGrid, nextMonth, prevMonth } from "./calendar.js";
 import AnalyticsCalendar from "./AnalyticsCalendar.jsx";
+import { adjustmentReport, NO_REASON_KEY as NO_ADJ_REASON } from "./billAdjustments.js";
 import { buildSalesAnalytics, sortMarginRows } from "./salesAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
@@ -51,6 +52,7 @@ const VIEWS = [
   { id: "payment", bn: "পেমেন্ট / সেলসম্যান", en: "Payment / salesman" },
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "register", bn: "বিল অনুযায়ী প্রোডাক্ট", en: "Bill wise products" },
+  { id: "adjustments", bn: "ডিসকাউন্ট / অ্যাডজাস্টমেন্ট", en: "Discount / adjustment" },
   { id: "employeeBills", bn: "কর্মী অনুযায়ী বিল", en: "Employee bills" },
   { id: "billMargin", bn: "বিল অনুযায়ী মার্জিন", en: "Bill margin", cost: true },
   { id: "productMargin", bn: "প্রোডাক্ট অনুযায়ী মার্জিন", en: "Product margin", cost: true },
@@ -120,6 +122,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const [graphMode, setGraphMode] = useState("chart");
   const [calMonth, setCalMonth] = useState("");
   const [calDay, setCalDay] = useState("");
+  const [adjGroup, setAdjGroup] = useState("bill");
   const dayListRef = useRef(null);
   const periodLabel = (k) => (k.length === 4 ? k : fmtPeriod(k));
   const areaLabel = (key, name) => (key === NO_AREA_KEY ? L("(এলাকা নেই)", "(no area)") : name || key);
@@ -164,6 +167,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const filters = { shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status, location, area };
   const a = useMemo(() => (rows && !badRange ? buildSalesAnalytics({ salesInvoices: rows.salesInvoices, salesReturns: rows.extras?.salesReturns || [], products, customers }, filters) : null),
     [rows, products, customers, badRange, shopId, from, to, today, customer, item, brand, category, productGroup, method, salesman, type, status, location, area]); // eslint-disable-line react-hooks/exhaustive-deps
+  // discount / adjustment / round off per bill, per salesman and per reason (billAdjustments.js)
+  const adjr = useMemo(() => (a && view === "adjustments" ? adjustmentReport(a.invoices, { kind: "sales" }) : null), [a, view]);
+  const adjList = () => (!adjr ? [] : adjGroup === "person" ? adjr.byPerson : adjGroup === "reason" ? adjr.byReason : adjr.rows);
   // Calendar: the months the dates cover; the picked one, else the month of the end date
   const calMonths = useMemo(() => (a ? calendarMonths(from, to, a.byDay, today) : []), [a, from, to, today]);
   const curMonth = calMonths.includes(calMonth) ? calMonth : calMonths[calMonths.length - 1] || today.slice(0, 7);
@@ -222,7 +228,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // rows of the open view in the order shown (the margin views can be re-sorted)
   // employees: the ones with bills first (by amount), a returns-only row ("-": returns without a live bill) last
   const employeeRows = () => [...a.bySalesman].sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
-  const viewList = () => (view === "abstract" || view === "graph" || view === "calendar" ? [] : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "abstract" || view === "graph" || view === "calendar" ? [] : view === "adjustments" ? adjList() : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (customer history: last and average price per product)
@@ -346,6 +352,31 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
           blank, ...sec(L("সেরা ১০ প্রোডাক্ট (নিট)", "Top 10 products (net)"), c.products, (r) => r.label, (r) => qf(r.qty)),
           blank, ...sec(L("সেরা ১০ কাস্টমার (নিট)", "Top 10 customers (net)"), c.parties, (r) => r.label, (r) => String(r.count)),
         ], foot: null };
+    }
+    if (view === "adjustments") {
+      const tt = adjr?.totals || adjustmentReport([]).totals;
+      // a discount is shown as the amount given; an adjustment / round off with its sign (+ added to the bill, - taken off)
+      const dz = (v) => (v ? money(v) : "");
+      const sz = (v) => (v ? `${v > 0 ? "+" : ""}${money(v)}` : "");
+      const reasonOf = (x) => x || L("(কারণ লেখা নেই)", "(no reason given)");
+      if (adjGroup === "person") {
+        const line = (r, name) => [name, String(r.bills), String(r.adjusted), money(r.subtotal), dz(r.lineDisc), dz(r.billDisc), dz(r.discount), pct(r.discount, r.subtotal), dz(r.adjPlus), dz(r.adjMinus), sz(r.roundOff), dz(r.redeem)];
+        return { title: L(`${"সেলস"} ডিসকাউন্ট / অ্যাডজাস্টমেন্ট — ${"সেলসম্যান"} অনুযায়ী`, `${"SALES"} DISCOUNT / ADJUSTMENT BY ${"SALESMAN"}`),
+          cols: [L("সেলসম্যান", "Salesman"), L("বিল", "Bills"), L("ডিসকাউন্ট / অ্যাডজাস্টমেন্ট সহ বিল", "Bills with any"), `${L("সাবটোটাল", "Subtotal")} (${cur})`, L("লাইন ডিসকাউন্ট", "Line discount"), L("বিল ডিসকাউন্ট", "Bill discount"), L("মোট ডিসকাউন্ট", "Total discount"), L("সাবটোটালের %", "% of subtotal"), L("অ্যাডজাস্টমেন্ট যোগ", "Adjustment added"), L("অ্যাডজাস্টমেন্ট বাদ", "Adjustment taken off"), L("রাউন্ড অফ", "Round off"), L("পয়েন্ট রিডিম", "Points redeemed")], num: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+          rows: adjList().map((r) => line(r, r.key === "-" ? L("(সেলসম্যান নেই)", "(no salesman)") : r.key)), foot: line(tt, L("মোট", "Total")) };
+      }
+      if (adjGroup === "reason") {
+        return { title: L(`${"সেলস"} অ্যাডজাস্টমেন্ট — কারণ অনুযায়ী`, `${"SALES"} ADJUSTMENT BY REASON`),
+          cols: [L("কারণ", "Reason"), L("বিল", "Bills"), L("যোগ", "Added"), L("বাদ", "Taken off"), `${L("নিট অ্যাডজাস্টমেন্ট", "Net adjustment")} (${cur})`], num: [1, 2, 3, 4],
+          rows: adjList().map((r) => [r.key === NO_ADJ_REASON ? reasonOf("") : r.reason, String(r.count), dz(r.adjPlus), dz(r.adjMinus), sz(r.adjustment)]),
+          foot: [L("মোট", "Total"), String(adjList().reduce((t, r) => t + r.count, 0)), dz(tt.adjPlus), dz(tt.adjMinus), sz(tt.adjustment)] };
+      }
+      const list = adjList();
+      const sum = (key) => list.reduce((t, r) => t + r[key], 0);
+      return { title: L(`${"সেলস"} ডিসকাউন্ট / অ্যাডজাস্টমেন্ট — বিল অনুযায়ী`, `${"SALES"} DISCOUNT / ADJUSTMENT BY BILL`),
+        cols: [L("তারিখ", "Date"), L("বিল নং", "Bill No"), L("কাস্টমার", "Customer"), L("সেলসম্যান", "Salesman"), `${L("সাবটোটাল", "Subtotal")} (${cur})`, L("লাইন ডিসকাউন্ট", "Line discount"), L("বিল ডিসকাউন্ট", "Bill discount"), "VAT", L("অ্যাডজাস্টমেন্ট", "Adjustment"), L("কারণ", "Reason"), L("রাউন্ড অফ", "Round off"), L("পয়েন্ট রিডিম", "Points redeemed"), `${L("বিলের মোট", "Bill total")} (${cur})`], num: [4, 5, 6, 7, 8, 10, 11, 12],
+        rows: list.map((r) => [fmtDay(r.date), r.no, r.party || "-", r.by || "-", money(r.subtotal), dz(r.lineDisc), dz(r.billDisc), money(r.vat), sz(r.adjustment), r.adjustment ? reasonOf(r.reason) : "", sz(r.roundOff), dz(r.redeem), money(r.total)]),
+        foot: [L("মোট", "Total"), L(`${list.length}টি বিল`, `${list.length} bill${list.length === 1 ? "" : "s"}`), "", "", money(sum("subtotal")), dz(sum("lineDisc")), dz(sum("billDisc")), money(sum("vat")), sz(sum("adjustment")), "", sz(sum("roundOff")), dz(sum("redeem")), money(sum("total"))] };
     }
     if (view === "calendar") {
       const g = cal || monthGrid(curMonth, a.byDay, { from, to, today });
@@ -531,6 +562,12 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     const k = a.kpi;
     // the abstract carries its own totals block
     if (view === "abstract" || view === "graph") return [];
+    if (view === "adjustments") {
+      const tt = adjr?.totals || adjustmentReport([]).totals;
+      return [[L("বিল", "Bills"), String(tt.bills)], [L("ডিসকাউন্ট / অ্যাডজাস্টমেন্ট সহ বিল", "Bills with a discount / adjustment"), String(tt.adjusted)], [L("লাইন ডিসকাউন্ট", "Line discount"), money(tt.lineDisc)],
+        [L("বিল ডিসকাউন্ট", "Bill discount"), money(tt.billDisc)], [L("মোট ডিসকাউন্ট", "Total discount"), money(tt.discount)], [L("অ্যাডজাস্টমেন্ট যোগ", "Adjustment added"), money(tt.adjPlus)],
+        [L("অ্যাডজাস্টমেন্ট বাদ", "Adjustment taken off"), money(tt.adjMinus)], [L("রাউন্ড অফ (নিট)", "Round off (net)"), money(tt.roundOff)], [L("পয়েন্ট রিডিম", "Points redeemed"), money(tt.redeem)]];
+    }
     if (view === "calendar") {
       const tt = (cal || monthGrid(curMonth, a.byDay, { from, to, today })).totals;
       return [[L("মাস", "Month"), fmtPeriod(curMonth)], [L("বিল", "Bills"), String(tt.count)], [L("মোট বিক্রি (VAT সহ)", "Gross sales (incl. VAT)"), money(tt.amount)], ["VAT", money(tt.vat)],
@@ -674,9 +711,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     const retLines = view === "returns" && retGroup === "list";
     // a cancelled bill row is the bill itself (its id opens it)
     const cancelLines = view === "cancelled" && cancelGroup === "list";
-    const open = (view === "invoices" || view === "billMargin" || view === "customerHistory" || view === "register" || collLines || retLines || cancelLines) && onOpenInvoice;
-    const drill = view === "employeeBills" || view === "employeeProduct" || view === "employeePerformance" || (view === "employeeCollection" && !salesman);
-    const drillTo = view === "employeeProduct" ? "product" : view === "employeeCollection" ? "employeeCollection" : "invoices";
+    const open = ((view === "adjustments" && adjGroup === "bill") || view === "invoices" || view === "billMargin" || view === "customerHistory" || view === "register" || collLines || retLines || cancelLines) && onOpenInvoice;
+    const drill = (view === "adjustments" && adjGroup === "person") || view === "employeeBills" || view === "employeeProduct" || view === "employeePerformance" || (view === "employeeCollection" && !salesman);
+    const drillTo = view === "adjustments" ? "adjustments" : view === "employeeProduct" ? "product" : view === "employeeCollection" ? "employeeCollection" : "invoices";
     const lossRow = (src) => (isMarginView(view) || ((view === "employeePerformance" || view === "register" || view === "location" || view === "top" || view === "area") && canSeeCost)) && src && src.margin < 0;
     const list = viewList();
     return (
@@ -690,8 +727,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
             const canOpen = open && src && (!(collLines || retLines) || !!src.invoiceId);
             return (
               <tr key={`${view}-${ri}`} className={[canOpen || canDrill ? "is-link" : "", loss ? "is-loss" : ""].filter(Boolean).join(" ") || undefined}
-                onClick={canOpen ? () => onOpenInvoice(src.invoiceId || src.id) : canDrill ? () => { setSalesman(src.key); setView(drillTo); } : undefined}
-                title={canOpen ? L("বিল খুলুন", "Open bill") : canDrill ? (view === "employeeProduct" ? L("এই সেলসম্যানের প্রোডাক্টগুলো দেখুন", "Show this salesman's products") : view === "employeeCollection" ? L("এই কর্মীর কালেকশনগুলো দেখুন", "Show this employee's collections") : L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills")) : undefined}>
+                onClick={canOpen ? () => onOpenInvoice(src.invoiceId || src.id) : canDrill ? () => { setSalesman(src.key); setView(drillTo); if (view === "adjustments") setAdjGroup("bill"); } : undefined}
+                title={canOpen ? L("বিল খুলুন", "Open bill") : canDrill ? (view === "adjustments" ? L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills") : view === "employeeProduct" ? L("এই সেলসম্যানের প্রোডাক্টগুলো দেখুন", "Show this salesman's products") : view === "employeeCollection" ? L("এই কর্মীর কালেকশনগুলো দেখুন", "Show this employee's collections") : L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills")) : undefined}>
                 {r.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}
                 {barCol > 0 && !mobile && <td>{bar(view === "product" ? src.net : src.amount, barCol)}</td>}
               </tr>
@@ -806,6 +843,13 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                   <option value="table">{L("দেখান: টেবিল", "Show: Table")}</option>
                 </select>
               )}
+              {view === "adjustments" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 200 }} value={adjGroup} onChange={(e) => setAdjGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
+                  <option value="bill">{L("দেখান: বিল ধরে", "Show: By bill")}</option>
+                  <option value="person">{L("দেখান: সেলসম্যান ধরে", "Show: By salesman")}</option>
+                  <option value="reason">{L("দেখান: কারণ ধরে", "Show: By reason")}</option>
+                </select>
+              )}
               {view === "calendar" && (
                 <span style={{ display: "inline-flex", gap: 3, width: mobile ? "100%" : undefined }}>
                   <button type="button" className="pm-btn-secondary" disabled={curMonth <= calMonths[0]} onClick={() => setCalMonth(prevMonth(curMonth))} aria-label={L("আগের মাস", "Previous month")}>{"<"}</button>
@@ -863,6 +907,14 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                 {L(
                   "এই সময়ে বাতিল হওয়া সব সেলস বিল (কোটেশন, ডেলিভারি নোট আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। কাস্টমার ঘরে নাম, মোবাইল বা বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, সেলসম্যান, ধরন আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
                   "Every sales bill cancelled in the period (quotations, delivery notes and opening balances left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The customer box takes a name, mobile or bill no; 'Cancelled by' picks one person. The product, payment, salesman, type and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
+            {view === "adjustments" && (
+              <div className="si-note">
+                {L(
+                  "প্রতিটা বিলে লাইনের দাম থেকে মোট পর্যন্ত কী ছাড় বা যোগ হয়েছে: লাইন ডিসকাউন্ট, বিল ডিসকাউন্ট, অ্যাডজাস্টমেন্ট (+ বিলে যোগ, − বাদ; কারণ সহ), রাউন্ড অফ আর লয়্যালটি পয়েন্ট রিডিম — বিলে যেমন সেভ আছে। সাবটোটাল − ডিসকাউন্ট + VAT + অ্যাডজাস্টমেন্ট + রাউন্ড অফ − রিডিম = বিলের মোট। 'বিল ধরে' দেখায় শুধু যে বিলে এর কিছু আছে; সারিতে ক্লিক করলে বিল খোলে। 'সেলসম্যান ধরে' সব বিল গোনে (বিলে বাছা সেলসম্যান, না থাকলে যিনি বিল বানিয়েছেন); সারিতে ক্লিক করলে তার বিলগুলো আসে (সেলসম্যান ফিল্টার বসে)। 'কারণ ধরে' শুধু অ্যাডজাস্টমেন্টের কারণ। মোট ডিসকাউন্ট উপরের 'ডিসকাউন্ট' KPI-এর সমান। উপরের সব ফিল্টার কাজ করে; প্রোডাক্ট ফিল্টারে সেই প্রোডাক্ট থাকা বিলগুলো আসে, অঙ্ক পুরো বিলের।",
+                  "What each bill gave or added between its line prices and its total: line discount, bill discount, adjustment (+ added to the bill, − taken off; with its reason), round off and loyalty points redeemed — as saved on the bill. Subtotal − discount + VAT + adjustment + round off − redeemed = bill total. 'By bill' lists only bills with any of these; click a row to open the bill. 'By salesman' counts every bill (the salesman picked on the bill, else who made it); click a row for their bills (the salesman filter is set). 'By reason' is the adjustment reasons only. The total discount equals the 'Discount given' KPI above. All filters above apply; a product filter keeps the bills with that product, at whole-bill amounts."
                 )}
               </div>
             )}

@@ -16,6 +16,7 @@ import { lineCostOf } from "./saleCost.js";
 import { billMoney } from "../returns/returnApplied.js";
 import { MAIN_LOCATION_ID } from "../inventory/stockLocations.js";
 import { partyAreaLookup } from "./partyArea.js";
+import { salesBillAdjustments } from "./billAdjustments.js";
 
 export { billMoney };
 
@@ -209,6 +210,8 @@ export function buildSalesAnalytics(data, filters = {}) {
       count(row); row.qty = q4(row.qty + lineQty); row.cost += billCost; row.estimated ||= billEstimated; row.unknown ||= billUnknown; row.customers.add(custKey);
     });
     invoices.push({
+      // the bill's own discounts and adjustments (whole bill), for the adjustment view
+      adj: salesBillAdjustments(inv),
       id: inv.id, no: inv.invoiceNo || "", date: d, customer: cust, salesman: salesmanOf(inv), method: inv.paymentMethod || "", type: inv.invoiceType || "",
       status: payStatus(inv), amount, vat: tax, net, paid: lineFilter ? null : money.paid, credit: lineFilter ? null : money.credit, balance: lineFilter ? null : money.balance, qty: q4(lineQty),
       ...marginOf(net, billCost), estimated: billEstimated, unknown: billUnknown,
