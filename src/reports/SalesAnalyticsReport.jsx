@@ -19,6 +19,7 @@ import AnalyticsCharts from "./AnalyticsCharts.jsx";
 import { calendarMonths, monthGrid, nextMonth, prevMonth } from "./calendar.js";
 import AnalyticsCalendar from "./AnalyticsCalendar.jsx";
 import { adjustmentReport, NO_REASON_KEY as NO_ADJ_REASON } from "./billAdjustments.js";
+import { freeItemsReport } from "./freeItems.js";
 import { buildSalesAnalytics, sortMarginRows } from "./salesAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
@@ -53,6 +54,7 @@ const VIEWS = [
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "register", bn: "বিল অনুযায়ী প্রোডাক্ট", en: "Bill wise products" },
   { id: "adjustments", bn: "ডিসকাউন্ট / অ্যাডজাস্টমেন্ট", en: "Discount / adjustment" },
+  { id: "free", bn: "ফ্রি আইটেম", en: "Free items" },
   { id: "employeeBills", bn: "কর্মী অনুযায়ী বিল", en: "Employee bills" },
   { id: "billMargin", bn: "বিল অনুযায়ী মার্জিন", en: "Bill margin", cost: true },
   { id: "productMargin", bn: "প্রোডাক্ট অনুযায়ী মার্জিন", en: "Product margin", cost: true },
@@ -123,6 +125,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   const [calMonth, setCalMonth] = useState("");
   const [calDay, setCalDay] = useState("");
   const [adjGroup, setAdjGroup] = useState("bill");
+  const [freeGroup, setFreeGroup] = useState("line");
   const dayListRef = useRef(null);
   const periodLabel = (k) => (k.length === 4 ? k : fmtPeriod(k));
   const areaLabel = (key, name) => (key === NO_AREA_KEY ? L("(এলাকা নেই)", "(no area)") : name || key);
@@ -170,6 +173,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // discount / adjustment / round off per bill, per salesman and per reason (billAdjustments.js)
   const adjr = useMemo(() => (a && view === "adjustments" ? adjustmentReport(a.invoices, { kind: "sales" }) : null), [a, view]);
   const adjList = () => (!adjr ? [] : adjGroup === "person" ? adjr.byPerson : adjGroup === "reason" ? adjr.byReason : adjr.rows);
+  // free item lines of the period (freeItems.js): by line, product, customer and salesman
+  const fr = useMemo(() => (a && view === "free" ? freeItemsReport(a, { kind: "sales", products }) : null), [a, view, products]);
+  const freeList = () => (!fr ? [] : freeGroup === "product" ? fr.byProduct : freeGroup === "party" ? fr.byParty : freeGroup === "person" ? fr.byPerson : fr.rows);
   // Calendar: the months the dates cover; the picked one, else the month of the end date
   const calMonths = useMemo(() => (a ? calendarMonths(from, to, a.byDay, today) : []), [a, from, to, today]);
   const curMonth = calMonths.includes(calMonth) ? calMonth : calMonths[calMonths.length - 1] || today.slice(0, 7);
@@ -228,7 +234,7 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
   // rows of the open view in the order shown (the margin views can be re-sorted)
   // employees: the ones with bills first (by amount), a returns-only row ("-": returns without a live bill) last
   const employeeRows = () => [...a.bySalesman].sort((x, y) => (y.count > 0) - (x.count > 0) || y.amount - x.amount);
-  const viewList = () => (view === "abstract" || view === "graph" || view === "calendar" ? [] : view === "adjustments" ? adjList() : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "abstract" || view === "graph" || view === "calendar" ? [] : view === "adjustments" ? adjList() : view === "free" ? freeList() : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "employeePerformance" ? perf?.rows || [] : view === "employeeCollection" ? (salesman ? coll?.entries : coll?.rows) || [] : view === "employeeBills" ? employeeRows() : isMatrixView(view) ? matrixOf(view, a, { maxCols: MATRIX_COLS }).rows : view === "customerHistory" ? hist?.rows || [] : view === "billMargin" ? sortMarginRows(a.invoices, marginSort) : view === "productMargin" ? sortMarginRows(a.byProduct, marginSort) : view === "period" ? a.byPeriod : view === "customer" ? a.byCustomer : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (customer history: last and average price per product)
@@ -352,6 +358,27 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
           blank, ...sec(L("সেরা ১০ প্রোডাক্ট (নিট)", "Top 10 products (net)"), c.products, (r) => r.label, (r) => qf(r.qty)),
           blank, ...sec(L("সেরা ১০ কাস্টমার (নিট)", "Top 10 customers (net)"), c.parties, (r) => r.label, (r) => String(r.count)),
         ], foot: null };
+    }
+    if (view === "free") {
+      const tt = fr?.totals || { lines: 0, bills: 0, qty: 0, value: 0 };
+      const groupCols = (first) => [first, L("লাইন", "Lines"), L("বিল", "Bills"), L("পরিমাণ (বেস ইউনিট)", "Qty (base units)"), ...(canSeeCost ? [`${L("খরচ", "Cost")} (${cur})`] : [])];
+      const groupRow = (name, g) => [name, String(g.lines), String(g.bills), qf(g.qty), ...(canSeeCost ? [money(g.value)] : [])];
+      const groupFoot = [L("মোট", "Total"), String(tt.lines), String(tt.bills), qf(tt.qty), ...(canSeeCost ? [money(tt.value)] : [])];
+      if (freeGroup === "product") {
+        return { title: L(`${"সেলস"} ফ্রি আইটেম — প্রোডাক্ট অনুযায়ী`, `${"SALES"} FREE ITEMS BY PRODUCT`),
+          cols: [L("কোড", "Code"), ...groupCols(L("প্রোডাক্ট", "Product"))], num: [2, 3, 4, ...(canSeeCost ? [5] : [])],
+          rows: freeList().map((g) => [g.code || "", ...groupRow(g.name || "-", g)]), foot: ["", ...groupFoot] };
+      }
+      if (freeGroup === "party" || freeGroup === "person") {
+        const party = freeGroup === "party";
+        return { title: party ? L(`${"সেলস"} ফ্রি আইটেম — কাস্টমার অনুযায়ী`, `${"SALES"} FREE ITEMS BY CUSTOMER`) : L(`${"সেলস"} ফ্রি আইটেম — সেলসম্যান অনুযায়ী`, `${"SALES"} FREE ITEMS BY SALESMAN`),
+          cols: groupCols(party ? L("কাস্টমার", "Customer") : L("সেলসম্যান", "Salesman")), num: [1, 2, 3, ...(canSeeCost ? [4] : [])],
+          rows: freeList().map((g) => groupRow(g.key === "-" ? (party ? "-" : L("(সেলসম্যান নেই)", "(no salesman)")) : g.name, g)), foot: groupFoot };
+      }
+      return { title: L(`${"সেলস"} [শুধু ফ্রি আইটেম]`, `${"SALES"} [FREE ITEMS ONLY]`),
+        cols: [L("তারিখ", "Date"), L("বিল নং", "Bill No"), L("কাস্টমার", "Customer"), L("সেলসম্যান", "Salesman"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ", "Qty"), L("ইউনিট", "Unit"), L("বেস পরিমাণ", "Base qty"), ...(canSeeCost ? [`${L("খরচ", "Cost")} (${cur})`, L("খরচের ভিত্তি", "Cost basis")] : [])], num: [6, 8, ...(canSeeCost ? [9] : [])],
+        rows: freeList().map((r) => [fmtDay(r.date), r.no, r.party || "-", r.by || "-", r.code, r.name, qf(r.qty), r.unit, qf(r.baseQty), ...(canSeeCost ? [money(r.value), r.estimated ? L("আনুমানিক", "Estimated") : L("বিক্রির দিনের", "At sale")] : [])]),
+        foot: [L("মোট", "Total"), L(`${tt.bills}টি বিল`, `${tt.bills} bill${tt.bills === 1 ? "" : "s"}`), "", "", "", L(`${tt.lines}টি লাইন`, `${tt.lines} line${tt.lines === 1 ? "" : "s"}`), "", "", qf(tt.qty), ...(canSeeCost ? [money(tt.value), ""] : [])] };
     }
     if (view === "adjustments") {
       const tt = adjr?.totals || adjustmentReport([]).totals;
@@ -562,6 +589,11 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     const k = a.kpi;
     // the abstract carries its own totals block
     if (view === "abstract" || view === "graph") return [];
+    if (view === "free") {
+      const tt = fr?.totals || { lines: 0, bills: 0, qty: 0, value: 0 };
+      return [[L("ফ্রি লাইন", "Free lines"), String(tt.lines)], [L("বিল", "Bills"), String(tt.bills)], [L("পরিমাণ (বেস ইউনিট)", "Qty (base units)"), qf(tt.qty)],
+        ...(canSeeCost ? [[L("ফ্রি মালের খরচ", "Cost of free goods"), money(tt.value)]] : [])];
+    }
     if (view === "adjustments") {
       const tt = adjr?.totals || adjustmentReport([]).totals;
       return [[L("বিল", "Bills"), String(tt.bills)], [L("ডিসকাউন্ট / অ্যাডজাস্টমেন্ট সহ বিল", "Bills with a discount / adjustment"), String(tt.adjusted)], [L("লাইন ডিসকাউন্ট", "Line discount"), money(tt.lineDisc)],
@@ -711,9 +743,9 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
     const retLines = view === "returns" && retGroup === "list";
     // a cancelled bill row is the bill itself (its id opens it)
     const cancelLines = view === "cancelled" && cancelGroup === "list";
-    const open = ((view === "adjustments" && adjGroup === "bill") || view === "invoices" || view === "billMargin" || view === "customerHistory" || view === "register" || collLines || retLines || cancelLines) && onOpenInvoice;
-    const drill = (view === "adjustments" && adjGroup === "person") || view === "employeeBills" || view === "employeeProduct" || view === "employeePerformance" || (view === "employeeCollection" && !salesman);
-    const drillTo = view === "adjustments" ? "adjustments" : view === "employeeProduct" ? "product" : view === "employeeCollection" ? "employeeCollection" : "invoices";
+    const open = ((view === "adjustments" && adjGroup === "bill") || (view === "free" && freeGroup === "line") || view === "invoices" || view === "billMargin" || view === "customerHistory" || view === "register" || collLines || retLines || cancelLines) && onOpenInvoice;
+    const drill = (view === "adjustments" && adjGroup === "person") || (view === "free" && freeGroup === "person") || view === "employeeBills" || view === "employeeProduct" || view === "employeePerformance" || (view === "employeeCollection" && !salesman);
+    const drillTo = view === "adjustments" || view === "free" ? view : view === "employeeProduct" ? "product" : view === "employeeCollection" ? "employeeCollection" : "invoices";
     const lossRow = (src) => (isMarginView(view) || ((view === "employeePerformance" || view === "register" || view === "location" || view === "top" || view === "area") && canSeeCost)) && src && src.margin < 0;
     const list = viewList();
     return (
@@ -727,8 +759,8 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
             const canOpen = open && src && (!(collLines || retLines) || !!src.invoiceId);
             return (
               <tr key={`${view}-${ri}`} className={[canOpen || canDrill ? "is-link" : "", loss ? "is-loss" : ""].filter(Boolean).join(" ") || undefined}
-                onClick={canOpen ? () => onOpenInvoice(src.invoiceId || src.id) : canDrill ? () => { setSalesman(src.key); setView(drillTo); if (view === "adjustments") setAdjGroup("bill"); } : undefined}
-                title={canOpen ? L("বিল খুলুন", "Open bill") : canDrill ? (view === "adjustments" ? L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills") : view === "employeeProduct" ? L("এই সেলসম্যানের প্রোডাক্টগুলো দেখুন", "Show this salesman's products") : view === "employeeCollection" ? L("এই কর্মীর কালেকশনগুলো দেখুন", "Show this employee's collections") : L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills")) : undefined}>
+                onClick={canOpen ? () => onOpenInvoice(src.invoiceId || src.id) : canDrill ? () => { setSalesman(src.key); setView(drillTo); if (view === "adjustments") setAdjGroup("bill"); if (view === "free") setFreeGroup("line"); } : undefined}
+                title={canOpen ? L("বিল খুলুন", "Open bill") : canDrill ? (view === "adjustments" || view === "free" ? L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills") : view === "employeeProduct" ? L("এই সেলসম্যানের প্রোডাক্টগুলো দেখুন", "Show this salesman's products") : view === "employeeCollection" ? L("এই কর্মীর কালেকশনগুলো দেখুন", "Show this employee's collections") : L("এই সেলসম্যানের বিলগুলো দেখুন", "Show this salesman's bills")) : undefined}>
                 {r.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}
                 {barCol > 0 && !mobile && <td>{bar(view === "product" ? src.net : src.amount, barCol)}</td>}
               </tr>
@@ -843,6 +875,14 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                   <option value="table">{L("দেখান: টেবিল", "Show: Table")}</option>
                 </select>
               )}
+              {view === "free" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 200 }} value={freeGroup} onChange={(e) => setFreeGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
+                  <option value="line">{L("দেখান: লাইন ধরে", "Show: By line")}</option>
+                  <option value="product">{L("দেখান: প্রোডাক্ট ধরে", "Show: By product")}</option>
+                  <option value="party">{L("দেখান: কাস্টমার ধরে", "Show: By customer")}</option>
+                  <option value="person">{L("দেখান: সেলসম্যান ধরে", "Show: By salesman")}</option>
+                </select>
+              )}
               {view === "adjustments" && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 200 }} value={adjGroup} onChange={(e) => setAdjGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
                   <option value="bill">{L("দেখান: বিল ধরে", "Show: By bill")}</option>
@@ -907,6 +947,14 @@ export default function SalesAnalyticsReport({ lang = "en", shopId, products = [
                 {L(
                   "এই সময়ে বাতিল হওয়া সব সেলস বিল (কোটেশন, ডেলিভারি নোট আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। কাস্টমার ঘরে নাম, মোবাইল বা বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, সেলসম্যান, ধরন আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
                   "Every sales bill cancelled in the period (quotations, delivery notes and opening balances left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The customer box takes a name, mobile or bill no; 'Cancelled by' picks one person. The product, payment, salesman, type and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
+            {view === "free" && (
+              <div className="si-note">
+                {L(
+                  "বিলে 'ফ্রি' টিক দেওয়া লাইনগুলো — দাম ০, তাই বিক্রির টাকায় নেই, কিন্তু মাল স্টক থেকে যায় আর তার খরচ মার্জিনে ধরা হয় (উপরের খরচ ও মার্জিনে এটা আছে)। খরচ = বিল সেভের দিনের খরচ; এই সুবিধার আগের বিলে আজকের খরচ (আনুমানিক)। লাইন, প্রোডাক্ট, কাস্টমার বা সেলসম্যান ধরে দেখা যায়; লাইনে ক্লিক করলে বিল খোলে, সেলসম্যানের সারিতে ক্লিক করলে তার লাইনগুলো আসে। উপরের সব ফিল্টার কাজ করে। পরিমাণ বেস ইউনিটে।",
+                  "Lines ticked 'Free' on the bills — price 0, so they bring no sales, but the goods leave stock and their cost counts in the margin (it is in the cost and margin above). Cost = the cost on the day the bill was saved; bills from before this feature at today's cost (estimated). Show by line, product, customer or salesman; click a line to open its bill, click a salesman to list their lines. All filters above apply. Quantities are in base units."
                 )}
               </div>
             )}

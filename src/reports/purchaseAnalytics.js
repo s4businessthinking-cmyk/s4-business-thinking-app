@@ -113,7 +113,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
       const pr = productById.get(it.productId);
       billLines.push({ invoiceId: inv.id, date: dayOf(inv.invoiceDate), no: inv.invoiceNo || "", supplierNo: inv.supplierInvoiceNo || "", party: vend, user: enteredBy(inv),
         productId: it.productId || "", code: it.code || pr?.code || "", name: it.name || pr?.name || "", brand: brandOf(it), category: catOf(it), group: groupOf(it), qty: q4(it.qty), unit: it.unit || pr?.unit || "",
-        baseQty: q4(q), rate: r2(it.unitCost), discount: r2(it.discountAmt), net: lnNet, vat: r2(n(inv.totalTax) * (vatAll > 0 ? n(it.taxAmt) / vatAll : shareOf(it))) });
+        baseQty: q4(q), rate: r2(it.unitCost), discount: r2(it.discountAmt), net: lnNet, vat: r2(n(inv.totalTax) * (vatAll > 0 ? n(it.taxAmt) / vatAll : shareOf(it))), free: it.free === true });
       lineQty += q;
       const key = it.productId || `n:${lc(it.code || it.name)}`;
       const p = productById.get(it.productId);

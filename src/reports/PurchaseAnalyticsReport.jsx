@@ -18,6 +18,7 @@ import AnalyticsCharts from "./AnalyticsCharts.jsx";
 import { calendarMonths, monthGrid, nextMonth, prevMonth } from "./calendar.js";
 import AnalyticsCalendar from "./AnalyticsCalendar.jsx";
 import { adjustmentReport, NO_REASON_KEY as NO_ADJ_REASON } from "./billAdjustments.js";
+import { freeItemsReport } from "./freeItems.js";
 import { buildPurchaseAnalytics } from "./purchaseAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
@@ -51,6 +52,7 @@ const VIEWS = [
   { id: "invoices", bn: "বিল তালিকা", en: "Bills" },
   { id: "register", bn: "বিল অনুযায়ী প্রোডাক্ট", en: "Bill wise products" },
   { id: "adjustments", bn: "ডিসকাউন্ট / অ্যাডজাস্টমেন্ট", en: "Discount / adjustment" },
+  { id: "free", bn: "ফ্রি আইটেম", en: "Free items" },
   { id: "vendorHistory", bn: "সাপ্লায়ারের প্রোডাক্ট হিস্ট্রি", en: "Supplier history", cost: true },
   { id: "rateAnalysis", bn: "ক্রয় রেট বিশ্লেষণ", en: "Rate analysis", cost: true },
   { id: "returns", bn: "পারচেজ রিটার্ন", en: "Purchase returns" },
@@ -107,6 +109,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const [calMonth, setCalMonth] = useState("");
   const [calDay, setCalDay] = useState("");
   const [adjGroup, setAdjGroup] = useState("bill");
+  const [freeGroup, setFreeGroup] = useState("line");
   const dayListRef = useRef(null);
   const periodLabel = (k) => (k.length === 4 ? k : fmtPeriod(k));
   const areaLabel = (key, name) => (key === NO_AREA_KEY ? L("(এলাকা নেই)", "(no area)") : name || key);
@@ -145,6 +148,9 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   // discount / adjustment / round off per bill, per user and per reason (billAdjustments.js)
   const adjr = useMemo(() => (a && view === "adjustments" ? adjustmentReport(a.invoices, { kind: "purchase" }) : null), [a, view]);
   const adjList = () => (!adjr ? [] : adjGroup === "person" ? adjr.byPerson : adjGroup === "reason" ? adjr.byReason : adjr.rows);
+  // free item lines of the period (freeItems.js): by line, product, supplier and user
+  const fr = useMemo(() => (a && view === "free" ? freeItemsReport(a, { kind: "purchase", products }) : null), [a, view, products]);
+  const freeList = () => (!fr ? [] : freeGroup === "product" ? fr.byProduct : freeGroup === "party" ? fr.byParty : freeGroup === "person" ? fr.byPerson : fr.rows);
   // Calendar: the months the dates cover; the picked one, else the month of the end date
   const calMonths = useMemo(() => (a ? calendarMonths(from, to, a.byDay, today) : []), [a, from, to, today]);
   const curMonth = calMonths.includes(calMonth) ? calMonth : calMonths[calMonths.length - 1] || today.slice(0, 7);
@@ -191,7 +197,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
 
   // rows of the open view in the order shown
-  const viewList = () => (view === "abstract" || view === "graph" || view === "calendar" ? [] : view === "adjustments" ? adjList() : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "abstract" || view === "graph" || view === "calendar" ? [] : view === "adjustments" ? adjList() : view === "free" ? freeList() : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (supplier history: last and average landing cost)
@@ -297,6 +303,27 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
           blank, ...sec(L("সেরা ১০ প্রোডাক্ট (নিট)", "Top 10 products (net)"), c.products, (r) => r.label, (r) => qf(r.qty)),
           blank, ...sec(L("সেরা ১০ সাপ্লায়ার (নিট)", "Top 10 suppliers (net)"), c.parties, (r) => r.label, (r) => String(r.count)),
         ], foot: null };
+    }
+    if (view === "free") {
+      const tt = fr?.totals || { lines: 0, bills: 0, qty: 0, value: 0 };
+      const groupCols = (first) => [first, L("লাইন", "Lines"), L("বিল", "Bills"), L("পরিমাণ (বেস ইউনিট)", "Qty (base units)"), ...(canSeeCost ? [`${L("আজকের খরচে মূল্য", "Value at today's cost")} (${cur})`] : [])];
+      const groupRow = (name, g) => [name, String(g.lines), String(g.bills), qf(g.qty), ...(canSeeCost ? [money(g.value)] : [])];
+      const groupFoot = [L("মোট", "Total"), String(tt.lines), String(tt.bills), qf(tt.qty), ...(canSeeCost ? [money(tt.value)] : [])];
+      if (freeGroup === "product") {
+        return { title: L(`${"পারচেজ"} ফ্রি আইটেম — প্রোডাক্ট অনুযায়ী`, `${"PURCHASE"} FREE ITEMS BY PRODUCT`),
+          cols: [L("কোড", "Code"), ...groupCols(L("প্রোডাক্ট", "Product"))], num: [2, 3, 4, ...(canSeeCost ? [5] : [])],
+          rows: freeList().map((g) => [g.code || "", ...groupRow(g.name || "-", g)]), foot: ["", ...groupFoot] };
+      }
+      if (freeGroup === "party" || freeGroup === "person") {
+        const party = freeGroup === "party";
+        return { title: party ? L(`${"পারচেজ"} ফ্রি আইটেম — সাপ্লায়ার অনুযায়ী`, `${"PURCHASE"} FREE ITEMS BY SUPPLIER`) : L(`${"পারচেজ"} ফ্রি আইটেম — ইউজার অনুযায়ী`, `${"PURCHASE"} FREE ITEMS BY USER`),
+          cols: groupCols(party ? L("সাপ্লায়ার", "Supplier") : L("এন্ট্রি করেছেন", "Entered by")), num: [1, 2, 3, ...(canSeeCost ? [4] : [])],
+          rows: freeList().map((g) => groupRow(g.key === "-" ? (party ? "-" : L("(নাম নেই)", "(no name)")) : g.name, g)), foot: groupFoot };
+      }
+      return { title: L(`${"পারচেজ"} [শুধু ফ্রি আইটেম]`, `${"PURCHASE"} [FREE ITEMS ONLY]`),
+        cols: [L("তারিখ", "Date"), L("বিল নং", "Bill No"), L("সাপ্লায়ারের বিল নং", "Supplier bill no"), L("সাপ্লায়ার", "Supplier"), L("এন্ট্রি করেছেন", "Entered by"), L("কোড", "Code"), L("প্রোডাক্ট", "Product"), L("পরিমাণ", "Qty"), L("ইউনিট", "Unit"), L("বেস পরিমাণ", "Base qty"), ...(canSeeCost ? [`${L("আজকের খরচে মূল্য", "Value at today's cost")} (${cur})`] : [])], num: [7, 9, ...(canSeeCost ? [10] : [])],
+        rows: freeList().map((r) => [fmtDay(r.date), r.no, r.supplierNo || "-", r.party || "-", r.by || "-", r.code, r.name, qf(r.qty), r.unit, qf(r.baseQty), ...(canSeeCost ? [money(r.value)] : [])]),
+        foot: [L("মোট", "Total"), L(`${tt.bills}টি বিল`, `${tt.bills} bill${tt.bills === 1 ? "" : "s"}`), "", "", "", "", L(`${tt.lines}টি লাইন`, `${tt.lines} line${tt.lines === 1 ? "" : "s"}`), "", "", qf(tt.qty), ...(canSeeCost ? [money(tt.value)] : [])] };
     }
     if (view === "adjustments") {
       const tt = adjr?.totals || adjustmentReport([]).totals;
@@ -463,6 +490,11 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     const k = a.kpi;
     // the abstract carries its own totals block
     if (view === "abstract" || view === "graph") return [];
+    if (view === "free") {
+      const tt = fr?.totals || { lines: 0, bills: 0, qty: 0, value: 0 };
+      return [[L("ফ্রি লাইন", "Free lines"), String(tt.lines)], [L("বিল", "Bills"), String(tt.bills)], [L("পরিমাণ (বেস ইউনিট)", "Qty (base units)"), qf(tt.qty)],
+        ...(canSeeCost ? [[L("আজকের খরচে মূল্য", "Value at today's cost"), money(tt.value)]] : [])];
+    }
     if (view === "adjustments") {
       const tt = adjr?.totals || adjustmentReport([]).totals;
       return [[L("বিল", "Bills"), String(tt.bills)], [L("ডিসকাউন্ট / অ্যাডজাস্টমেন্ট সহ বিল", "Bills with a discount / adjustment"), String(tt.adjusted)], [L("ডিসকাউন্ট পাওয়া", "Discount received"), money(tt.lineDisc)],
@@ -607,7 +639,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     const retLines = view === "returns" && retGroup === "list";
     // a cancelled bill row is the bill itself (its id opens it)
     const cancelLines = view === "cancelled" && cancelGroup === "list";
-    const open = ((view === "adjustments" && adjGroup === "bill") || view === "invoices" || view === "vendorHistory" || view === "register" || retLines || cancelLines) && onOpenInvoice;
+    const open = ((view === "adjustments" && adjGroup === "bill") || (view === "free" && freeGroup === "line") || view === "invoices" || view === "vendorHistory" || view === "register" || retLines || cancelLines) && onOpenInvoice;
     const list = viewList();
     return (
       <table className="pa-table">
@@ -617,10 +649,10 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
             const src = list[ri] || null;
             const canOpen = open && src && (!retLines || !!src.invoiceId);
             // a user row lists that user's bills (the user filter is set)
-            const canDrill = view === "adjustments" && adjGroup === "person" && src && src.key !== "-";
+            const canDrill = ((view === "adjustments" && adjGroup === "person") || (view === "free" && freeGroup === "person")) && src && src.key !== "-";
             return (
               <tr key={`${view}-${ri}`} className={canOpen || canDrill ? "is-link" : undefined}
-                onClick={canOpen ? () => onOpenInvoice(src.invoiceId || src.id) : canDrill ? () => { setUser(src.key); setAdjGroup("bill"); } : undefined}
+                onClick={canOpen ? () => onOpenInvoice(src.invoiceId || src.id) : canDrill ? () => { setUser(src.key); if (view === "free") setFreeGroup("line"); else setAdjGroup("bill"); } : undefined}
                 title={canOpen ? L("বিল খুলুন", "Open bill") : canDrill ? L("এই ইউজারের বিলগুলো দেখুন", "Show this user's bills") : undefined}>
                 {r.map((c, i) => <td key={i} className={t.num.includes(i) ? "num" : undefined}>{c}</td>)}
                 {barCol > 0 && !mobile && <td>{bar(view === "product" ? src.net : src.amount, barCol)}</td>}
@@ -721,6 +753,14 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                   <option value="table">{L("দেখান: টেবিল", "Show: Table")}</option>
                 </select>
               )}
+              {view === "free" && (
+                <select className="pm-input" style={{ width: mobile ? "100%" : 200 }} value={freeGroup} onChange={(e) => setFreeGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
+                  <option value="line">{L("দেখান: লাইন ধরে", "Show: By line")}</option>
+                  <option value="product">{L("দেখান: প্রোডাক্ট ধরে", "Show: By product")}</option>
+                  <option value="party">{L("দেখান: সাপ্লায়ার ধরে", "Show: By supplier")}</option>
+                  <option value="person">{L("দেখান: ইউজার ধরে", "Show: By user")}</option>
+                </select>
+              )}
               {view === "adjustments" && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 200 }} value={adjGroup} onChange={(e) => setAdjGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
                   <option value="bill">{L("দেখান: বিল ধরে", "Show: By bill")}</option>
@@ -786,6 +826,14 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                 {L(
                   "এই সময়ে বাতিল হওয়া সব পারচেজ বিল (ব্রাঞ্চ ট্রান্সফার আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। সাপ্লায়ার ঘরে নাম, মোবাইল, বিল নং বা সাপ্লায়ারের বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, ইউজার আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
                   "Every purchase bill cancelled in the period (branch-transfer and opening-balance bills left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The supplier box takes a name, mobile, bill no or the supplier's bill no; 'Cancelled by' picks one person. The product, payment, user and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
+            {view === "free" && (
+              <div className="si-note">
+                {L(
+                  "পারচেজ বিলে 'ফ্রি' টিক দেওয়া লাইনগুলো — সাপ্লায়ার বিনা দামে দিয়েছে: স্টক বাড়ে, খরচ ০, তাই প্রোডাক্টের গড় খরচ কমে; প্রোডাক্টের শেষ কেনা দাম বদলায় না। মূল্য = প্রোডাক্টের আজকের খরচ (গড়, না থাকলে ল্যান্ডিং) × পরিমাণ — ফ্রি মালের আনুমানিক মূল্য, বিলের টাকা নয়। লাইন, প্রোডাক্ট, সাপ্লায়ার বা ইউজার ধরে দেখা যায়; লাইনে ক্লিক করলে বিল খোলে, ইউজারের সারিতে ক্লিক করলে তার লাইনগুলো আসে। উপরের সব ফিল্টার কাজ করে। পরিমাণ বেস ইউনিটে।",
+                  "Lines ticked 'Free' on purchase bills — given by the supplier at no charge: stock comes in at cost 0, which lowers the product's average cost; the product's last purchase cost does not change. Value = the product's cost today (average, else landing) x qty — an estimate of what the free goods are worth, not money on the bill. Show by line, product, supplier or user; click a line to open its bill, click a user to list their lines. All filters above apply. Quantities are in base units."
                 )}
               </div>
             )}

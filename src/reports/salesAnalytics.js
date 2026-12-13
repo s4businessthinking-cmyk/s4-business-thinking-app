@@ -178,7 +178,7 @@ export function buildSalesAnalytics(data, filters = {}) {
       billLines.push({ invoiceId: inv.id, date: dayOf(inv.invoiceDate), no: inv.invoiceNo || "", party: cust, salesman: salesmanOf(inv), productId: it.productId || "",
         code: it.code || pr?.code || "", name: it.name || pr?.name || "", brand: brandOf(it), category: catOf(it), group: groupOf(it), qty: q4(it.qty), unit: it.unit || pr?.unit || "", baseQty: q4(lineCost.qty),
         rate: r2(it.unitPrice), discount: r2(it.discountAmt), net: lnNet, vat: r2(n(inv.totalVat) * (vatAll > 0 ? n(it.vatAmt) / vatAll : shareOf(it))),
-        cost: r2(lineCost.cost), estimated: lineCost.estimated, unknown: lineCost.unknown });
+        cost: r2(lineCost.cost), estimated: lineCost.estimated, unknown: lineCost.unknown, free: it.free === true });
       const q = lineCost.qty;
       lineQty += q;
       billCost += lineCost.cost;
