@@ -27,6 +27,7 @@ import { belowCostAction, belowCostLines, stampSaleCosts } from "../reports/sale
 import { shopOptionsOf } from "../settings/shopOptions.js";
 import { lineMrpOf, ownPayMode } from "../settings/optionRules.js";
 import { salesSpecs } from "../product-master/productSpecs.js";
+import { isComboProduct } from "../products/comboProduct.js";
 import { freeLinePriced, isFreeLine } from "../shared/freeLine.js";
 import { aboveMrpLines, belowReorderLines, duplicateProductLines } from "./billWarnings.js";
 
@@ -53,13 +54,16 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       const serialIssues = serialLineProblems(valid, products, { required: serialSettingsOf(shop).sales });
       if (serialIssues.length) { toast(serialProblemText(serialIssues, lang==="bn"), "err"); return null; }
     }
+    // A combo product is sold as its components (siLineActions expands it on Add); a combo line itself would move no stock
+    const rawCombo = valid.find((it) => isComboProduct(siFindProduct(it.productId)));
+    if (rawCombo && !isQuote) { toast(lang==="bn"?`"${rawCombo.name}" কম্বো প্রোডাক্ট - লাইনটা মুছে আবার যোগ করুন, উপাদানে ভাগ হয়ে বসবে`:`"${rawCombo.name}" is a combo product - remove the line and add it again so it expands to its components`,"err"); return null; }
     // Options: the MRP (typed on the line, else the product's) and the product specification are kept on the line for the print
     const lineOpts = shopOptionsOf(shop);
     const lineExtras = (it) => {
       const prod = siFindProduct(it.productId);
       const mrp = lineOpts.printMrpOnBill || lineOpts.allowMrpEdit ? lineMrpOf(lineOpts.allowMrpEdit ? it : null, prod) : 0;
       const spec = lineOpts.printSpecOnBill ? salesSpecs(prod) : "";
-      return { ...(mrp > 0 ? { mrp } : {}), ...(spec ? { spec } : {}) };
+      return { ...(mrp > 0 ? { mrp } : {}), ...(spec ? { spec } : {}), ...(it.comboOf ? { comboOf: it.comboOf, comboName: String(it.comboName || "").trim() } : {}) };
     };
     const builtLines=valid.map(it=>{
       const item = isDelivery ? siDeliveryLines([it])[0] : it;

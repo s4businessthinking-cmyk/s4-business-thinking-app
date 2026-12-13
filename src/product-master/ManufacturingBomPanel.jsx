@@ -38,8 +38,15 @@ export default function ManufacturingBomPanel({
 
   return (
     <fieldset className="pm-panel" style={{ marginTop: 8 }}>
-      <legend className="pm-panel-legend">{L("ম্যানুফ্যাকচারিং BOM", "Manufacturing BOM")}</legend>
+      <legend className="pm-panel-legend">{L("ম্যানুফ্যাকচারিং BOM / কম্বো", "Manufacturing BOM / Combo")}</legend>
       <div className="si-panel-body">
+        <label style={{ display: "flex", gap: 6, alignItems: "flex-start", marginBottom: 6, fontWeight: 700, cursor: disabled ? "default" : "pointer" }}
+          title={L("সেলস বিলে এই প্রোডাক্ট বাছলে নিচের তালিকার প্রোডাক্টগুলো আলাদা লাইনে বসে; এই প্রোডাক্টের দাম তাদের মধ্যে ভাগ হয়। স্টক কমে উপাদানগুলোর - কম্বোর নিজের স্টক থাকে না।",
+            "Picking this product on a sales bill puts the products listed below on the bill as separate lines; this product's price is shared over them. Stock leaves the components - the combo itself holds no stock.")}>
+          <input type="checkbox" disabled={disabled} checked={form?.isCombo === true} onChange={(e) => upd("isCombo", e.target.checked)} />
+          <span>{L("কম্বো প্রোডাক্ট - বিলে উপাদানে ভাগ হয়ে বসবে", "Combo product - expands to its components on the bill")}
+            {form?.isCombo === true && lines.length === 0 && <span style={{ color: "#b45309", fontWeight: 600 }}> ({L("নিচে উপাদান যোগ করুন", "add the components below")})</span>}</span>
+        </label>
         <div className="si-hint" style={{ marginLeft: 0, marginBottom: 8 }}>
           {L(
             "শেষ পণ্য তৈরির জন্য প্রতিটি ১ ইউনিটে কতটা কাঁচামাল লাগে। স্টক → Product Bundling খুললে এই লিস্ট অটো লোড হবে; সেভ করলে স্টক মুভ হয়।",

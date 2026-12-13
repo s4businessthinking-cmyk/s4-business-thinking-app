@@ -31,6 +31,7 @@ import { runDesktopBillShortcuts } from "../utils/desktopFormShortcuts.js";
 import { customerProductHistory } from "../reports/customerHistory.js";
 import { withFree } from "../shared/freeLine.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
+import { isComboProduct } from "../products/comboProduct.js";
 import { exclFromIncl, inclFromExcl, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "../settings/optionRules.js";
 import {
   docActionBar,
@@ -339,7 +340,8 @@ export default function SalesInvoiceDesktopForm({
 
   const warnLowStock = () => {
     // Options: no low-stock message when the owner switched the negative-stock warning off
-    if (isQuote || !stockMap || !currentProduct || siN2(current.qty) <= 0 || !shopOptionsOf(shop).warnNegativeStock) return;
+    // a combo product holds no stock of its own - its components are checked when the bill is saved
+    if (isQuote || !stockMap || !currentProduct || siN2(current.qty) <= 0 || !shopOptionsOf(shop).warnNegativeStock || isComboProduct(currentProduct)) return;
     const pid = currentProduct.id;
     // Scoped maps can briefly omit the new product while reloading — missing ≠ 0.
     if (!stockMap.has(pid)) return;

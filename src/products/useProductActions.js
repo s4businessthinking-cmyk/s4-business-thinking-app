@@ -95,6 +95,8 @@ export function useProductActions({ shop = null, canManageProducts, canSeeProduc
       unitDefinitions: Array.isArray(pmForm.unitDefinitions) ? pmForm.unitDefinitions : [],
       customerTypes: Array.isArray(pmForm.customerTypes) ? pmForm.customerTypes : [],
       manufacturingBom: normalizeManufacturingBom(pmForm.manufacturingBom, { productId: productId || "" }),
+      // combo product (comboProduct.js): only with a parts list
+      isCombo: pmForm.isCombo === true && normalizeManufacturingBom(pmForm.manufacturingBom, { productId: productId || "" }).length > 0,
       updatedBy: user.uid,
       updatedAt: now,
       ...(created ? { createdBy:user.uid, createdAt:now } : {}),

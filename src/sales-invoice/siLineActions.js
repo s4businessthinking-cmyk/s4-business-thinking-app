@@ -5,6 +5,7 @@ import { normCustomerType, siEmptyLine, siResolveRate } from "./siHelpers.js";
 import { offlineCreate } from "../offline/offlineRepository";
 import { siN2, siProductRateRows } from "./salesInvoiceShared.js";
 import { isFreeLine } from "../shared/freeLine.js";
+import { expandCombo, isComboProduct } from "../products/comboProduct.js";
 
 export function createSiLineActions({ canManageCustomers, customers, isDN, isQuote, kind, lang, onCustomerCreated, products, setShowCustPicker, setSiBatchAsk, setSiCurrent, setSiEditLineId, setSiForm, setSiLines, shopId, siCurrent, siEditLineId, siEmptyCurrent, siForm, siLines, siNameRef, siCodeRef, siQtyRef, t, toast, user }) {
   const siUpd=(k,v)=>setSiForm(p=>(k && typeof k==="object" && v===undefined ? { ...p, ...k } : { ...p, [k]:v }));
@@ -110,6 +111,24 @@ export function createSiLineActions({ canManageCustomers, customers, isDN, isQuo
     if (!siCurrent.name.trim()) { toast(t.si_errName,"err"); return; }
     if (!siCurrent.qty||siN2(siCurrent.qty)<=0) { toast(t.si_errQty,"err"); return; }
     const editId = siEditLineId;
+    // Combo product: the line is replaced by its components, the combo price shared over them (products/comboProduct.js)
+    const comboProd = !editId ? siFindProduct(siCurrent.productId) : null;
+    if (comboProd && isComboProduct(comboProd) && !isFreeLine(siCurrent)) {
+      const res = expandCombo(comboProd, siCurrent, siFindProduct);
+      if (res.error) {
+        const bn = lang === "bn";
+        toast({ missing: bn ? `কম্বোর উপাদান পাওয়া যায়নি: ${res.name}` : `Combo component not found: ${res.name}`,
+          inactive: bn ? `কম্বোর উপাদান বন্ধ করা: ${res.name}` : `Combo component is deactivated: ${res.name}`,
+          nested: bn ? `কম্বোর ভেতরে আরেকটা কম্বো রাখা যায় না: ${res.name}` : `A combo cannot contain another combo: ${res.name}`,
+          qty: t.si_errQty }[res.error], "err");
+        return;
+      }
+      setSiLines(prev=>[...prev, ...res.lines.map((l, i)=>({ ...siEmptyLine(), ...l, id:`${Date.now()}-${i}-${Math.random().toString(36).slice(2,8)}` }))]);
+      setSiEditLineId(null);
+      setSiCurrent(siEmptyCurrent());
+      setTimeout(() => (siCodeRef?.current || siNameRef.current)?.focus(), 80);
+      return;
+    }
     const entry = editId && siCurrent.batchNo !== undefined ? siCurrent : await siPickBatch(siCurrent);
     if (!entry) { setTimeout(()=>siQtyRef.current?.focus(), 80); return; }
     setSiLines(prev=>editId && prev.some(x=>x.id===editId)

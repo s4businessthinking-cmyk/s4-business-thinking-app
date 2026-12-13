@@ -46,7 +46,7 @@ export function useProductForm({ isOwner, lang, setSelOrder, setSettingsPage, sh
     customerTypes:[], unitPrices:[], multiCustomerRatesEnabled:true,
     defaultDiscount:"", reorderMin:"", reorderMax:"", reorderQty:"", reorderMode:"manual", leadTimeDays:"", safetyDays:"", preferredVendorId:"", preferredVendorName:"", rackLocation:"",
     specificationText:"", specShowInSales:false, photoUrl:"", description:"",
-    manufacturingBom: [],
+    manufacturingBom: [], isCombo: false,
   });
   const [pmSearch,setPmSearch]=useState("");
   const [pmCatFilter,setPmCatFilter]=useState("ALL");
@@ -176,6 +176,7 @@ export function useProductForm({ isOwner, lang, setSelOrder, setSettingsPage, sh
     unitPrices:Array.isArray(p.unitPrices)?p.unitPrices:[],
     multiCustomerRatesEnabled:productRatesEnabled(p),
     manufacturingBom:Array.isArray(p.manufacturingBom)?p.manufacturingBom:[],
+    isCombo:p.isCombo===true,
   });
 
   const startProductEdit = (p) => {

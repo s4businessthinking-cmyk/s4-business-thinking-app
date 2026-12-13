@@ -147,6 +147,9 @@ export function startNumberPatch(typed, counts, shop) {
  */
 export function billLineNotes(it, invoice, opts, { delivery = false, bn = false } = {}) {
   const out = [];
+  // a component of a combo product (products/comboProduct.js) always names its combo
+  const combo = String(it?.comboName || "").trim();
+  if (combo) out.push(`${bn ? "কম্বো" : "Combo"}: ${combo}`);
   const spec = String(it?.spec || "").trim();
   if (opts?.printSpecOnBill && spec) out.push(spec);
   const dn = String(it?.deliveryNoteNo || invoice?.deliveryNoteNo || "").trim();
