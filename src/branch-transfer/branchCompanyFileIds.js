@@ -43,6 +43,26 @@ export function newChildProductCopy(product, childShopId, stamp = {}) {
   };
 }
 
+/** The rows of an offlineList answer: { records } (older callers got the array itself), each unwrapped from `data`. */
+export function offlineRows(res) {
+  return (Array.isArray(res) ? res : res?.records || []).map((r) => r?.data || r).filter(Boolean);
+}
+
+/**
+ * Seeding a new branch company file: a copy of every live HQ product the file does not hold yet.
+ * res: the offlineList("products") answer. isActive(product): live (not deleted, not blank). -> [{ id, doc }]
+ */
+export function productSeedPlan(res, parentShopId, childShopId, { isActive = (p) => !!p && p.isDeleted !== true && p.deleted !== true, stamp = {} } = {}) {
+  if (!parentShopId || !childShopId || parentShopId === childShopId) return [];
+  const list = offlineRows(res);
+  const existingChild = new Set(list.filter((p) => p.shopId === childShopId).map((p) => p.id));
+  return list
+    .filter((p) => p.shopId === parentShopId && p.id && isActive(p))
+    .map((p) => newChildProductCopy(p, childShopId, stamp))
+    .filter((doc) => !existingChild.has(doc.id))
+    .map((doc) => ({ id: doc.id, doc }));
+}
+
 /** An existing branch-file copy refreshed from its HQ product, keeping the branch's opening stock, rack, cost and last purchase. */
 export function refreshedChildProduct(onChild, product, childShopId, stamp = {}) {
   const out = {

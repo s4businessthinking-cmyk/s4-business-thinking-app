@@ -4,7 +4,7 @@ import { writeCloudShop } from "../auth/firebaseAuthBridge.js";
 import { isActiveProduct } from "../app/mainAppHelpers.js";
 import { DEFAULT_BRANCH_TRANSFER_SETTINGS } from "./branchTransferDomain.js";
 import { MAIN_BRANCH } from "../reports/groupView.js";
-import { branchCompanyShopId, childCopyId, companyFileStep, newChildProductCopy } from "./branchCompanyFileIds.js";
+import { branchCompanyShopId, companyFileStep, offlineRows, productSeedPlan } from "./branchCompanyFileIds.js";
 import { ensureChildPartyCopies } from "./companyPartyLoader.js";
 import { sanitizeDocumentId } from "./branchTransferDomain.js";
 import { seedPremierBranchCoa } from "./branchCoaSeed.js";
@@ -38,7 +38,7 @@ function pickShopFields(parent) {
 async function seedPartiesFromParent(parentShopId, childShopId, collection) {
   if (!parentShopId || !childShopId || parentShopId === childShopId) return { count: 0 };
   const rows = await offlineList(collection).catch(() => []);
-  const list = (Array.isArray(rows) ? rows : rows?.records || []).map((r) => r?.data || r).filter(Boolean);
+  const list = offlineRows(rows);
   const now = new Date().toISOString();
   // Same copies the party lists make on load (companyPartyLoader): own id, mapped links, HQ rows untouched. Made as
   // part of creating the company file, as before.
@@ -52,23 +52,14 @@ async function seedPartiesFromParent(parentShopId, childShopId, collection) {
 async function seedProductsFromParent(parentShopId, childShopId) {
   if (!parentShopId || !childShopId || parentShopId === childShopId) return { count: 0 };
   const rows = await offlineList("products").catch(() => []);
-  const list = (Array.isArray(rows) ? rows : []).map((r) => r?.data || r).filter(Boolean);
-  const parentRows = list.filter((p) => p.shopId === parentShopId && isActiveProduct(p));
-  const existingChild = new Set(list.filter((p) => p.shopId === childShopId).map((p) => p.id));
-  let count = 0;
   const now = new Date().toISOString();
-  for (const p of parentRows) {
-    const id = childCopyId(childShopId, p.id);
-    if (!p.id || existingChild.has(id)) continue;
-    const doc = newChildProductCopy(p, childShopId, {
-      seededFromParentShopId: parentShopId,
-      seededAt: now,
-      updatedAt: now,
-    });
-    await offlineUpsert("products", id, doc);
-    count += 1;
-  }
-  return { count };
+  // offlineList answers { records }: reading it as an array seeded nothing, so a new branch file started with no products
+  const plan = productSeedPlan(rows, parentShopId, childShopId, {
+    isActive: isActiveProduct,
+    stamp: { seededFromParentShopId: parentShopId, seededAt: now, updatedAt: now },
+  });
+  for (const { id, doc } of plan) await offlineUpsert("products", id, doc);
+  return { count: plan.length };
 }
 
 /**
@@ -170,8 +161,7 @@ export async function listOwnerCompanyFiles(homeShopId) {
   if (!homeShopId) return [];
   const parent = await loadShopRecord(homeShopId);
   const rows = await offlineList(BT_BRANCHES).catch(() => []);
-  // offlineList answers { records } (an array only from older callers)
-  const branches = (Array.isArray(rows) ? rows : rows?.records || []).map((r) => r?.data || r).filter((b) => b?.shopId === homeShopId && b.active !== false);
+  const branches = offlineRows(rows).filter((b) => b?.shopId === homeShopId && b.active !== false);
   const files = [{
     shopId: homeShopId,
     label: parent?.companyName ? `${parent.companyName} (HQ)` : "HQ (Main)",

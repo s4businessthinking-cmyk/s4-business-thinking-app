@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BRANCH_OWN_PRODUCT_FIELDS, changedFieldsPatch, childCopyId, childPartyLinks, childPartySyncPlan, childProductSyncPlan, companyFileStep, newChildProductCopy, partyCopyCreates, refreshedChildProduct, rowsById, sourceIdIn } from "./branchCompanyFileIds.js";
+import { BRANCH_OWN_PRODUCT_FIELDS, changedFieldsPatch, childCopyId, childPartyLinks, childPartySyncPlan, childProductSyncPlan, companyFileStep, newChildProductCopy, offlineRows, partyCopyCreates, productSeedPlan, refreshedChildProduct, rowsById, sourceIdIn } from "./branchCompanyFileIds.js";
 import { mergeSharedParties } from "./companyPartyScope.js";
 import { buildChildCompanyReceiptInvoice } from "./interCompanyReceiptInvoice.js";
 import { stockMapInFile } from "./crossBranchStockQuery.js";
@@ -394,4 +394,32 @@ test("only the owner creates a branch company file; staff use one the branch alr
   assert.equal(companyFileStep({ linkedId: "hq-bf-b1", isOwner: false }), "use");
   assert.equal(companyFileStep({ hasRecord: true, isOwner: false }), "use");
   assert.equal(companyFileStep({ hasRecord: true, isOwner: true }), "use");
+});
+
+test("offlineRows reads the offlineList answer ({ records }) and the older plain array", () => {
+  const rec = (data) => ({ id: `products:${data.id}`, document_id: data.id, data });
+  assert.deepEqual(offlineRows({ ok: true, records: [rec({ id: "a" }), rec({ id: "b" })] }).map((r) => r.id), ["a", "b"]);
+  assert.deepEqual(offlineRows([{ id: "c" }]).map((r) => r.id), ["c"]);
+  assert.deepEqual(offlineRows(null), []);
+});
+
+test("a new branch file is seeded with every live HQ product from the offlineList answer, once", () => {
+  const hq = "hq", child = "hq-bf-br1";
+  const rec = (data) => ({ id: `products:${data.id}`, document_id: data.id, data });
+  const answer = { ok: true, records: [
+    rec({ id: "p1", shopId: hq, name: "Filter", openingStock: 9, averageCost: 4 }),
+    rec({ id: "p2", shopId: hq, name: "Pad" }),
+    rec({ id: "p3", shopId: hq, name: "Old", isDeleted: true }),
+    rec({ id: "x1", shopId: "other", name: "Other shop" }),
+    // p2 already copied on an earlier run
+    rec({ id: childCopyId(child, "p2"), shopId: child, name: "Pad", sourceProductId: "p2" }),
+  ] };
+  const plan = productSeedPlan(answer, hq, child, { stamp: { seededFromParentShopId: hq } });
+  assert.deepEqual(plan.map((x) => x.id), [childCopyId(child, "p1")]);
+  const doc = plan[0].doc;
+  assert.deepEqual([doc.shopId, doc.sourceProductId, doc.name, doc.openingStock, doc.averageCost, doc.seededFromParentShopId], [child, "p1", "Filter", "", 4, hq]);
+  // the caller's live test (blank products) applies; same file or no ids seeds nothing
+  assert.deepEqual(productSeedPlan(answer, hq, child, { isActive: (p) => p.name !== "Filter" && !p.isDeleted }).map((x) => x.id), []);
+  assert.deepEqual(productSeedPlan(answer, hq, hq), []);
+  assert.deepEqual(productSeedPlan(answer, "", child), []);
 });
