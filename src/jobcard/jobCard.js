@@ -35,7 +35,26 @@ export function jobSettingsOf(shop) {
     showItem: s.showItem !== false,
     terms: s.terms || "",
     defaultVat: s.defaultVat ?? "",
+    // service settings: days until the promised date of a new job (0 = left empty), and what a job must carry
+    expectedDays: Math.max(0, Math.min(365, Math.round(num(s.expectedDays)))),
+    requireTechnician: !!s.requireTechnician,
+    requireMobile: !!s.requireMobile,
   };
+}
+
+/** The promised date of a new job: `days` after the job date (yyyy-mm-dd), "" when the setting is off. */
+export function expectedDateFrom(jobDate, days) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(jobDate || ""));
+  if (!m || !(num(days) > 0)) return "";
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + Math.round(num(days)));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** What the service settings still ask of a job being saved: "technician" | "mobile" | "". */
+export function jobEntryProblem(form, settings) {
+  if (settings?.requireTechnician && !String(form?.technicianId || "").trim()) return "technician";
+  if (settings?.requireMobile && String(form?.customerMobile || "").replace(/\D/g, "").length < 6) return "mobile";
+  return "";
 }
 
 export const statusOf = (settings, key) => settings.allStatuses.find((s) => s.key === key) || { key, bn: key, en: key, color: "#64748b" };

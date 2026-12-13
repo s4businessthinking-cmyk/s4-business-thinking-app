@@ -39,3 +39,16 @@ test("jobToInvoiceSource marks services and drops VAT when not registered", () =
   assert.ok(src.items.every((i) => i.vatPerc === 0));
   assert.equal(src.invoiceType, "regular");
 });
+
+test("service settings: promised date from the job date, required technician / mobile", async () => {
+  const { expectedDateFrom, jobEntryProblem, jobSettingsOf } = await import("./jobCard.js");
+  const st = jobSettingsOf({ jobCardSettings: { expectedDays: "3", requireTechnician: true, requireMobile: true } });
+  assert.deepEqual([st.expectedDays, st.requireTechnician, st.requireMobile], [3, true, true]);
+  assert.deepEqual([jobSettingsOf({}).expectedDays, jobSettingsOf({}).requireTechnician], [0, false]);
+  assert.equal(expectedDateFrom("2026-12-30", 3), "2027-01-02");
+  assert.equal(expectedDateFrom("2026-12-30", 0), "");
+  assert.equal(jobEntryProblem({ technicianId: "", customerMobile: "0501234567" }, st), "technician");
+  assert.equal(jobEntryProblem({ technicianId: "e1", customerMobile: "12" }, st), "mobile");
+  assert.equal(jobEntryProblem({ technicianId: "e1", customerMobile: "050 123 4567" }, st), "");
+  assert.equal(jobEntryProblem({}, jobSettingsOf({})), "");
+});

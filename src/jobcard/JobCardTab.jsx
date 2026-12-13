@@ -12,7 +12,7 @@ import { generateStatementHTML } from "../print/printDesign.js";
 import { logAudit } from "../utils/auditLog.js";
 import { taxSettingsOf } from "../reports/taxDomain.js";
 import ProductPicker from "../components/ProductPicker.jsx";
-import { jobSettingsOf, statusOf, isClosed, jobTotals, warrantyUntil, jobToInvoiceSource, r2, DEFAULT_STATUSES, DEFAULT_WARRANTIES } from "./jobCard.js";
+import { jobSettingsOf, statusOf, isClosed, jobTotals, warrantyUntil, jobToInvoiceSource, r2, DEFAULT_STATUSES, DEFAULT_WARRANTIES, expectedDateFrom, jobEntryProblem } from "./jobCard.js";
 import { buildJobReport, jobReportFileName, jobReportRows, serviceIssues } from "./jobReport.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { csvText } from "../reports/vatExport.js";
@@ -29,9 +29,9 @@ const ACCENT = "#c2410c";
 const emptyForm = (settings) => {
   const w = settings.warranties.find((x) => x.id === settings.defaultWarrantyId) || settings.warranties[0] || { id: "", name: "", days: 0 };
   return {
-    jobDate: entryDay(), customerId: "", customerName: "", customerMobile: "", customerAddress: "", customerTrn: "",
+    jobDate: entryDay(), expectedDate: expectedDateFrom(entryDay(), settings.expectedDays), customerId: "", customerName: "", customerMobile: "", customerAddress: "", customerTrn: "",
     vehicleNo: "", vehicleModel: "", odometer: "", itemDesc: "", serialNo: "", complaint: "", diagnosis: "",
-    technicianId: "", expectedDate: "", warrantyId: w.id, note: "", services: [], parts: [],
+    technicianId: "", warrantyId: w.id, note: "", services: [], parts: [],
   };
 };
 
@@ -134,6 +134,9 @@ export default function JobCardTab({ lang = "en", shopId, user, profile, isOwner
     if (!form.customerName.trim()) { toast?.(L("কাস্টমারের নাম লিখুন", "Enter the customer name"), "err"); return; }
     if (!form.complaint.trim() && !form.services.length && !form.parts.length) { toast?.(L("সমস্যা / কাজের বিবরণ লিখুন", "Describe the complaint or the work"), "err"); return; }
     if (form.services.some((s) => !s.name.trim())) { toast?.(L("প্রতিটি সার্ভিসের নাম দিন", "Every service needs a name"), "err"); return; }
+    const missing = jobEntryProblem(form, settings);
+    if (missing === "technician") { toast?.(L("টেকনিশিয়ান বাছুন (সার্ভিস সেটিংসে বাধ্যতামূলক)", "Pick the technician (required in the service settings)"), "err"); return; }
+    if (missing === "mobile") { toast?.(L("কাস্টমারের মোবাইল নম্বর দিন (সার্ভিস সেটিংসে বাধ্যতামূলক)", "Enter the customer's mobile number (required in the service settings)"), "err"); return; }
     setSaving(true);
     const nowIso = new Date().toISOString();
     const w = settings.warranties.find((x) => x.id === form.warrantyId);
@@ -297,6 +300,7 @@ export default function JobCardTab({ lang = "en", shopId, user, profile, isOwner
       warranties: settings.warranties.map((w) => ({ ...w, days: String(w.days ?? 0) })),
       statuses: settings.statuses.map((s) => ({ ...s })),
       defaultWarrantyId: settings.defaultWarrantyId, showVehicle: settings.showVehicle, showItem: settings.showItem, terms: settings.terms, defaultVat: settings.defaultVat === "" ? "" : String(settings.defaultVat),
+      expectedDays: settings.expectedDays ? String(settings.expectedDays) : "", requireTechnician: settings.requireTechnician, requireMobile: settings.requireMobile,
     });
     setSection("settings");
   };
@@ -316,6 +320,7 @@ export default function JobCardTab({ lang = "en", shopId, user, profile, isOwner
         warranties: sDraft.warranties.filter((w) => String(w.name || "").trim()).map((w) => ({ id: w.id, name: w.name.trim(), days: Math.max(0, Math.round(n(w.days))) })),
         statuses: sDraft.statuses.map((s) => ({ key: s.key, en: String(s.en || s.bn).trim(), bn: String(s.bn || s.en).trim(), color: s.color || "#64748b", ...(s.done ? { done: true } : {}) })),
         defaultWarrantyId: sDraft.defaultWarrantyId, showVehicle: !!sDraft.showVehicle, showItem: !!sDraft.showItem, terms: sDraft.terms.trim(), defaultVat: sDraft.defaultVat === "" ? "" : n(sDraft.defaultVat),
+        expectedDays: Math.max(0, Math.min(365, Math.round(n(sDraft.expectedDays)))), requireTechnician: !!sDraft.requireTechnician, requireMobile: !!sDraft.requireMobile,
       };
       const updated = await saveShopRecord(shopId, { jobCardSettings });
       onShopUpdated?.(updated);
@@ -749,6 +754,9 @@ export default function JobCardTab({ lang = "en", shopId, user, profile, isOwner
             <div className="si-panel-body"style={{ gap: 6 }}>
               <label className="pm-check"><input type="checkbox"checked={!!sDraft.showVehicle} onChange={(e) => sSet("showVehicle", e.target.checked)} /> {L("গাড়ির তথ্য (নং, মডেল, কিমি)", "Vehicle details (no, model, KM)")}</label>
               <label className="pm-check"><input type="checkbox"checked={!!sDraft.showItem} onChange={(e) => sSet("showItem", e.target.checked)} /> {L("জিনিস / যন্ত্র ও সিরিয়াল নং", "Item / device and serial no")}</label>
+              <label className="pm-check"><input type="checkbox" checked={!!sDraft.requireTechnician} onChange={(e) => sSet("requireTechnician", e.target.checked)} /> {L("টেকনিশিয়ান ছাড়া জব সেভ হবে না", "A job cannot be saved without a technician")}</label>
+              <label className="pm-check"><input type="checkbox" checked={!!sDraft.requireMobile} onChange={(e) => sSet("requireMobile", e.target.checked)} /> {L("কাস্টমারের মোবাইল ছাড়া জব সেভ হবে না", "A job cannot be saved without the customer's mobile")}</label>
+              {fField(L("নতুন জবের ডেলিভারির তারিখ: জবের তারিখ + কত দিন (খালি = নিজে দেবেন)", "Promised date of a new job: job date + days (empty = typed by hand)"), <input className="pm-input" aria-label="Expected days" inputMode="numeric" style={{ width: 100 }} placeholder="0" value={sDraft.expectedDays} onChange={(e) => sSet("expectedDays", e.target.value)} />)}
               {fField(L("সার্ভিসের ডিফল্ট VAT %", "Default VAT % for services"), <input className="pm-input"inputMode="decimal"style={{ width: 100 }} placeholder={taxRegistered ? String(taxCfg.rate ?? 5) : "0"} value={sDraft.defaultVat} onChange={(e) => sSet("defaultVat", e.target.value)} />)}
               {fField(L("জব কার্ডে শর্তাবলী (প্রিন্টে আসবে)", "Terms on the job card (printed)"), <textarea className="pm-input"rows={3} style={{ height: 70 }} value={sDraft.terms} onChange={(e) => sSet("terms", e.target.value)} placeholder={L("যেমন: ৩০ দিনের মধ্যে না নিলে দোকান দায়ী নয়", "e.g. Items not collected within 30 days are at owner's risk")} />)}
             </div>
