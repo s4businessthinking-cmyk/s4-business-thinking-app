@@ -41,7 +41,7 @@ function rowOf(kind, v) {
  * -> { rows (newest first), kpi: { [type]: { count, amount } }, total: { count, amount }, cancelled }
  */
 export function buildVoucherRegister(data, opts = {}) {
-  const { shopId = "", userId = "", isOwner = false, include = {}, from = "", to = "", type = "", status = "active", query = "" } = opts;
+  const { shopId = "", userId = "", isOwner = false, include = {}, from = "", to = "", type = "", status = "active", query = "", amountMin = "", amountMax = "" } = opts;
   const mineShop = (v) => v && !v.isDeleted && !v.deleted && (!shopId || !v.shopId || v.shopId === shopId);
   const all = [
     ...(data?.accountVouchers || []).filter((v) => mineShop(v) && include[v.voucherType] && (isOwner || v.createdBy === userId)).map((v) => rowOf(v.voucherType, v)),
@@ -49,7 +49,11 @@ export function buildVoucherRegister(data, opts = {}) {
     ...(include.payment ? (data?.payments || []).filter(mineShop).map((v) => rowOf("payment", v)) : []),
   ];
   const q = lc(query);
+  // amount range: an empty or unreadable box is no limit; both ends count
+  const lim = (v) => { const t = String(v ?? "").replace(/,/g, "").trim(); return t !== "" && Number.isFinite(Number(t)) ? Number(t) : null; };
+  const lo = lim(amountMin), hi = lim(amountMax);
   const inPeriod = all.filter((r) => (!from || r.date >= from) && (!to || r.date <= to) && (!type || r.kind === type)
+    && (lo == null || r.amount >= lo - 0.005) && (hi == null || r.amount <= hi + 0.005)
     && (!q || [r.no, r.particulars, r.party, r.narration, r.ref, r.user].some((v) => lc(v).includes(q))));
   const rows = inPeriod.filter((r) => (status === "all" ? true : status === "cancelled" ? r.cancelled : !r.cancelled))
     .sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true }));

@@ -29,6 +29,8 @@ export default function VoucherRegister({
   const [type, setType] = useState("");
   const [status, setStatus] = useState("active");
   const [query, setQuery] = useState("");
+  const [amountMin, setAmountMin] = useState("");
+  const [amountMax, setAmountMax] = useState("");
   const [moneyDocs, setMoneyDocs] = useState({ receipts: [], payments: [] });
   const [tick, setTick] = useState(0);
 
@@ -51,8 +53,8 @@ export default function VoucherRegister({
   const badRange = !!(from && to && from > to);
   const reg = useMemo(() => buildVoucherRegister(
     { accountVouchers: journalRows, receipts: moneyDocs.receipts, payments: moneyDocs.payments },
-    { shopId, userId: user?.uid || "", isOwner, include, from: badRange ? "9999" : from, to, type, status, query },
-  ), [journalRows, moneyDocs, shopId, user?.uid, isOwner, include, from, to, type, status, query, badRange]);
+    { shopId, userId: user?.uid || "", isOwner, include, from: badRange ? "9999" : from, to, type, status, query, amountMin, amountMax },
+  ), [journalRows, moneyDocs, shopId, user?.uid, isOwner, include, from, to, type, status, query, amountMin, amountMax, badRange]);
 
   const typeLabel = (r) => (r.refund ? (r.kind === "receipt" ? L("কাস্টমারকে রিফান্ড", "Refund to customer") : L("সাপ্লায়ার থেকে রিফান্ড", "Refund from supplier")) : L(...TYPE_LABEL[r.kind]));
   const methodLabel = (m) => (METHOD_LABEL[m] ? L(...METHOD_LABEL[m]) : m || "");
@@ -112,6 +114,8 @@ export default function VoucherRegister({
           {types.map((t) => <button key={t} type="button" className={`pm-btn-secondary${type === t ? " is-active" : ""}`} onClick={() => setType(t)}>{L(...TYPE_LABEL[t])}</button>)}
         </div>
         <input className="pm-input" style={{ width: mobile ? "100%" : 240 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={L("নং, খাত, পার্টি, বিবরণ, রেফারেন্স / চেক নং", "No, account, party, narration, ref / cheque no")} />
+        <input className="pm-input" style={{ width: mobile ? "48%" : 110, textAlign: "right" }} inputMode="decimal" aria-label="Amount from" value={amountMin} onChange={(e) => setAmountMin(e.target.value)} placeholder={L("অঙ্ক থেকে", "Amount from")} />
+        <input className="pm-input" style={{ width: mobile ? "48%" : 110, textAlign: "right" }} inputMode="decimal" aria-label="Amount to" value={amountMax} onChange={(e) => setAmountMax(e.target.value)} placeholder={L("অঙ্ক পর্যন্ত", "Amount to")} />
         <select className="pm-input" style={{ width: mobile ? "100%" : 150 }} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="active">{L("চালু ভাউচার", "Active")}</option>
           <option value="cancelled">{L("বাতিল", "Cancelled")}</option>

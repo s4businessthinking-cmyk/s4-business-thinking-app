@@ -68,3 +68,15 @@ test("CSV rows and file name", () => {
   assert.equal(registerFileName("journal", "2026-11-01", "2026-11-30"), "voucher-register-journal-2026-11-01-2026-11-30.csv");
   assert.equal(registerFileName("", "", ""), "voucher-register-all-start-today.csv");
 });
+
+test("amount range: both ends count, an empty or unreadable box is no limit, totals follow the filter", () => {
+  const nos = (opts) => buildVoucherRegister(data, { ...NOV, ...opts }).rows.map((r) => r.no);
+  assert.deepEqual(nos({ amountMin: "200", amountMax: "500" }), ["PV-1", "RV-1", "JV-1"]);
+  assert.deepEqual(nos({ amountMin: "280" }), ["RV-1", "CV-1", "JV-1"]);
+  assert.deepEqual(nos({ amountMax: "95" }), ["PV-2", "RV-2"]);
+  assert.deepEqual(nos({ amountMin: "1,000" }), ["CV-1"]);
+  assert.equal(nos({ amountMin: "", amountMax: "abc" }).length, 6);
+  assert.deepEqual(nos({ amountMin: "600", amountMax: "500" }), []);
+  const reg = buildVoucherRegister(data, { ...NOV, amountMin: "200", amountMax: "500" });
+  assert.deepEqual([reg.total.count, reg.total.amount], [3, 980]);
+});
