@@ -29,3 +29,19 @@ export function pricingPatchFromLanding(prod, netCost) {
   }
   return out;
 }
+
+/**
+ * The other way round, for a shop where a purchase must not change the selling price (Options): the price stays and
+ * the product's margin is restated against the new landing cost, so Product Master still adds up.
+ * Nothing to do for a product priced without a margin.
+ */
+export function marginPatchKeepingPrice(prod, netCost) {
+  const lc = parseFloat(netCost);
+  const n = (v) => parseFloat(v) || 0;
+  const ve = n(prod.vatExclusive);
+  if (!(lc > 0) || !(ve > 0) || !(n(prod.marginPerc) > 0 || n(prod.marginAmount) > 0)) return {};
+  const ma = parseFloat((ve - lc).toFixed(4));
+  const out = { marginAmount: ma > 0 ? String(ma) : "" };
+  if (n(prod.marginPerc) > 0) out.marginPerc = ma > 0 ? String(parseFloat(((ma / lc) * 100).toFixed(4))) : "";
+  return out;
+}

@@ -114,7 +114,7 @@ export function siEmptyForm() {
     invoiceType:loadPrintSettings().defaultBillType==="regular" ? "regular" : "tax",
     invoiceDate:siToday(),
     customerId:"", customerName:"", customerMobile:"", customerAddress:"", customerTrn:"", customerType:"",
-    paymentMethod:"cash", amountPaid:"", cashPartial:false, paymentBank:"",
+    paymentMethod:"cash", paymentModeName:"", amountPaid:"", cashPartial:false, paymentBank:"",
     applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"",
     deliveryNoteNo:"", vehicleNo:"",
     note:"",

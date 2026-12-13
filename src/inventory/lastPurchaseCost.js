@@ -10,7 +10,8 @@ export function lineNetCost(it) {
   const qty = Number(it?.qty) || 0;
   const lineTotal = Number(it?.lineTotal);
   if (qty > 0 && Number.isFinite(lineTotal) && lineTotal > 0) {
-    const net = (lineTotal - (Number(it.taxAmt) || 0)) / qty / factor;
+    // + the line's share of the bill's freight when the bill was saved with freight in cost (settings/optionRules.js)
+    const net = (lineTotal - (Number(it.taxAmt) || 0) + Math.max(0, Number(it.landedExtra) || 0)) / qty / factor;
     if (net > 0) return Math.round(net * 10000) / 10000;
   }
   const unit = parseFloat(it?.unitCost);

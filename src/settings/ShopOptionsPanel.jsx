@@ -1,8 +1,51 @@
 import { useEffect, useState } from "react";
 import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
+import { MAX_PAY_MODES, PAY_MODE_BASES, ROUND_MODES, ROUND_STEPS, normalizePaymentModes } from "./optionRules.js";
 
 // Settings -> Options (owner only): the shop's on / off switches from shopOptions.js, each saved on the shop record.
 const OPTION_ROWS = [
+  {
+    key: "salePriceVatInclusive",
+    bn: "বিক্রয় মূল্য VAT সহ লেখা হবে",
+    en: "Selling price is entered VAT inclusive",
+    noteBn: "চালু করলে সেলস ইনভয়েস / কোটেশন / সেলস অর্ডারের (ট্যাক্স ইনভয়েস) Rate ঘরে VAT সহ দাম দেখায় ও লেখা যায় ('Rate [Incl]')। লাইনে VAT ছাড়া রেটই সেভ হয়, তাই মোট, প্রিন্ট আর VAT রিপোর্ট বদলায় না - ১০.০০ লিখলে কাস্টমার ১০.০০-ই দেয়। বন্ধ থাকলে (আগের মতো) Rate ঘর VAT ছাড়া দাম। ডেস্কটপ বিল ফর্মে খাটে।",
+    noteEn: "On: the Rate box of a sales invoice / quotation / sales order (tax invoice) shows and takes the price with VAT ('Rate [Incl]'). The line still saves the rate without VAT, so totals, print and the VAT reports do not change - type 10.00 and the customer pays 10.00. Off (as before): the Rate box is the price without VAT. Applies to the desktop bill form.",
+  },
+  {
+    key: "purchaseUpdatesSalePrice",
+    bn: "ক্রয় বিলে লেখা Sale Price দিয়ে প্রোডাক্টের বিক্রয় মূল্য বদলাবে",
+    en: "A purchase can update the product's selling price",
+    noteBn: "চালু থাকলে (আগের মতো) পারচেজ বিলের লাইনে Sale Price লিখলে সেভের পর প্রোডাক্টের বিক্রয় মূল্য সেটা হয়ে যায়। বন্ধ করলে ক্রয় বিলের Sale Price ঘর বন্ধ থাকে আর প্রোডাক্টের দাম শুধু প্রোডাক্ট মাস্টার থেকে বদলায়। খরচ (Landing / Last cost) আগের মতোই আপডেট হয়।",
+    noteEn: "On (as before): a Sale Price typed on a purchase line becomes the product's selling price when the bill is saved. Off: the Sale Price box on the purchase bill is disabled and the price changes only in Product Master. The cost (landing / last cost) is still updated.",
+  },
+  {
+    key: "freightToCost",
+    bn: "ভাড়া / খরচ ক্রয়মূল্যে যোগ হবে",
+    en: "Add freight and expenses to the purchase cost",
+    noteBn: "চালু করলে পারচেজ বিলের 'Adj.' ঘরে যোগ করা অঙ্ক (ভাড়া, লোডিং ...) লাইনগুলোর মধ্যে তাদের মূল্য অনুযায়ী ভাগ হয়ে প্রোডাক্টের খরচে ধরা হয়: Landing / Last cost, গড় খরচ, FIFO, স্টকের মূল্য আর বিক্রয়ের খরচ। শুধু যোগ করা অঙ্ক ধরা হয় (বিয়োগ নয়), ফ্রি লাইন ভাগ পায় না। শুধু এই সুইচ চালু অবস্থায় সেভ করা বিলে খাটে - আগের বিল বদলায় না।",
+    noteEn: "On: an amount added in the purchase bill's 'Adj.' box (freight, loading ...) is shared over the lines by their value and counted in the product cost: landing / last cost, average cost, FIFO, stock value and cost of sales. Only an added amount counts (not a deduction); free lines take no share. It applies to bills saved while the switch is on - earlier bills do not change.",
+  },
+  {
+    key: "roundOffStep", type: "choice", choices: ROUND_STEPS,
+    bn: "রাউন্ড অফ: কত-তে মিলবে",
+    en: "Round off: round the total to",
+    noteBn: "সেলস বিলের Round ঘরের 'Auto' বোতাম মোটকে এই ধাপে মেলায় (১ = পূর্ণ সংখ্যা, ০.২৫ = ২৫ ফিলস ...)। ডিফল্ট ১, আগের মতো। হাতে লেখা রাউন্ড অফ বদলায় না।",
+    noteEn: "The 'Auto' button of the sales bill's Round box rounds the total to this step (1 = whole number, 0.25 = 25 fils ...). Default 1, as before. A round-off typed by hand is not changed.",
+  },
+  {
+    key: "roundOffMode", type: "choice", choices: ROUND_MODES, choiceBn: { nearest: "নিকটতম", up: "সবসময় উপরে", down: "সবসময় নিচে" }, choiceEn: { nearest: "Nearest", up: "Always up", down: "Always down" },
+    bn: "রাউন্ড অফ: কোন দিকে",
+    en: "Round off: direction",
+    noteBn: "'Auto' বোতাম নিকটতম ধাপে, সবসময় উপরে, না সবসময় নিচে মেলাবে। ডিফল্ট নিকটতম, আগের মতো।",
+    noteEn: "Whether 'Auto' rounds to the nearest step, always up or always down. Default nearest, as before.",
+  },
+  {
+    key: "paymentModes", type: "payModes",
+    bn: "নিজের পেমেন্ট মোড",
+    en: "Your own payment modes",
+    noteBn: "সেলস বিলের Pay Mode তালিকায় নিজের নাম যোগ করুন (যেমন Tabby, bKash, Careem Pay)। প্রতিটার জন্য বলুন টাকা কীভাবে আসে: নগদ, ব্যাংক না কার্ড - হিসাবে সেটা সেই খাতেই যায়, বিলে আর প্রিন্টে আপনার দেওয়া নাম দেখায়। সর্বোচ্চ ১২টা। মোড মুছলে আগের বিলে নাম থেকে যায়।",
+    noteEn: "Add your own names to the sales bill's Pay Mode list (e.g. Tabby, bKash, Careem Pay). For each say how the money arrives: cash, bank or card - the books post it there, and the bill and its print show your name. At most 12. Removing a mode leaves the name on earlier bills.",
+  },
   {
     key: "warnAboveMrp",
     bn: "MRP-র বেশি দামে বিক্রি হলে সতর্ক করুন",
@@ -66,7 +109,8 @@ export default function ShopOptionsPanel({ lang = "bn", th, s, shop, onSave, toa
   const save = async () => {
     setBusy(true);
     try {
-      await onSave(draft);
+      // blank, repeated and built-in names are dropped before saving
+      await onSave({ ...draft, paymentModes: normalizePaymentModes(draft.paymentModes) });
       toast?.(L("অপশন সেভ হয়েছে", "Options saved"));
     } catch (e) {
       toast?.(e?.message || String(e), "err");
@@ -77,7 +121,38 @@ export default function ShopOptionsPanel({ lang = "bn", th, s, shop, onSave, toa
 
   return (
     <div>
-      {OPTION_ROWS.map((row) => (
+      {OPTION_ROWS.map((row) => (row.type ? (
+        <div key={row.key} style={{ ...s.card, marginBottom: 12 }}>
+          <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: th.txtPrimary }}>{L(row.bn, row.en)}</span>
+          <span style={{ display: "block", fontSize: 12, color: "#71717a", marginTop: 4, lineHeight: 1.5 }}>{L(row.noteBn, row.noteEn)}</span>
+          {row.type === "choice" && (
+            <select aria-label={row.en} value={draft[row.key]} onChange={(e) => setDraft((d) => ({ ...d, [row.key]: e.target.value }))}
+              style={{ marginTop: 8, padding: "6px 8px", borderRadius: 6, border: `1px solid ${th.borderMid}`, background: th.bgInp, color: th.txtPrimary, fontSize: 13 }}>
+              {row.choices.map((c) => <option key={c} value={c}>{row.choiceEn ? L(row.choiceBn[c], row.choiceEn[c]) : c}{c === SHOP_OPTION_DEFAULTS[row.key] ? ` (${L("আগের মতো", "as before")})` : ""}</option>)}
+            </select>
+          )}
+          {row.type === "payModes" && (
+            <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+              {draft.paymentModes.map((m, i) => (
+                <div key={i} style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <input aria-label={L("মোডের নাম", "Mode name")} value={m.name} maxLength={30} placeholder={L("নাম, যেমন Tabby", "Name, e.g. Tabby")}
+                    onChange={(e) => setDraft((d) => ({ ...d, paymentModes: d.paymentModes.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) }))}
+                    style={{ flex: "1 1 160px", padding: "6px 8px", borderRadius: 6, border: `1px solid ${th.borderMid}`, background: th.bgInp, color: th.txtPrimary, fontSize: 13 }} />
+                  <select aria-label={L("টাকা কীভাবে আসে", "How the money arrives")} value={m.as}
+                    onChange={(e) => setDraft((d) => ({ ...d, paymentModes: d.paymentModes.map((x, j) => (j === i ? { ...x, as: e.target.value } : x)) }))}
+                    style={{ padding: "6px 8px", borderRadius: 6, border: `1px solid ${th.borderMid}`, background: th.bgInp, color: th.txtPrimary, fontSize: 13 }}>
+                    {PAY_MODE_BASES.map((b) => <option key={b} value={b}>{{ cash: L("নগদ হিসেবে", "As cash"), bank: L("ব্যাংক হিসেবে", "As bank transfer"), card: L("কার্ড হিসেবে", "As card") }[b]}</option>)}
+                  </select>
+                  <button type="button" style={s.addCoBtn} onClick={() => setDraft((d) => ({ ...d, paymentModes: d.paymentModes.filter((_, j) => j !== i) }))}>{L("মুছুন", "Remove")}</button>
+                </div>
+              ))}
+              {draft.paymentModes.length < MAX_PAY_MODES && (
+                <div><button type="button" style={s.addCoBtn} onClick={() => setDraft((d) => ({ ...d, paymentModes: [...d.paymentModes, { name: "", as: "bank" }] }))}>+ {L("মোড যোগ করুন", "Add a mode")}</button></div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
         <div key={row.key} style={{ ...s.card, marginBottom: 12 }}>
           <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
             <input type="checkbox" checked={!!draft[row.key]} onChange={(e) => setDraft((d) => ({ ...d, [row.key]: e.target.checked }))} style={{ marginTop: 3, width: 18, height: 18 }} />
@@ -90,7 +165,7 @@ export default function ShopOptionsPanel({ lang = "bn", th, s, shop, onSave, toa
             </span>
           </label>
         </div>
-      ))}
+      )))}
       <div style={{ display: "flex", gap: 8 }}>
         <button type="button" style={{ ...s.sendBtn, opacity: busy || !dirty ? 0.6 : 1 }} disabled={busy || !dirty} onClick={save}>{busy ? L("সেভ হচ্ছে…", "Saving…") : L("সেভ করুন", "Save")}</button>
         {dirty && <button type="button" style={s.addCoBtn} disabled={busy} onClick={() => setDraft(saved)}>{L("বাতিল", "Discard")}</button>}

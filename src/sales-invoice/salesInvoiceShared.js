@@ -272,7 +272,8 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const { sub, lineDisc, vat, grand, billDisc, adjustment, roundOff, loyaltyRedeem } = siCalcTotals(invoice.items||[], effectiveTax, siInvoiceExtras(invoice));
   const balance = grand - (invoice.amountPaid||0);
   const paidAmt = siN2(invoice.amountPaid);
-  const payLabel = SI_PAY[invoice.paymentMethod]?.[lang] || invoice.paymentMethod || "";
+  // the shop's own payment mode (Options) is printed by its name
+  const payLabel = String(invoice.paymentModeName || "").trim() || SI_PAY[invoice.paymentMethod]?.[lang] || invoice.paymentMethod || "";
   const moneyTxt = (n, sign="") => {
     const v = siN2(n);
     if (sign === "-") return `- ${siFmt2(Math.abs(v))}`;

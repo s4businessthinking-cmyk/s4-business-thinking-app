@@ -3,6 +3,7 @@ import { itemBaseQty } from "../inventory/unitConversion.js";
 import { n, dayOf } from "./reportFilters.js";
 import { adjustmentDay } from "../inventory/stockMovements.js";
 import { hasConvertCost } from "../returns/stockConvert.js";
+import { lineLandedNet } from "../settings/optionRules.js";
 
 // Weighted average purchase cost per base unit up to a date: opening stock at its rate plus every confirmed purchase (VAT excluded), minus purchase returns.
 // adjustments: pieces put in by a loosening / bundling saved with its cost split count like a purchase at that cost.
@@ -20,7 +21,8 @@ export function averageCosts(products, purchases, upTo, purchaseReturns = [], ad
       if (!it?.productId || !acc.has(it.productId)) return;
       const q = itemBaseQty(it, productById.get(it.productId));
       if (q <= 0) return;
-      const net = n(it.lineTotal) - n(it.taxAmt);
+      // with its share of the bill's freight when the bill was saved that way (Options: freight in purchase cost)
+      const net = lineLandedNet(it);
       const a = acc.get(it.productId);
       a.qty += q;
       a.value += net > 0 ? net : 0;

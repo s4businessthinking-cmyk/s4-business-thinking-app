@@ -10,7 +10,7 @@ import { applyBackorderToOrder, backorderItemsFromShortage, differenceLines, doc
 import { orderIsReleased, releaseBlockReason } from "./poApproval.js";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { piCalcLine, piCalcTotals } from "./purchaseShared.js";
-import { pricingPatchFromLanding } from "../product-master/pricingFromLanding.js";
+import { pricingPatchFromLanding, marginPatchKeepingPrice } from "../product-master/pricingFromLanding.js";
 import { unitFactorFor } from "../inventory/unitConversion";
 import { savedAverageCost } from "../reports/averageCost.js";
 import { livePurchasesOf, liveReturnsOf } from "../reports/reportFilters.js";
@@ -23,6 +23,8 @@ import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 import { findPiDuplicates, piDuplicateHeaderKey, piSaveDuplicate } from "./piDuplicate.js";
 import { creditControlCheck } from "../shared/creditControl.js";
 import { freeLinePriced, isFreeLine } from "../shared/freeLine.js";
+import { shopOptionsOf } from "../settings/shopOptions.js";
+import { landedShares, lineLandedNet } from "../settings/optionRules.js";
 
 function unmatchedPurchaseNames(items) {
   return (items || []).filter((it) => !it?.productId && !it?.isService && String(it?.name || "").trim()).map((it) => it.name.trim());
@@ -69,6 +71,8 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     const baseLines = valid.map(it=>lineToBase(it, rate));
     const builtItems=baseLines.map((it,idx)=>{ const { disc, tax, total }=piCalcLine(it); return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:piN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(it.productId ? products.find(p=>p.id===it.productId) : null, it.unit), unitCost:piN2(it.unitCost), ...(isFreeLine(it)?{ free:true }:{}), discountPerc:piN2(it.discountPerc), ...(piN2(it.discountFlat)>0?{ discountFlat:piN2(it.discountFlat) }:{}), discountAmt:parseFloat(piFmt2(disc)), taxPerc:piN2(it.taxPerc), taxAmt:parseFloat(piFmt2(tax)), lineTotal:parseFloat(piFmt2(total)), salePrice:piN2(it.salePrice)||null,
       ...(foreign?{ fcUnitCost:piN2(valid[idx].unitCost), ...(piN2(valid[idx].discountFlat)>0?{ fcDiscountFlat:piN2(valid[idx].discountFlat) }:{}) }:{}), ...(it.batchNo?{ batchNo:it.batchNo, batchReasons:it.batchReasons||[], ...(it.expiryDate?{ expiryDate:String(it.expiryDate).slice(0,10) }:{}) }:{}), ...(splitSerials(it.serialNo).length?{ serialNo:splitSerials(it.serialNo).join(", ") }:{}) }; });
+    // Options: freight in purchase cost - an added adjustment is shared over the lines (shop currency) and counted in their cost
+    if (shopOptionsOf(shop).freightToCost) landedShares(builtItems, piN2(piForm.adjustment) * rate).forEach((share, i) => { if (share > 0) builtItems[i].landedExtra = share; });
     // Adjustment (+/-) is typed in the bill's currency, like the lines
     const adjFc = piN2(piForm.adjustment);
     const { sub, disc, tax, grand } = piCalcTotals(baseLines, { adjustment: adjFc * rate });
@@ -347,7 +351,7 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
         if (prod.lastPurchaseDate && billDay < String(prod.lastPurchaseDate).slice(0, 10)) continue;
         const factor = Number(it.unitFactor) > 0 ? Number(it.unitFactor) : 1;
         const qty = Number(it.qty) || 0;
-        const netCost = qty > 0 ? (Number(it.lineTotal) - Number(it.taxAmt || 0)) / qty / factor : Number(it.unitCost) / factor;
+        const netCost = qty > 0 ? lineLandedNet(it) / qty / factor : Number(it.unitCost) / factor;
         const patch = {
           lastPurchaseVendorId: payload.vendorId || "",
           lastPurchaseVendorName: payload.vendorName || "",
@@ -361,13 +365,15 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
           if (costChanged) {
             patch.landingCost = lcStr;
             patch.lastPurchaseCost = lcStr;
-            Object.assign(patch, pricingPatchFromLanding(prod, netCost));
+            // Options: with price updates from purchases off, the price stays and the margin is restated instead
+            Object.assign(patch, shopOptionsOf(shop).purchaseUpdatesSalePrice ? pricingPatchFromLanding(prod, netCost) : marginPatchKeepingPrice(prod, netCost));
           } else if (!lastDay || billDay >= lastDay) {
             patch.lastPurchaseCost = lcStr;
           }
         }
         const sale = Number(it.salePrice) || 0;
-        if (sale > 0 && factor === 1) {
+        // Options: the owner can stop a purchase from changing the product's selling price
+        if (sale > 0 && factor === 1 && shopOptionsOf(shop).purchaseUpdatesSalePrice) {
           const priceKey = prod.vatInclusive ? "vatInclusive" : prod.mrp ? "mrp" : prod.vatExclusive ? "vatExclusive" : "vatInclusive";
           if (Math.abs(sale - (Number(prod[priceKey]) || 0)) > 0.0001) patch[priceKey] = String(sale);
         }

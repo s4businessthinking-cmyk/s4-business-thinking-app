@@ -83,3 +83,11 @@ test("system words are no longer capitalised on save, and old capitalised values
   assert.deepEqual(budgetLinesOf({ budgets: [{ id: "b", fyStart: "2026-04-01", key: "EXP:RENT", kind: "EXPENSE", amounts: [10] }] }, "2026-04-01").map((l) => [l.key, l.kind]), [["exp:rent", "expense"]]);
   assert.equal(postedInterest([{ id: "v", source: "overdueInterest", interestSide: "CUSTOMER", voucherDate: "2026-10-31", lines: [{ billId: "SI-1", interestTo: "2026-10-31" }] }], { side: "customer" }).get("SI-1"), "2026-10-31");
 });
+
+test("the shop's own payment mode prints by its name and is saved as typed; without one the built-in label prints", () => {
+  const en = { ...shop, invoiceArabic: "en" };
+  assert.match(html(en, { ...bill, paymentMethod: "card", paymentModeName: "Tabby" }), />Tabby</);
+  assert.doesNotMatch(html(en, { ...bill, paymentMethod: "card" }), /Tabby/);
+  assert.match(html(en, { ...bill, paymentMethod: "card" }), />Card</);
+  assert.equal(capsSavedText({ paymentModeName: "Tabby", customerName: "Al Noor" }).paymentModeName, "Tabby");
+});

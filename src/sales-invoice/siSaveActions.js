@@ -25,6 +25,7 @@ import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from 
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { belowCostAction, belowCostLines, stampSaleCosts } from "../reports/saleCost.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
+import { ownPayMode } from "../settings/optionRules.js";
 import { freeLinePriced, isFreeLine } from "../shared/freeLine.js";
 import { aboveMrpLines, belowReorderLines, duplicateProductLines } from "./billWarnings.js";
 
@@ -242,7 +243,9 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     const trim = (v) => String(v ?? "").trim();
     const fromDn = !isQuote && !isDelivery && sourceQuote && (sourceQuote.docKind === "delivery" || sourceQuote.invoiceType === "delivery");
     const billLocPick = trim(siForm.locationId) || (fromDn ? trim(sourceQuote.locationId) : "");
-    const built = { ...quoteFields, ...(isQuote ? {} : billLocationFields(billLocPick, billLocationsOf(shop), { prior: priorDoc })), shopId, invoiceNo:invoiceNoOverride ?? siInvoiceNo, invoiceType:docType, invoiceDate:siForm.invoiceDate, customerId:siForm.customerId||null, customerCode:siForm.customerId?((customers||[]).find(c=>c.id===siForm.customerId)?.customerCode||""):"", customerName:siForm.customerName.trim(), customerMobile:siForm.customerMobile.trim(), customerAddress:siForm.customerAddress.trim(), customerTrn:siForm.customerTrn.trim(), items:builtItems, subtotal:parseFloat(siFmt2(sub)), totalDiscount:parseFloat(siFmt2(disc)), totalVat:parseFloat(siFmt2(vat)), grandTotal:parseFloat(siFmt2(grand)), paymentMethod, cashPartial, amountPaid:parseFloat(siFmt2(paid)), balanceDue:parseFloat(siFmt2(bal)), status:derivedStatus, ...(!isDelivery && !isQuote ? invoicePaymentBankField(paymentMethod, shop, paid, siForm.paymentBank) : {}), deliveryNoteNo:siForm.deliveryNoteNo.trim(), vehicleNo:siForm.vehicleNo.trim(), note:siForm.note.trim(), createdBy:priorDoc?.createdBy||user.uid, createdByName:priorDoc?.createdByName||profile.personName,
+    // Options: the shop's own payment mode - kept only while it still matches the way the bill is paid
+    const ownMode = ownPayMode(siForm.paymentModeName, shopOptionsOf(shop).paymentModes);
+    const built = { ...quoteFields, paymentModeName: ownMode && ownMode.as === paymentMethod && !isQuote && !isDelivery ? ownMode.name : "", ...(isQuote ? {} : billLocationFields(billLocPick, billLocationsOf(shop), { prior: priorDoc })), shopId, invoiceNo:invoiceNoOverride ?? siInvoiceNo, invoiceType:docType, invoiceDate:siForm.invoiceDate, customerId:siForm.customerId||null, customerCode:siForm.customerId?((customers||[]).find(c=>c.id===siForm.customerId)?.customerCode||""):"", customerName:siForm.customerName.trim(), customerMobile:siForm.customerMobile.trim(), customerAddress:siForm.customerAddress.trim(), customerTrn:siForm.customerTrn.trim(), items:builtItems, subtotal:parseFloat(siFmt2(sub)), totalDiscount:parseFloat(siFmt2(disc)), totalVat:parseFloat(siFmt2(vat)), grandTotal:parseFloat(siFmt2(grand)), paymentMethod, cashPartial, amountPaid:parseFloat(siFmt2(paid)), balanceDue:parseFloat(siFmt2(bal)), status:derivedStatus, ...(!isDelivery && !isQuote ? invoicePaymentBankField(paymentMethod, shop, paid, siForm.paymentBank) : {}), deliveryNoteNo:siForm.deliveryNoteNo.trim(), vehicleNo:siForm.vehicleNo.trim(), note:siForm.note.trim(), createdBy:priorDoc?.createdBy||user.uid, createdByName:priorDoc?.createdByName||profile.personName,
       refNo:String(siForm.refNo||"").trim(),
       salesmanId:siForm.salesmanId||"", salesmanName:String(siForm.salesmanName||"").trim(),
       currency:siForm.currency||"AED",

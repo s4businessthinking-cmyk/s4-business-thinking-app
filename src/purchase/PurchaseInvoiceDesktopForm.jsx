@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { shopOptionsOf } from "../settings/shopOptions.js";
 import { ProductNameLookup, ProductCodeLookup, codeLine } from "../sales-invoice/ProductLookupInputs.jsx";
 import { C, inp, lbl, btn, th, td, splitRack, productBarcodeUnit, Modal, GridTable, todayIso, fmtDate, fmtDateLong, textMatch, sameProductLine } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
 import { nsq } from "../utils/productSearch";
@@ -593,6 +594,7 @@ export default function PurchaseInvoiceDesktopForm({
           <div>
             <div style={lbl}>Sale Price{foreign ? ` (${baseCurrency})` : ""}</div>
             <input ref={saleRef} style={inp({ textAlign: "right", color: C.green, fontWeight: 700 })} inputMode="decimal"value={current.salePrice}
+              disabled={!shopOptionsOf(shop).purchaseUpdatesSalePrice} title={shopOptionsOf(shop).purchaseUpdatesSalePrice ? undefined : (bn ? "Options-এ বন্ধ: ক্রয় থেকে বিক্রয় মূল্য বদলায় না" : "Switched off in Options: a purchase does not change the selling price")}
               onChange={(e) => setCurrent((p) => ({ ...p, salePrice: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, null)} />

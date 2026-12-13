@@ -1,0 +1,76 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
+import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
+import { averageCosts } from "../reports/averageCost.js";
+import { unitCostsAt } from "../reports/stockValuation.js";
+import { lineNetCost } from "../inventory/lastPurchaseCost.js";
+import { marginPatchKeepingPrice, pricingPatchFromLanding } from "../product-master/pricingFromLanding.js";
+
+test("round-off rule: nearest / up / down to the step; on the step is zero; default is the old whole-number rounding", () => {
+  assert.deepEqual([roundOffFor(104.4), roundOffFor(104.5), roundOffFor(104.6), roundOffFor(105)], [-0.4, 0.5, 0.4, 0]);
+  assert.deepEqual([roundOffFor(104.4, "1", "up"), roundOffFor(104.6, "1", "down")], [0.6, -0.6]);
+  assert.deepEqual([roundOffFor(10.37, "0.25"), roundOffFor(10.38, "0.25"), roundOffFor(10.37, "0.5"), roundOffFor(10.12, "0.1"), roundOffFor(10.12, "0.05")], [-0.12, 0.12, 0.13, -0.02, -0.02]);
+  assert.deepEqual([roundOffFor(10.01, "0.05", "up"), roundOffFor(10.04, "0.05", "down"), roundOffFor(10.25, "0.25", "up")], [0.04, -0.04, 0]);
+  // an unknown step is the whole-number rule
+  assert.equal(roundOffFor(104.4, "7"), -0.4);
+});
+
+test("VAT-inclusive rate: the typed price comes back after VAT is added; empty stays empty", () => {
+  const excl = exclFromIncl("10", 5);
+  assert.equal(excl, "9.52381");
+  assert.equal(inclFromExcl(excl, 5), "10");
+  // 3 pieces at the typed 10.00 make 30.00 with VAT
+  assert.equal(Math.round(3 * Number(excl) * 1.05 * 100) / 100, 30);
+  assert.deepEqual([exclFromIncl("", 5), inclFromExcl("", 5), exclFromIncl("10", 0), inclFromExcl("9.5", "")], ["", "", "10", "9.5"]);
+});
+
+test("own payment modes: cleaned list; the select value keeps the built-in way the money arrives", () => {
+  const modes = normalizePaymentModes([{ name: " Tabby ", as: "card" }, { name: "tabby", as: "cash" }, { name: "Cash" }, { name: "" }, { name: "Careem  Pay", as: "wallet" }]);
+  assert.deepEqual(modes, [{ name: "Tabby", as: "card" }, { name: "Careem Pay", as: "bank" }]);
+  assert.equal(payModeOptionValue(modes[0]), "custom:Tabby");
+  assert.deepEqual(payModeFromValue("custom:Tabby", modes), { paymentMethod: "card", paymentModeName: "Tabby" });
+  assert.deepEqual(payModeFromValue("credit", modes), { paymentMethod: "credit", paymentModeName: "" });
+  // a mode the owner removed later
+  assert.deepEqual(payModeFromValue("custom:Gone", modes), { paymentMethod: "cash", paymentModeName: "" });
+  assert.deepEqual([payModeValue({ paymentMethod: "card", paymentModeName: "Tabby" }), payModeValue({ paymentMethod: "bank" }), payModeValue(null)], ["custom:Tabby", "bank", "cash"]);
+  // a bill saved in capitals still stands for the shop's mode; a removed mode keeps its own name
+  assert.deepEqual([payModeValue({ paymentMethod: "card", paymentModeName: "TABBY" }, modes), ownPayMode("TABBY", modes)?.name, ownPayMode("Gone", modes), payModeValue({ paymentModeName: "Gone" }, modes)], ["custom:Tabby", "Tabby", null, "custom:Gone"]);
+  assert.equal(normalizePaymentModes(Array.from({ length: 20 }, (_, i) => ({ name: `M${i}` }))).length, 12);
+});
+
+test("freight in cost: the adjustment is shared by line value to the cent; a deduction and free lines take nothing", () => {
+  const lines = [{ lineTotal: 105, taxAmt: 5 }, { lineTotal: 210, taxAmt: 10 }, { lineTotal: 0, taxAmt: 0, free: true }];
+  assert.deepEqual(landedShares(lines, 30), [10, 20, 0]);
+  const odd = landedShares([{ lineTotal: 10 }, { lineTotal: 10 }, { lineTotal: 10 }], 1);
+  assert.deepEqual([odd, Math.round(odd.reduce((a, b) => a + b, 0) * 100)], [[0.34, 0.33, 0.33], 100]);
+  assert.deepEqual([landedShares(lines, -30), landedShares(lines, 0), landedShares([], 5)], [[0, 0, 0], [0, 0, 0], []]);
+  assert.deepEqual([lineLandedNet({ lineTotal: 105, taxAmt: 5, landedExtra: 10 }), lineLandedNet({ lineTotal: 105, taxAmt: 5 })], [110, 100]);
+});
+
+test("a bill saved with freight in cost raises the average, FIFO and last purchase cost; a bill without it is as before", () => {
+  const products = [{ id: "p1", name: "Oil Filter", unit: "Pcs" }];
+  const bill = (extra) => [{ id: "pi1", shopId: "s1", status: "paid", invoiceDate: "2026-12-01", items: [{ productId: "p1", qty: 10, unit: "Pcs", unitFactor: 1, lineTotal: 105, taxAmt: 5, ...extra }] }];
+  assert.equal(averageCosts(products, bill({})).get("p1"), 10);
+  assert.equal(averageCosts(products, bill({ landedExtra: 20 })).get("p1"), 12);
+  assert.equal(unitCostsAt("fifo", products, { purchaseInvoices: bill({ landedExtra: 20 }) }, { shopId: "s1" }).get("p1"), 12);
+  assert.equal(unitCostsAt("fifo", products, { purchaseInvoices: bill({}) }, { shopId: "s1" }).get("p1"), 10);
+  assert.deepEqual([lineNetCost(bill({ landedExtra: 20 })[0].items[0]), lineNetCost(bill({})[0].items[0])], [12, 10]);
+});
+
+test("options: the new switches default to today's behaviour and bad saved values fall back", () => {
+  assert.deepEqual([SHOP_OPTION_DEFAULTS.salePriceVatInclusive, SHOP_OPTION_DEFAULTS.purchaseUpdatesSalePrice, SHOP_OPTION_DEFAULTS.roundOffStep, SHOP_OPTION_DEFAULTS.roundOffMode, SHOP_OPTION_DEFAULTS.freightToCost, SHOP_OPTION_DEFAULTS.paymentModes],
+    [false, true, "1", "nearest", false, []]);
+  const o = shopOptionsOf({ shopOptions: { roundOffStep: "0.25", roundOffMode: "sideways", paymentModes: [{ name: "Tabby", as: "card" }, { name: "cash" }], freightToCost: true } });
+  assert.deepEqual([o.roundOffStep, o.roundOffMode, o.paymentModes, o.freightToCost], ["0.25", "nearest", [{ name: "Tabby", as: "card" }], true]);
+  assert.deepEqual(shopOptionsOf({ shopOptions: { roundOffStep: 3, paymentModes: "x" } }).paymentModes, []);
+});
+
+test("purchase price update off: a new landing cost keeps the price and restates the margin; on reprices as before", () => {
+  const prod = { landingCost: "4", marginPerc: "150", marginAmount: "6", vatExclusive: "10", vatInclusive: "10.5", mrp: "10.5", salesVat: "5" };
+  assert.equal(pricingPatchFromLanding(prod, 5).vatExclusive, "12.5");
+  assert.deepEqual(marginPatchKeepingPrice(prod, 5), { marginAmount: "5", marginPerc: "100" });
+  // cost above the price: no margin left; a product priced without a margin is not touched
+  assert.deepEqual(marginPatchKeepingPrice(prod, 12), { marginAmount: "", marginPerc: "" });
+  assert.deepEqual(marginPatchKeepingPrice({ vatExclusive: "10" }, 5), {});
+});

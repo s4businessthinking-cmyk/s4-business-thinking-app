@@ -31,6 +31,7 @@ import { runDesktopBillShortcuts } from "../utils/desktopFormShortcuts.js";
 import { customerProductHistory } from "../reports/customerHistory.js";
 import { withFree } from "../shared/freeLine.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
+import { exclFromIncl, inclFromExcl, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "../settings/optionRules.js";
 import {
   docActionBar,
   docEntryGrid,
@@ -326,6 +327,12 @@ export default function SalesInvoiceDesktopForm({
     setCurrent(helpers.emptyCurrent());
     setTimeout(() => nameRef.current?.focus(), 60);
   };
+
+  // Options: with VAT-inclusive selling prices the Rate box shows and takes the price with VAT on a tax invoice;
+  // the line's unitPrice stays without VAT, so totals, print and reports are untouched. rateText: the box while typing.
+  const shopOpts = useMemo(() => shopOptionsOf(shop), [shop]);
+  const rateIncl = shopOpts.salePriceVatInclusive && isTax;
+  const [rateText, setRateText] = useState(null);
 
   const warnLowStock = () => {
     // Options: no low-stock message when the owner switched the negative-stock warning off
@@ -725,9 +732,12 @@ export default function SalesInvoiceDesktopForm({
             </select>
           </div>
           <div>
-            <div style={lbl}>Rate [Excl]</div>
-            <input ref={rateRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true} value={current.free === true ? "0" : current.unitPrice}
-              onChange={(e) => setCurrent((p) => ({ ...p, unitPrice: e.target.value }))}
+            <div style={lbl}>{rateIncl ? "Rate [Incl]" : "Rate [Excl]"}</div>
+            <input ref={rateRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true}
+              value={current.free === true ? "0" : rateIncl ? (rateText ?? inclFromExcl(current.unitPrice, current.vatPerc)) : current.unitPrice}
+              title={rateIncl ? (bn ? "VAT সহ দাম লিখুন - লাইনে VAT ছাড়া রেট সেভ হয়" : "Type the price with VAT - the line keeps the rate without VAT") : undefined}
+              onChange={(e) => { const v = e.target.value; if (rateIncl) { setRateText(v); setCurrent((p) => ({ ...p, unitPrice: exclFromIncl(v, p.vatPerc) })); } else setCurrent((p) => ({ ...p, unitPrice: v })); }}
+              onBlur={() => setRateText(null)}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, isDelivery ? null : !canDiscount ? (isTax ? vatRef : null) : disPRef)} />
           </div>
@@ -896,15 +906,20 @@ export default function SalesInvoiceDesktopForm({
               onChange={(e) => setField("billDiscAmt", e.target.value)} />
           ))}
           {!isQuote && !isDN && field("Pay Mode", (
-            <select style={inp()} value={form.paymentMethod} disabled={isDelivery}
+            <select style={inp()} value={payModeValue(form, shopOpts.paymentModes)} disabled={isDelivery}
               onChange={(e) => {
-                const key = e.target.value;
+                // Options: the shop's own payment modes sit under the built-in way their money arrives
+                const picked = payModeFromValue(e.target.value, shopOpts.paymentModes);
+                const key = picked.paymentMethod;
+                setField("paymentModeName", picked.paymentModeName);
                 setField("paymentMethod", key);
                 setField("amountPaid", "");
                 if (key !== "cash") setField("cashPartial", false);
                 if (!isInvoiceBankPayMethod(key)) setField("paymentBank", "");
               }}>
               {Object.entries(SI_PAY).map(([k, v]) => <option key={k} value={k}>{v.icon} {v[lang] || v.en}</option>)}
+              {shopOpts.paymentModes.map((m) => <option key={m.name} value={payModeOptionValue(m)}>{m.name}</option>)}
+              {String(form.paymentModeName || "").trim() && !ownPayMode(form.paymentModeName, shopOpts.paymentModes) && <option value={payModeValue(form)}>{form.paymentModeName}</option>}
             </select>
           ))}
           {!isQuote && !isDN && isInvoiceBankPayMethod(form.paymentMethod) && field(bn ? "ব্যাংক অ্যাকাউন্ট" : "Bank account", (
@@ -960,10 +975,13 @@ export default function SalesInvoiceDesktopForm({
               <input style={inp({ textAlign: "right", height: 20 })} inputMode="decimal"disabled={isDelivery} value={isDelivery ? "" : form.roundOff}
                 title={canDiscount ? "" : (bn ? "অনুমতি ছাড়া শুধু ১ পর্যন্ত কমানো যাবে" : "Without discount permission only up to 1 can be rounded down")}
                 placeholder="+ / -"onChange={(e) => setField("roundOff", e.target.value)} />
-              <button type="button"disabled={isDelivery} title={bn ? "নিকটতম পূর্ণ সংখ্যায়" : "Round to nearest whole number"}
+              <button type="button"disabled={isDelivery}
+                title={shopOpts.roundOffStep === "1" && shopOpts.roundOffMode === "nearest" ? (bn ? "নিকটতম পূর্ণ সংখ্যায়" : "Round to nearest whole number")
+                  : (bn ? `রাউন্ড: ${shopOpts.roundOffStep} (${shopOpts.roundOffMode}) - Options থেকে` : `Round to ${shopOpts.roundOffStep} (${shopOpts.roundOffMode}) - set in Options`)}
                 onClick={() => {
                   const before = totals.grand - (totals.roundOff || 0) + (totals.loyaltyRedeem || 0);
-                  const diff = Math.round(before) - before;
+                  // Options: the shop's round-off rule (default: nearest whole number, as before)
+                  const diff = roundOffFor(before, shopOpts.roundOffStep, shopOpts.roundOffMode);
                   setField("roundOff", Math.abs(diff) < 0.005 ? "" : diff.toFixed(2));
                 }}
                 style={btn("#e7eef9", C.label, { height: 20, padding: "0 5px", fontSize: 10 })}>Auto</button>
@@ -1352,7 +1370,7 @@ function InvoiceSearchModal({ invoices, siFmt2, SI_PAY, lang, onClose, onPick })
   const setC = (k, v) => setCrit((p) => ({ ...p, [k]: v }));
 
   const active = autoSearch ? { from, to, crit, extended } : applied;
-  const payLabel = (inv) => SI_PAY[inv.paymentMethod]?.en || inv.paymentMethod || "";
+  const payLabel = (inv) => String(inv.paymentModeName || "").trim() || SI_PAY[inv.paymentMethod]?.en || inv.paymentMethod || "";
   const employee = (inv) => inv.salesmanName || inv.createdByName || "";
 
   const rows = useMemo(() => {

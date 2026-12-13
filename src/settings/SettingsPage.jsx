@@ -45,7 +45,7 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
           isOwner && cloudLicensed && itemOf("invite", { label:plain(t.inviteCodeTitle), sub:`${inviteCodes.filter(c=>!c.used).length} ${bnS?"টি active":"active"}` }),
           (isOwner || team.length>0) && itemOf("team", { label:plain(t.teamTitle), sub:`${team.length} ${bnS?"জন সদস্য":"members"}` }),
           isOwner && itemOf("groups", { label:bnS?"ইউজার গ্রুপ ও অনুমতি":"User groups & privileges", sub:`${userGroups.length} ${bnS?"টি গ্রুপ · দেখা / যোগ / এডিট / বাতিল / প্রিন্ট":"groups · view / add / edit / delete / print"}` }),
-          isOwner && localShop && itemOf("options", { label:bnS?"অপশন / সতর্কতা":"Options / warnings", sub:(()=>{ const on = Object.values(shopOptionsOf(localShop)).filter(Boolean).length; return bnS?`${on}টি চালু`:`${on} on`; })() }),
+          isOwner && localShop && itemOf("options", { label:bnS?"অপশন / সতর্কতা":"Options / warnings", sub:(()=>{ const on = Object.values(shopOptionsOf(localShop)).filter((v) => v === true).length; return bnS?`${on}টি চালু`:`${on} on`; })() }),
           isOwner && itemOf("orderModule", { label:bnS?"অর্ডার অপশন":"Order Option", sub:orderModuleEnabled?(bnS?"চালু আছে":"Enabled"):(bnS?"বন্ধ আছে":"Disabled") }),
           isOwner && itemOf("branchTransfer", { label:btCopy.title, sub:btCopy.subtitle }),
           canUseBranchTransfer && branchTransferSettings?.enabled && activeBranch && itemOf("branchSession", {

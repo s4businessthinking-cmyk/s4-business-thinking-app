@@ -1,6 +1,7 @@
 // Owner switches for behaviour the shop can turn on or off (Settings -> Options). Saved on the shop record as
 // shop.shopOptions; every switch defaults to how S4 worked before the switch existed, so nothing changes until the
 // owner changes it.
+import { ROUND_MODES, ROUND_STEPS, normalizePaymentModes } from "./optionRules.js";
 
 export const SHOP_OPTION_DEFAULTS = Object.freeze({
   // warn on the sales bill, quotation and sales order when a product is sold below its cost (reports/saleCost.js)
@@ -17,7 +18,22 @@ export const SHOP_OPTION_DEFAULTS = Object.freeze({
   warnDuplicateLine: false,
   // refuse a product whose Code / Model another product already has (barcodes are always unique)
   blockDuplicateCode: false,
+  // the sales bill's Rate box takes the price with VAT (the saved line rate stays without VAT) - optionRules.js
+  salePriceVatInclusive: false,
+  // a Sale Price typed on a purchase line updates the product's price - was always on
+  purchaseUpdatesSalePrice: true,
+  // what the sales bill's round-off "Auto" button rounds the total to: step and direction (was: nearest whole number)
+  roundOffStep: "1",
+  roundOffMode: "nearest",
+  // the shop's own payment modes for the sales bill: [{ name, as: "cash" | "bank" | "card" }]
+  paymentModes: [],
+  // a purchase bill's added adjustment (freight, loading ...) is shared over its lines and counted in their cost
+  freightToCost: false,
 });
+
+// switches that are a choice from a list, and the ones that are a list
+const CHOICES = { roundOffStep: ROUND_STEPS, roundOffMode: ROUND_MODES };
+const LISTS = { paymentModes: normalizePaymentModes };
 
 /** The shop's options with defaults filled in; unknown keys are dropped and values coerced to the default's type. */
 export function shopOptionsOf(shop) {
@@ -25,7 +41,9 @@ export function shopOptionsOf(shop) {
   const out = {};
   Object.entries(SHOP_OPTION_DEFAULTS).forEach(([key, def]) => {
     const v = saved[key];
-    out[key] = typeof def === "boolean" ? (v == null ? def : v === true || v === "true") : v ?? def;
+    if (LISTS[key]) out[key] = LISTS[key](v);
+    else if (CHOICES[key]) out[key] = CHOICES[key].includes(String(v ?? "").toLowerCase()) ? String(v).toLowerCase() : def;
+    else out[key] = typeof def === "boolean" ? (v == null ? def : v === true || v === "true") : v ?? def;
   });
   return out;
 }

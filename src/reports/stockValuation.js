@@ -18,6 +18,7 @@
 import { itemBaseQty } from "../inventory/unitConversion.js";
 import { addAdjustments, addWarrantyClaims, adjustmentDay, warrantyStockDay } from "../inventory/stockMovements.js";
 import { averageCosts } from "./averageCost.js";
+import { lineLandedNet } from "../settings/optionRules.js";
 import { n, dayOf, inRange, liveSalesOf, livePurchasesOf, liveReturnsOf } from "./reportFilters.js";
 
 export const VALUATION_METHODS = ["average", "fifo"];
@@ -44,7 +45,7 @@ export function fifoRun(products, data, { shopId = "", upTo = "" } = {}) {
     (inv.items || []).forEach((it, i) => {
       if (!it?.productId) return;
       const qty = itemBaseQty(it, productById.get(it.productId));
-      const net = n(it.lineTotal) - n(it.taxAmt);
+      const net = lineLandedNet(it);
       push({ type: "purchase", date: dayOf(inv.invoiceDate), seq: i, docId: inv.id, productId: it.productId, qty, value: net > 0 ? net : 0 });
     });
   });
