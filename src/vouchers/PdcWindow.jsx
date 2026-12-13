@@ -7,6 +7,7 @@ import { printWithSettings } from "../print/printSettings.js";
 import DateField from "../components/DateField.jsx";
 import { useFormSaveShortcut, usePrintShortcut } from "../utils/useDesktopFormShortcuts.js";
 import { hintPrint, hintSave } from "../utils/desktopFormShortcuts.js";
+import ChequeRegisterPanel from "./ChequeRegisterPanel.jsx";
 
 const n2 = (v) => parseFloat(v) || 0;
 const f2 = (n) => (Math.round((parseFloat(n) || 0) * 100) / 100).toFixed(2);
@@ -91,6 +92,9 @@ export async function postponeCheque(type, voucher, newChequeDate, uid) {
 export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "", shopName = "", inline = false, onOpenVoucher, onClose, canPrint = false, canDelete = false, leaveGuard = null }) {
   const bn = lang === "bn";
   const [type, setType] = useState("received");
+  // "post": clear / bounce one kind of PDC; "register" / "calendar": every cheque, read only (ChequeRegisterPanel)
+  const [view, setView] = useState("post");
+  const [expenses, setExpenses] = useState([]);
   const [bank, setBank] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -112,6 +116,8 @@ export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "
       shopId,
       onRows: (rows) => setData((p) => ({ ...p, [key]: rows || [] })),
     }));
+    // expenses paid by cheque are issued cheques too (register and calendar)
+    unsubs.push(subscribeShopCollection({ collectionName: "expenses", shopId, onRows: (rows) => setExpenses(rows || []) }));
     return () => unsubs.forEach((u) => { try { u?.(); } catch { /* ignore */ } });
   }, [shopId, reloadTick]);
 
@@ -136,6 +142,7 @@ export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "
 
   // Cleared / bounced picks are only kept on screen until Save; leaving or switching type asks first.
   const leaveOk = () => !changed.length || window.confirm(bn ? "চেকের অবস্থা বদল সেভ হয়নি। তবুও চলে যাবেন?" : "Cheque status changes are not saved. Leave anyway?");
+  const switchView = (v) => { if (v === view || (view === "post" && !leaveOk())) return; if (view === "post") setEdits({}); setView(v); };
   const switchType = (t) => { if (t === type || !leaveOk()) return; setType(t); setEdits({}); setSelId(null); setBank(""); };
   useEffect(() => {
     if (!leaveGuard || !changed.length) return undefined;
@@ -185,8 +192,8 @@ export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "
 <tbody>${body}</tbody><tfoot><tr><td colspan="${extraCols ? 9 : 7}"style="text-align:right">TOTAL</td><td style="text-align:right">${f2(total)}</td><td colspan="2"></td></tr></tfoot></table></body></html>`);
   };
 
-  useFormSaveShortcut({ saving, disabled: saving || !changed.length, onSave: save });
-  usePrintShortcut({ active: canPrint, disabled: !rows.length, onPrint: printList });
+  useFormSaveShortcut({ saving, disabled: saving || !changed.length || view !== "post", onSave: save });
+  usePrintShortcut({ active: canPrint && view === "post", disabled: !rows.length, onPrint: printList });
 
   const canDeleteSel = !!selId && (() => {
     const r = rows.find((x) => x.id === selId);
@@ -219,7 +226,16 @@ export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "
         <strong style={{ color: "#064e22" }}>POST DATED CHEQUES [PDC]</strong>
         {onClose && <button type="button"onClick={onClose} style={{ background: "#c42b1c", border: "1px solid #e8806f", color: "#fff", borderRadius: 3, fontSize: 13, fontWeight: 900, width: 30, height: 22, cursor: "pointer" }}>✕</button>}
       </div>
+      <div style={{ display: "flex", gap: 6, padding: "8px 12px 0", flexWrap: "wrap" }}>
+        {[["post", bn ? "PDC পোস্ট" : "PDC"], ["register", bn ? "চেক রেজিস্টার" : "Cheque Register"], ["calendar", bn ? "PDC ক্যালেন্ডার" : "PDC Calendar"]].map(([key, label]) => (
+          <button key={key} type="button" onClick={() => switchView(key)} aria-pressed={view === key} style={view === key ? btn("#1e3a8a", "#fff") : btn()}>{label}</button>
+        ))}
+      </div>
 
+      {view !== "post" ? (
+        <ChequeRegisterPanel lang={lang} cur={cur} shopId={shopId} shopName={shopName} view={view} canPrint={canPrint}
+          data={{ receipts: data.received, payments: data.issued, expenses }} />
+      ) : (
       <div style={{ padding: "10px 12px", display: "grid", gap: 8, minHeight: 0, overflow: "auto" }}>
         <div style={{ display: "flex", alignItems: "flex-end", gap: 10, flexWrap: "wrap" }}>
           <div>
@@ -337,6 +353,7 @@ export default function PdcWindow({ lang = "en", cur = "AED", shopId, userId = "
           <input readOnly style={inp({ width: 120, textAlign: "right", fontWeight: 800, background: "#f4f7fc" })} value={`${cur} ${f2(total)}`} />
         </div>
       </div>
+      )}
     </div>
   );
 
