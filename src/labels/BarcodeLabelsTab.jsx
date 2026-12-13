@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
 import { filterProducts, findExactProductMatch } from "../utils/productSearch.js";
+import { isInactiveProduct } from "../products/productStatus.js";
 import { saveShopRecord } from "../offline/shopService";
 import { printWithSettings } from "../print/printSettings.js";
 import {
@@ -19,17 +20,20 @@ export default function BarcodeLabelsTab({ lang = "bn", shopId, user, profile, s
   });
   const [queue, setQueue] = useState([]);
   const [q, setQ] = useState("");
+  const [showInactive, setShowInactive] = useState(false);
   const [skip, setSkip] = useState(0);
   const [saving, setSaving] = useState(false);
   const mobile = usePmMobile();
   const rootRef = useRef(null);
   const fitH = usePmFitHeight(rootRef, mobile, "labels");
 
-  const live = useMemo(() => products.filter((p) => p && p.id && p.name && !p.isDeleted && !p.deleted), [products]);
+  // deactivated products (products/productStatus.js) are left out unless asked for
+  const live = useMemo(() => products.filter((p) => p && p.id && p.name && !p.isDeleted && !p.deleted && (showInactive || !isInactiveProduct(p))), [products, showInactive]);
+  const inactiveCount = useMemo(() => products.filter((p) => p && p.id && p.name && !p.isDeleted && !p.deleted && isInactiveProduct(p)).length, [products]);
   const matches = useMemo(() => {
     if (!q.trim()) return [];
     const taken = new Set(queue.map((x) => x.product.id));
-    return filterProducts(live.filter((p) => !taken.has(p.id)), q, { limit: 20 });
+    return filterProducts(live.filter((p) => !taken.has(p.id)), q, { limit: 20, includeInactive: showInactive });
   }, [q, live, queue]);
 
   const add = (p, copies = 1) => {
@@ -41,7 +45,7 @@ export default function BarcodeLabelsTab({ lang = "bn", shopId, user, profile, s
   const onKey = (e) => {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const exact = findExactProductMatch(live, { code: q });
+    const exact = findExactProductMatch(live, { code: q, includeInactive: showInactive });
     const pick = exact || (matches.length === 1 ? matches[0] : null);
     if (pick) add(pick);
   };
@@ -116,6 +120,11 @@ export default function BarcodeLabelsTab({ lang = "bn", shopId, user, profile, s
                 <input className="pm-input"value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} autoFocus={!mobile}
                   placeholder={L("নাম, কোড বা বারকোড লিখুন / স্ক্যান করুন…", "Type or scan name, code or barcode…")} />
               </div>
+              {inactiveCount > 0 && (
+                <label className="pm-check" style={{ marginTop: 4 }}>
+                  <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> {L(`বন্ধ করা প্রোডাক্টও (${inactiveCount})`, `Show deactivated products (${inactiveCount})`)}
+                </label>
+              )}
               {matches.length > 0 && (
                 <div className="si-box"style={{ maxHeight: 200 }}>
                   {matches.map((p) => (

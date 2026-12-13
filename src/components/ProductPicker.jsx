@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { filterProducts, findExactProductMatch } from "../utils/productSearch.js";
+import { isInactiveProduct } from "../products/productStatus.js";
 
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const fq = (v) => String(parseFloat(n2(v).toFixed(4)));
-const live = (p) => p && !p.isDeleted && !p.deleted && p.name;
+// deactivated products are not offered (products/productStatus.js)
+const live = (p) => p && !p.isDeleted && !p.deleted && p.name && !isInactiveProduct(p);
 
 // Search box with a result list; Enter picks an exact code/barcode match or the only result.
 export default function ProductPicker({ products, exclude = [], stockOf, onPick, placeholder, autoFocus, mobile, lang = "en" }) {

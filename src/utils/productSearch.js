@@ -1,4 +1,5 @@
 import { specValues } from "../product-master/productSpecs.js";
+import { isInactiveProduct } from "../products/productStatus.js";
 
 export function nsq(str) {
   return String(str || "").replace(/[\.\-\/\\\s_,]+/g, "").toLowerCase();
@@ -80,11 +81,13 @@ function productRank(product, query, field = "any") {
   return score;
 }
 
-export function filterProducts(products = [], query = "", { field = "any", limit = 8 } = {}) {
+// A deactivated product (products/productStatus.js) is not offered when picking for a new line; a screen that must
+// still reach it (stock adjustment, label printing of old stock) passes includeInactive.
+export function filterProducts(products = [], query = "", { field = "any", limit = 8, includeInactive = false } = {}) {
   const q = String(query || "").trim();
   if (!q || q.length < 1) return [];
 
-  return [...products]
+  return (includeInactive ? [...products] : products.filter((p) => !isInactiveProduct(p)))
     .map((product) => ({
       product,
       score: productRank(product, q, field),
@@ -95,11 +98,11 @@ export function filterProducts(products = [], query = "", { field = "any", limit
     .map((row) => row.product);
 }
 
-export function findExactProductMatch(products = [], { name = "", code = "" } = {}) {
+export function findExactProductMatch(products = [], { name = "", code = "", includeInactive = false } = {}) {
   const codeKey = nsq(code);
   if (codeKey) {
     // Shared code / more-barcode across brands: only auto-pick when exactly one hit.
-    const byCode = products.filter((p) => productIdentityKeys(p).includes(codeKey));
+    const byCode = products.filter((p) => (includeInactive || !isInactiveProduct(p)) && productIdentityKeys(p).includes(codeKey));
     if (byCode.length === 1) return byCode[0];
     if (byCode.length > 1) return null;
   }

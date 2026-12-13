@@ -6,6 +6,7 @@ import { useState } from "react";
 export function PiProductPicker({ products, onSelect, onClose, t, th }) {
   const [q,setQ]=useState("");
   const filtered=products.filter(p=>{
+    if (String(p?.status||"").toLowerCase()==="inactive") return false;
     if (!q) return true;
     const hay = [p.name,p.code,p.brand,p.category,p.barcode,...(p.moreBarcodes||[])].filter(Boolean).join(" ");
     return nsmatch(hay, q);

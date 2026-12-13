@@ -84,7 +84,8 @@ export const td = { padding: "2px 5px", fontSize: 11.5, textAlign: "right", bord
 export { splitRack };
 
 export function productBarcodeUnit(product, key) {
-  if (!product || !key) return null;
+  // a deactivated product is not picked by a scan either
+  if (!product || !key || String(product.status || "").toLowerCase() === "inactive") return null;
   // Main code / barcode / EAN / more barcodes (string or array) all count as an exact scan.
   const plain = [product.code, product.barcode, product.ean, ...listMoreBarcodes(product.moreBarcodes)];
   if (plain.some((v) => v && nsq(v) === key)) return { product, unit: null };

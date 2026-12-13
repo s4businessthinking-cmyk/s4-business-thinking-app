@@ -10,6 +10,7 @@ import { generateStatementHTML } from "../print/printDesign.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { csvText, num } from "../reports/vatExport.js";
 import { customerRates, priceListRows, typesWithRates } from "./priceList.js";
+import { isInactiveProduct } from "../products/productStatus.js";
 
 const RATES = { resolve: siResolveRate, rows: siProductRateRows, normType: normCustomerType, normUnit };
 const money = (v) => (Math.round((Number(v) || 0) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -30,6 +31,7 @@ export default function PriceListScreen({ lang = "en", products = [], customers 
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const [view, setView] = useState("list");
+  const [showInactive, setShowInactive] = useState(false);
   const [search, setSearch] = useState("");
   const [brand, setBrand] = useState("");
   const [category, setCategory] = useState("");
@@ -41,7 +43,9 @@ export default function PriceListScreen({ lang = "en", products = [], customers 
   const fitH = usePmFitHeight(rootRef, mobile, view);
   const canCustomers = customers.length > 0;
 
-  const live = useMemo(() => products.filter((p) => p?.id && !p.isDeleted), [products]);
+  // deactivated products (products/productStatus.js) are left out unless asked for
+  const live = useMemo(() => products.filter((p) => p?.id && !p.isDeleted && (showInactive || !isInactiveProduct(p))), [products, showInactive]);
+  const inactiveCount = useMemo(() => products.filter((p) => p?.id && !p.isDeleted && isInactiveProduct(p)).length, [products]);
   const brands = useMemo(() => [...new Set(live.map((p) => String(p.brand || p.company || "").trim()).filter(Boolean))].sort(), [live]);
   const categories = useMemo(() => [...new Set(live.map((p) => String(p.category || "").trim()).filter(Boolean))].sort(), [live]);
   const types = useMemo(() => typesWithRates(live, RATES), [live]);
@@ -144,6 +148,11 @@ export default function PriceListScreen({ lang = "en", products = [], customers 
         <label className="pm-btn-secondary" style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
           <input type="checkbox" checked={pricedOnly} onChange={(e) => setPricedOnly(e.target.checked)} /> {L("শুধু দাম আছে এমন", "Priced only")}
         </label>
+        {inactiveCount > 0 && (
+          <label className="pm-btn-secondary" style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+            <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} /> {L(`বন্ধ করাগুলোও (${inactiveCount})`, `Show deactivated (${inactiveCount})`)}
+          </label>
+        )}
         {view === "customer" && (
           <>
             <input className="pm-input" style={{ width: mobile ? "100%" : 170 }} value={custQ} onChange={(e) => setCustQ(e.target.value)} placeholder={L("কাস্টমার খুঁজুন", "Find customer")} />

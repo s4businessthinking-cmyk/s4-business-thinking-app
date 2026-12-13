@@ -54,7 +54,7 @@ export default function ProductListGrid({
                 className={`pm-clickable${selectedId === p.id ? " pm-selected" : ""}`}
                 onClick={() => onSelect(p)}
               >
-                <td>{p.photoUrl ? <span title="Has photo"> </span> : null}{p.name}</td>
+                <td style={String(p.status || "").toLowerCase() === "inactive" ? { color: "#94a3b8" } : undefined}>{p.photoUrl ? <span title="Has photo"> </span> : null}{p.name}{String(p.status || "").toLowerCase() === "inactive" ? <span title="Deactivated - see Stock Hub > Deactivated items" style={{ marginLeft: 4, fontSize: 10, fontWeight: 700, color: "#b45309" }}>(inactive)</span> : null}</td>
                 <td style={{ whiteSpace: "nowrap" }} title={p.code || p.barcode || ""}>{p.code || p.barcode || "-"}</td>
               </tr>
             ))}

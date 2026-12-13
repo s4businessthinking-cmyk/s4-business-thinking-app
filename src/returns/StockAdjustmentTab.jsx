@@ -181,7 +181,7 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
     if (!prodQ.trim()) return [];
     const taken = new Set(lines.map((l) => l.productId));
     if (current?.productId) taken.add(current.productId);
-    return filterProducts(products.filter((p) => p && !p.isDeleted && !p.deleted && p.name && !taken.has(p.id)), prodQ, { limit: 20 });
+    return filterProducts(products.filter((p) => p && !p.isDeleted && !p.deleted && p.name && !taken.has(p.id)), prodQ, { limit: 20, includeInactive: true });
   }, [prodQ, products, lines, current]);
 
   const stockOf = (id) => (stockMap?.has(id) ? stockMap.get(id) : null);
@@ -381,10 +381,10 @@ export default function StockAdjustmentTab({ lang = "en", th, shopId, user, prof
     if (e.key !== "Enter") return;
     e.preventDefault();
     const taken = new Set(lines.map((l) => l.productId));
-    const exact = findExactProductMatch(products.filter((p) => p && !p.isDeleted && !taken.has(p.id)), { code: prodQ });
+    const exact = findExactProductMatch(products.filter((p) => p && !p.isDeleted && !taken.has(p.id)), { code: prodQ, includeInactive: true });
     const pick = exact || (prodMatches.length === 1 ? prodMatches[0] : null);
     if (pick) selectCurrentProduct(pick);
-    else if (lines.some((l) => findExactProductMatch([products.find((p) => p.id === l.productId)].filter(Boolean), { code: prodQ }))) {
+    else if (lines.some((l) => findExactProductMatch([products.find((p) => p.id === l.productId)].filter(Boolean), { code: prodQ, includeInactive: true }))) {
       toast?.(L("এই পণ্য আগেই তালিকায় আছে", "This product is already in the list"));
       setProdQ("");
     }

@@ -27,4 +27,17 @@ describe("more barcode search", () => {
     assert.equal(findExactProductMatch(rows, { code: "ME013343" }), null);
     assert.equal(findExactProductMatch(rows, { code: "Z9" })?.id, "b");
   });
+
+  it("does not offer a deactivated product by search or exact code unless asked for", () => {
+    const rows = [
+      { id: "a", name: "Oil Filter", code: "OF-1", status: "active" },
+      { id: "b", name: "Oil Filter Old", code: "OF-0", status: "inactive" },
+      { id: "c", name: "Oil Seal", code: "OS-1" },
+    ];
+    assert.deepEqual(filterProducts(rows, "oil", { limit: 10 }).map((p) => p.id).sort(), ["a", "c"]);
+    assert.deepEqual(filterProducts(rows, "oil", { limit: 10, includeInactive: true }).map((p) => p.id).sort(), ["a", "b", "c"]);
+    assert.equal(findExactProductMatch(rows, { code: "OF-0" }), null);
+    assert.equal(findExactProductMatch(rows, { code: "OF-0", includeInactive: true })?.id, "b");
+    assert.equal(findExactProductMatch(rows, { code: "OF-1" })?.id, "a");
+  });
 });
