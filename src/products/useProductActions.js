@@ -2,6 +2,8 @@ import { STOCK_COLLECTIONS, buildStockLedgerEntry, createStockLedgerEntry } from
 import { code128SvgMarkup } from "../product-master/code128.js";
 import { collection, deleteDoc, doc, getDocs, query, serverTimestamp, setDoc, where, writeBatch } from "../backend/firestore";
 import { compareProductNames, isActiveProduct, isBlankProduct, productSearchText } from "../app/mainAppHelpers.js";
+import { shopOptionsOf } from "../settings/shopOptions.js";
+import { duplicateCodeProduct } from "./productCode.js";
 import { db } from "../firebase-config";
 import { logAudit } from "../utils/auditLog.js";
 import { nsmatch } from "../shared/appShared.jsx";
@@ -23,7 +25,7 @@ function maybeSyncProductCatalogToBranches(shopId) {
     .catch(() => {});
 }
 
-export function useProductActions({ canManageProducts, canSeeProductCost, clearingProducts, createEmptyPmForm, hErr, isOwner, lang, pmCatFilter, pmEditId, pmForm, pmOverSales, pmReset, pmSearch, productBulkDeleteRef, productMaintenanceId, productMaintenanceRef, productReplacementActive, products, profile, setClearingProducts, setPmEditId, setPmForm, setPmOverSales, setPmPickForSales, setPmShowAdd, setProductMaintenance, setProductReplacementActive, setProducts, setSavingProduct, setSyncRefreshKey, shopId, t, toast, user }) {
+export function useProductActions({ shop = null, canManageProducts, canSeeProductCost, clearingProducts, createEmptyPmForm, hErr, isOwner, lang, pmCatFilter, pmEditId, pmForm, pmOverSales, pmReset, pmSearch, productBulkDeleteRef, productMaintenanceId, productMaintenanceRef, productReplacementActive, products, profile, setClearingProducts, setPmEditId, setPmForm, setPmOverSales, setPmPickForSales, setPmShowAdd, setProductMaintenance, setProductReplacementActive, setProducts, setSavingProduct, setSyncRefreshKey, shopId, t, toast, user }) {
   const collectProductBarcodes = (p) => [
     p.barcode,
     p.ean,
@@ -55,6 +57,11 @@ export function useProductActions({ canManageProducts, canSeeProductCost, cleari
       ...(Array.isArray(p.unitPrices)?p.unitPrices.map(r=>r.barcode):[]),
     ].map(v=>String(v||"").trim().toLowerCase()).filter(Boolean).some(code=>currentCodes.has(code)));
     if (duplicate) return lang==="bn"?`Barcode/EAN আগে থেকেই আছে: ${duplicate.name}`:`Barcode/EAN already exists: ${duplicate.name}`;
+    // Options: the same Code / Model on two products is refused only when the owner switched that on
+    if (shopOptionsOf(shop).blockDuplicateCode) {
+      const sameCode = duplicateCodeProduct(products, pmForm.code, skipId);
+      if (sameCode) return lang==="bn"?`এই Code / Model আগে থেকেই আছে: ${sameCode.name}`:`This Code / Model already exists: ${sameCode.name}`;
+    }
     const productById = new Map(products.filter(isActiveProduct).map((p) => [p.id, p]));
     const bom = validateManufacturingBom(pmForm.manufacturingBom, {
       productId: skipId || "",

@@ -30,6 +30,7 @@ import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
 import { runDesktopBillShortcuts } from "../utils/desktopFormShortcuts.js";
 import { customerProductHistory } from "../reports/customerHistory.js";
 import { withFree } from "../shared/freeLine.js";
+import { shopOptionsOf } from "../settings/shopOptions.js";
 import {
   docActionBar,
   docEntryGrid,
@@ -327,7 +328,8 @@ export default function SalesInvoiceDesktopForm({
   };
 
   const warnLowStock = () => {
-    if (isQuote || !stockMap || !currentProduct || siN2(current.qty) <= 0) return;
+    // Options: no low-stock message when the owner switched the negative-stock warning off
+    if (isQuote || !stockMap || !currentProduct || siN2(current.qty) <= 0 || !shopOptionsOf(shop).warnNegativeStock) return;
     const pid = currentProduct.id;
     // Scoped maps can briefly omit the new product while reloading — missing ≠ 0.
     if (!stockMap.has(pid)) return;

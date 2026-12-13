@@ -5,6 +5,18 @@
 export const SHOP_OPTION_DEFAULTS = Object.freeze({
   // warn on the sales bill, quotation and sales order when a product is sold below its cost (reports/saleCost.js)
   warnBelowCost: false,
+  // warn when a sales line is priced above the product's MRP (sales-invoice/billWarnings.js)
+  warnAboveMrp: false,
+  // warn when the bill takes a product below its reorder level (billWarnings.js)
+  warnBelowReorder: false,
+  // warn when a bill sells more than the stock on hand - was always on
+  warnNegativeStock: true,
+  // stop / ask when a credit bill takes the customer over their credit limit - was always on
+  warnCreditLimit: true,
+  // warn when the same product is on two lines of one sales bill (billWarnings.js)
+  warnDuplicateLine: false,
+  // refuse a product whose Code / Model another product already has (barcodes are always unique)
+  blockDuplicateCode: false,
 });
 
 /** The shop's options with defaults filled in; unknown keys are dropped and values coerced to the default's type. */

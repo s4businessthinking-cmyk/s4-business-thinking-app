@@ -26,6 +26,7 @@ import { localIsoDate } from "../utils/localIsoDate.js";
 import { belowCostAction, belowCostLines, stampSaleCosts } from "../reports/saleCost.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
 import { freeLinePriced, isFreeLine } from "../shared/freeLine.js";
+import { aboveMrpLines, belowReorderLines, duplicateProductLines } from "./billWarnings.js";
 
 export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, canSellBelowCost = false, canSeeCost = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=async (status, invoiceNoOverride, extras={})=>{
@@ -118,6 +119,25 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
           + (below.length > 8 ? `\n+${below.length - 8}` : "");
         if (!window.confirm(bn?`এই আইটেমগুলো কেনা দামের নিচে বিক্রি হচ্ছে (প্রতি বেস ইউনিট, VAT ছাড়া, বিলের ডিসকাউন্ট সহ):\n${list}\n\nতবুও সেভ করবেন?`
           :`These items are sold below cost (per base unit, without VAT, bill discount included):\n${list}\n\nSave anyway?`)) return null;
+      }
+    }
+    // Options: warn price above MRP (same documents as the below-cost warning) and the same product on two lines.
+    if (status!=="draft") {
+      const bn = lang==="bn";
+      const opts = shopOptionsOf(shop);
+      if (opts.warnAboveMrp && !isDelivery) {
+        const above = aboveMrpLines(builtItems, siFindProduct);
+        if (above.length) {
+          const list = above.slice(0, 8).map((x) => `${x.name}${x.code ? ` (${x.code})` : ""}: ${bn?"দাম":"price"} ${siFmt2(x.price)} / MRP ${siFmt2(x.mrp)}`).join("\n") + (above.length > 8 ? `\n+${above.length - 8}` : "");
+          if (!window.confirm(bn?`এই আইটেমগুলো MRP-র বেশি দামে বিক্রি হচ্ছে (প্রতি বেস ইউনিট):\n${list}\n\nতবুও সেভ করবেন?`:`These items are priced above their MRP (per base unit):\n${list}\n\nSave anyway?`)) return null;
+        }
+      }
+      if (opts.warnDuplicateLine) {
+        const twice = duplicateProductLines(builtItems);
+        if (twice.length) {
+          const list = twice.slice(0, 8).map((x) => `${x.name} x ${x.count}`).join("\n") + (twice.length > 8 ? `\n+${twice.length - 8}` : "");
+          if (!window.confirm(bn?`একই প্রোডাক্ট এই বিলে একাধিক লাইনে আছে:\n${list}\n\nতবুও সেভ করবেন?`:`The same product is on more than one line of this bill:\n${list}\n\nSave anyway?`)) return null;
+        }
       }
     }
     if (!canDiscount && !isDelivery) {
@@ -284,7 +304,8 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     const bills = await siCustomerBills(cust.id);
     if (editInvId && creditIncrease(bills.find(inv=>inv.id===editInvId) || priorDoc, p.balanceDue) <= 0.01) return true;
     const bn = lang==="bn";
-    const limit = siN2(cust.creditLimit);
+    // Options: with the credit limit warning off the limit is not checked (overdue bills still are)
+    const limit = shopOptionsOf(shop).warnCreditLimit ? siN2(cust.creditLimit) : 0;
     const theirs = bills.filter(inv=>inv.id!==editInvId);
     const outstanding = outstandingOf(theirs);
     const check = creditControlCheck({ limit, outstanding, billDue: p.balanceDue, overdue: overdueBills(theirs, localIsoDate()), canOverride: canOverrideCredit });
@@ -332,6 +353,9 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
   // stock, using the same invoice-based stock calculation StockBadge already shows on screen.
   const siStockOk = async (p) => {
     if (isQuote || p.status === "draft") return true;
+    // Options: the oversell question and the reorder-level notice can each be switched off
+    const stockOpts = shopOptionsOf(shop);
+    if (!stockOpts.warnNegativeStock && !stockOpts.warnBelowReorder) return true;
     const productById = new Map((products || []).map((pr) => [pr.id, pr]));
     const needed = new Map();
     (p.items || []).forEach((it) => {
@@ -344,6 +368,7 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     // still are not there the check did not run, and the person is told so instead of the bill passing as checked.
     const rows = await rowsWithin(() => peekInvoiceRowsCache({ allowStale: true }), loadInvoiceRows, 4000);
     if (!rows) {
+      if (!stockOpts.warnNegativeStock) return true;
       return window.confirm(lang==="bn"
         ? "স্টক মিলিয়ে দেখা গেল না (স্টকের হিসাব এখনও লোড হচ্ছে)। মিলিয়ে না দেখেই সেভ করবেন?"
         : "The stock check could not run (stock figures are still loading). Save without checking stock?");
@@ -364,10 +389,21 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       });
     }
     const short = [];
+    const availableMap = new Map();
     needed.forEach((qty, id) => {
       const available = (stockMap.get(id) || 0) + (restored.get(id) || 0);
+      availableMap.set(id, available);
       if (qty > available + 0.0001) short.push({ name: productById.get(id)?.name || id, available, qty });
     });
+    if (stockOpts.warnBelowReorder) {
+      const low = belowReorderLines(needed, availableMap, (id) => productById.get(id));
+      if (low.length) {
+        const bn = lang==="bn";
+        const list = low.slice(0, 8).map((x) => `${x.name}: ${bn?"থাকবে":"left"} ${siFmt2(x.left)}, ${bn?"রি-অর্ডার লেভেল":"reorder level"} ${siFmt2(x.level)}`).join("\n") + (low.length > 8 ? `\n+${low.length - 8}` : "");
+        if (!window.confirm(bn?`এই বিলের পর স্টক রি-অর্ডার লেভেলের নিচে নামবে:\n${list}\n\nসেভ করবেন?`:`After this bill stock falls below the reorder level:\n${list}\n\nSave?`)) return false;
+      }
+    }
+    if (!stockOpts.warnNegativeStock) return true;
     // W01: the godown the bill sells from must hold it too (same rule: warn, the person decides).
     // Staff skip godown splits — local bills alone make the split wrong (NEW-08).
     if (!short.length) {
