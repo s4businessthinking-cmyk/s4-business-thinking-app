@@ -1,3 +1,5 @@
+import { saveTextFile } from "../utils/saveTextFile.js";
+import { employeeListCsv, employeeListFileName } from "./employeeListCsv.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { offlineCreate, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
 import { PM_CSS } from "../product-master/pmStyles";
@@ -343,6 +345,11 @@ export default function EmployeesTab({ lang = "en", shopId, user, profile, isOwn
     printWithSettings(generateStatementHTML({ shopName, title: `EMPLOYEE PROFILE — ${r.name}`, subtitle: [r.code, r.designation, c.expat ? "Foreign worker" : "Local"].filter(Boolean).join(" · "), cols: [{ label: "Field" }, { label: "Details" }], rows: rowsOut }), { lang });
   };
 
+  // Excel of the employees shown (employeeListCsv.js); salary and bank columns only for a user who may see salaries
+  const exportList = async () => {
+    try { await saveTextFile(employeeListFileName(today), employeeListCsv(filtered, { canSeeSalary, grossOf: grossSalary })); }
+    catch (e) { toast?.(e?.message || String(e), "err"); }
+  };
   const printList = () => {
     const cols = [{ label: "Code" }, { label: "Name" }, { label: "Designation" }, { label: "Mobile" }, { label: "Nationality" }, { label: "Visa / ID expiry" }, { label: "Joined" }, { label: `Salary (${cur})`, align: "right" }];
     const body = filtered.map((r) => [r.code || "", `${r.name}${r.status === "inactive" ? " (Left)" : ""}`, r.designation || "", r.mobile || "", r.nationality || "", fmtDay(isExpat(r, shopCountry) ? r.visaExpiry || r.residentIdExpiry : r.localIdExpiry), fmtDay(r.joinDate), canSeeSalary && grossSalary(r) > 0 ? money(grossSalary(r)) : "—"]);
@@ -655,6 +662,7 @@ export default function EmployeesTab({ lang = "en", shopId, user, profile, isOwn
       <div className="si-toolbar">
         {canManage && <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {L("নতুন কর্মচারী", "New Employee")}</button>}
         {canPrint && <button type="button"className="pm-btn-secondary"onClick={printList} disabled={!filtered.length}> {L("তালিকা প্রিন্ট", "Print list")}</button>}
+        {canPrint && <button type="button"className="pm-btn-secondary"onClick={exportList} disabled={!filtered.length} title={L("দেখানো কর্মচারীদের পুরো তালিকা Excel ফাইলে", "The employees shown, with their details, as an Excel file")}>Excel</button>}
       </div>
       <div className="si-kpis">
         <div className="si-kpi"><span>{L("কর্মরত", "Working")}</span><b>{activeList.length}</b></div>
