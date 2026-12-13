@@ -17,6 +17,7 @@ import { r2 } from "./reportFilters.js";
 import { CT_ESTIMATE_NOTE, TAX_PRESETS, UAE_CT_DEFAULTS, UAE_EMIRATES, addDays, computeVat, corporateTax, ctDueDate, ctEstimateLines, ctEstimateRows, fyRange, periodRange, presetSettings, taxSettingsOf } from "./taxDomain.js";
 import { csvText, excludedCounts, purchaseDetail, salesDetail, vatChecks, vatFileName, vatPackRows } from "./vatExport.js";
 import { vatReturnViews } from "./vatReturns.js";
+import { vatVoucherSummary, voucherVat201Check } from "./vatVoucherSummary.js";
 import { commodityVat201Check, EXPENSE_KEY, NO_CODE_KEY, vatByCommodity } from "./vatByCommodity.js";
 import { vat201ForPeriod, vat201EntriesWithout, vat201EntryProblem, vat201FileName, vat201NewEntries, vat201RegionRows, vat201Rows, vat201SummaryLines } from "./vat201.js";
 import { periodLockOf } from "../accounts/periodLock.js";
@@ -105,6 +106,9 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
   // return-only views: output VAT on sales returns, input VAT on purchase returns (vatReturns.js)
   const returnTab = tab === "salesReturns" || tab === "purchaseReturns";
   const rv = useMemo(() => (vat && returnTab ? vatReturnViews(vat, { ret: ret201, noVatBox }) : null), [vat, returnTab, ret201, noVatBox]);
+  // VAT by voucher type, checked against boxes 8, 11 and 14 (vatVoucherSummary.js)
+  const vs = useMemo(() => (vat && tab === "vouchers" ? vatVoucherSummary(vat, ret201) : null), [vat, tab, ret201]);
+  const vsCheck = useMemo(() => (vs ? voucherVat201Check(vs, vat, ret201) : null), [vs, vat, ret201]);
   const codeCheck = useMemo(() => (byCode && ret201 ? commodityVat201Check(byCode, ret201, noVatBox) : null), [byCode, ret201, noVatBox]);
   const [saving201, setSaving201] = useState(false);
   const lockDate201 = periodLockOf(shop).lockDate;
@@ -204,6 +208,30 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
         rows: vat.vendorRows.map((x) => [x.vendor, x.trn || "", x.bills, money(x.taxable), money(x.vat)]),
         foot: [L("মোট", "Total"), "", vat.vendorRows.reduce((t, x) => t + x.bills, 0), money(vat.vendorRows.reduce((t, x) => t + x.taxable, 0)), money(vat.vendorRows.reduce((t, x) => t + x.vat, 0))],
       },
+      // VAT by voucher type: output vouchers and their total, input vouchers and their total, then what is payable
+      ...(tab === "vouchers" && vs ? { vouchers: (() => {
+        const typeName = (r) => (r.box ? L(`হাতে দেওয়া এন্ট্রি — VAT201 box ${r.box}`, `Hand entry — VAT201 box ${r.box}`) : ({
+          salesInvoice: L("সেলস ইনভয়েস", "Sales invoices"), salesReturn: L("সেলস রিটার্ন", "Sales returns"),
+          purchaseInvoice: L("পারচেজ ইনভয়েস", "Purchase invoices"), purchaseReturn: L("পারচেজ রিটার্ন", "Purchase returns"),
+          expense: L(`খরচের বিল (${tn} সহ)`, `Expense bills (with ${tn})`), fixedAsset: L("স্থায়ী সম্পদ কেনা", "Fixed asset purchases"),
+        })[r.key] || r.key);
+        const z = (v) => (v ? money(v) : "");
+        const line = (name, r, input) => [name, String(r.count), money(r.taxable), money(r.vat), z(r.noVat), input ? z(r.noTrnVat) : ""];
+        const out = vs.rows.filter((r) => r.side === "output"), inp = vs.rows.filter((r) => r.side === "input");
+        return {
+          title: L(`${tn} ভাউচার সামারি — ভাউচারের ধরন অনুযায়ী`, `${tn} voucher summary — by voucher type`),
+          cols: [{ label: L("ভাউচারের ধরন", "Voucher type") }, { label: L("ভাউচার", "Vouchers"), align: "right", w: 80 },
+            { label: `${L("স্ট্যান্ডার্ড মূল্য (VAT ছাড়া)", "Standard taxable")} (${cur})`, align: "right", w: 140 }, { label: `${tn} (${cur})`, align: "right", w: 110 },
+            { label: L("VAT ছাড়া মূল্য", "Value without VAT"), align: "right", w: 120 }, { label: L(`TRN ছাড়া সাপ্লায়ারের ${tn} (ফেরত নয়)`, `${tn} without supplier TRN (not recoverable)`), align: "right", w: 150 }],
+          rows: [
+            ...out.map((r) => line(typeName(r), r, false)), line(L(`মোট বিক্রির ${tn} (আউটপুট)`, `Total output ${tn}`), vs.output, false),
+            ...inp.map((r) => line(typeName(r), r, true)), line(L(`মোট ফেরতযোগ্য ${tn} (ইনপুট)`, `Total recoverable ${tn} (input)`), vs.input, true),
+          ],
+          // the two total rows print bold like the foot
+          strong: [out.length, out.length + 1 + inp.length],
+          foot: [vs.payable >= 0 ? L("দিতে হবে (আউটপুট − ইনপুট)", "Payable (output − input)") : L("ফেরত পাবেন (আউটপুট − ইনপুট)", "Refundable (output − input)"), "", "", money(vs.payable), "", ""],
+        };
+      })() } : {}),
       // the return-only tabs: amounts shown as taken off, with the VAT201 box each return comes off (UAE)
       ...(returnTab && rv ? { [tab]: (() => {
         const sales = tab === "salesReturns";
@@ -582,6 +610,7 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
     ["products", L("পণ্য অনুযায়ী", "By product")],
     ["commodity", L("কমোডিটি (HS) কোড অনুযায়ী", "By commodity (HS) code")],
     ["category", L("ক্যাটাগরি অনুযায়ী", "By category")],
+    ["vouchers", L("ভাউচার সামারি", "Voucher summary")],
     ["salesReturns", L(`সেলস রিটার্নের ${tn}`, `Sales returns (output ${tn})`)],
     ["purchaseReturns", L(`পারচেজ রিটার্নের ${tn}`, `Purchase returns (input ${tn})`)],
     ["regions", isUae ? L("Emirate অনুযায়ী", "By Emirate") : L("এলাকা অনুযায়ী", "By region")],
@@ -595,7 +624,7 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
         <thead><tr>{tb.cols.map((c) => <th key={c.label} style={{ width: c.w }} className={c.align === "right" ? "si-num" : undefined}>{c.label}</th>)}</tr></thead>
         <tbody>
           {tb.rows.map((r, i) => (
-            <tr key={i} style={tb.returns?.[i] ? { color: "#b91c1c" } : undefined}>
+            <tr key={i} style={tb.returns?.[i] ? { color: "#b91c1c" } : tb.strong?.includes(i) ? { fontWeight: 800, background: "#f8fafc" } : undefined}>
               {r.map((v, j) => <td key={j} className={tb.cols[j]?.align === "right" ? "si-num" : j === 1 ? "si-strong" : undefined}>{v}</td>)}
             </tr>
           ))}
@@ -858,6 +887,21 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
         ) : vat && tables[tab] ? (
           <>
             {tableView(tables[tab])}
+            {tab === "vouchers" && vs && (
+              <div className="si-note">
+                {L(
+                  `${tn} রিটার্নে যা ধরা হয় তা ভাউচারের ধরন অনুযায়ী: সেলস ইনভয়েস, সেলস রিটার্ন, পারচেজ ইনভয়েস, পারচেজ রিটার্ন, ${tn} সহ খরচের বিল, স্থায়ী সম্পদ কেনা${isUae ? ", আর VAT201-এ হাতে দেওয়া এন্ট্রি (box 2, 3, 6, 7, 10)" : ""}। রিটার্ন ঋণাত্মক — তার ধরনের মোট থেকে বাদ। 'VAT ছাড়া মূল্য' = বিক্রিতে জিরো / মুক্ত${isUae ? " (box 4 / 5)" : ""}, ক্রয়ে VAT ছাড়া বিল (রিটার্নে নেই)। TRN ছাড়া সাপ্লায়ারের ${tn} আলাদা কলামে, ফেরতযোগ্য মোটে নেই। শুধু confirmed / পরিশোধিত ভাউচার; draft আর বাতিল বাদ।`,
+                  `What the ${tn} return counts, by voucher type: sales invoices, sales returns, purchase invoices, purchase returns, expense bills with ${tn}, fixed asset purchases${isUae ? ", and the entries made by hand on the VAT201 (boxes 2, 3, 6, 7, 10)" : ""}. Returns are negative — they come off their type's total. 'Value without VAT' = zero rated / exempt sales${isUae ? " (box 4 / 5)" : ""} on the output side, bills without VAT on the input side (not in the return). ${tn} from suppliers without a TRN is in its own column and not in the recoverable total. Confirmed / paid vouchers only; drafts and cancelled ones are left out.`
+                )}
+                {vsCheck && (
+                  <div style={{ marginTop: 4, fontWeight: 700, color: vsCheck.every((c) => c.ok) ? "#15803d" : "#b91c1c" }}>
+                    {vsCheck.every((c) => c.ok)
+                      ? L(`${isUae ? "VAT201" : "সারাংশ"}-এর সাথে মিলেছে: ${vsCheck.map((c) => `${c.label} ${money(c.box)}`).join(" · ")}`, `Agrees with the ${isUae ? "VAT201" : "summary"}: ${vsCheck.map((c) => `${c.label} ${money(c.box)}`).join(" · ")}`)
+                      : L(`${isUae ? "VAT201" : "সারাংশ"}-এর সাথে মেলেনি: ${vsCheck.filter((c) => !c.ok).map((c) => `${c.label} ${money(c.summary)} / ${money(c.box)}`).join(" · ")}`, `Does not agree with the ${isUae ? "VAT201" : "summary"}: ${vsCheck.filter((c) => !c.ok).map((c) => `${c.label} ${money(c.summary)} / ${money(c.box)}`).join(" · ")}`)}
+                  </div>
+                )}
+              </div>
+            )}
             {returnTab && rv && (
               <div className="si-note">
                 {tab === "salesReturns"
