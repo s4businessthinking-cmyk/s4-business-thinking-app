@@ -53,6 +53,7 @@ const CashFlowReport = lazy(() => import("../reports/CashFlowReport.jsx"));
 const FundsSummaryReport = lazy(() => import("../reports/FundsSummaryReport.jsx"));
 const CostCentreReport = lazy(() => import("../reports/CostCentreReport.jsx"));
 const RatioAnalysisReport = lazy(() => import("../reports/RatioAnalysisReport.jsx"));
+const StatisticsReport = lazy(() => import("../reports/StatisticsReport.jsx"));
 const BudgetReport = lazy(() => import("../reports/BudgetReport.jsx"));
 const OverdueInterestReport = lazy(() => import("../reports/OverdueInterestReport.jsx"));
 const TallyExportReport = lazy(() => import("../reports/TallyExportReport.jsx"));
@@ -628,6 +629,11 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printAccounts")} fyStartMonth={Number(localShop?.fyStartMonth || localShop?.taxSettings?.fyStartMonth) || 1} />
       )}
       {tab==="ratioAnalysis"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"অনুপাত বিশ্লেষণ লক করা":"Ratio Analysis is locked")}
+      {tab==="statistics"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
+        <StatisticsReport lang={lang} shopId={shopId} products={products} customers={customers} vendors={vendors} isOwner={isOwner}
+          shopName={localShop?.companyName||""} toast={toast} canPrint={isOwner||can("printAccounts")} />
+      )}
+      {tab==="statistics"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"পরিসংখ্যান লক করা":"Statistics is locked")}
       {tab==="costCentres"&&((isOwner&&ownerUnlocked)||(!isOwner&&can("viewAccounts")))&&(
         <CostCentreReport lang={lang} shopId={shopId} shop={localShop} user={user} profile={profile} isOwner={isOwner} products={products}
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} toast={toast} canPrint={isOwner||can("printAccounts")} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} leaveGuard={billLeaveGuard} />
