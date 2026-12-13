@@ -3,6 +3,7 @@
 // statement, or the trial balance when none is chosen. Read-only, worked out from the saved documents.
 // Multiple ledgers: tick several accounts for one combined statement (globalLedger.js combinedStatement).
 // Group vouchers: pick an account group for the vouchers of all its accounts (groupVouchers.js).
+// Negative ledgers: the accounts whose balance is on the wrong side as at the To date (negativeLedgers.js).
 // embedded: shown as a page (menu / dashboard) instead of a window over the screen.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C, inp, lbl, btn, fmtDate } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
@@ -18,6 +19,7 @@ import { accountNatureOf } from "./accountNature.js";
 import { buildGlobalLedger, balances, accountStatement, combinedStatement, GROUPS } from "./globalLedger.js";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { accountGroupChoices } from "./groupVouchers.js";
+import { negativeLedgers } from "./negativeLedgers.js";
 import { ledgerOptsWithBranches, loadBranchMaster } from "../branch-transfer/branchLedgerOpts.js";
 import { groupPath, normalizeGroups } from "./coaGroups.js";
 import DateField from "../components/DateField.jsx";
@@ -60,6 +62,8 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
   const [multi, setMulti] = useState([]);
   // Group vouchers: the account group whose vouchers are shown ("" = none)
   const [groupSel, setGroupSel] = useState("");
+  // Negative ledgers: the list of accounts on the wrong side, in place of the statement
+  const [negOn, setNegOn] = useState(false);
   const toggleMulti = (key) => setMulti((list) => (list.includes(key) ? list.filter((k) => k !== key) : [...list, key]));
   const searchRef = useRef(null);
   const listRef = useRef(null);
@@ -118,6 +122,33 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
   const combo = useMemo(() => (ledger && comboKeys.length ? combinedStatement(ledger.postings, comboKeys, { from, to }) : null), [ledger, comboKeys, from, to]);
   const nameOf = (key) => ledger?.accounts.get(key)?.name || key;
 
+  const neg = useMemo(() => (ledger ? negativeLedgers(ledger.accounts, bal) : null), [ledger, bal]);
+  // what a wrong-side balance means, by group
+  const negMeaning = (r) => ({
+    customer: L("অগ্রিম / বেশি পাওয়া — কাস্টমার আমাদের কাছে পাবে", "Advance / overpaid — we owe the customer"),
+    vendor: L("অগ্রিম / বেশি দেওয়া — সাপ্লায়ারের কাছে আমরা পাব", "Advance / overpaid — the supplier owes us"),
+    money: L("শূন্যের নিচে — জমার চেয়ে বেশি খরচ (এন্ট্রি বাদ পড়েছে বা ওভারড্রাফট)", "Below zero — more paid out than came in (a missing entry or an overdraft)"),
+    income: L("আয়ের খাত ডেবিটে", "Income account in debit"),
+    expense: L("খরচের খাত ক্রেডিটে", "Expense account in credit"),
+    tax: r.normal === "cr" ? L("বিক্রির VAT ডেবিটে — রিটার্ন বিক্রির চেয়ে বেশি", "Output VAT in debit — returns exceed sales") : L("ক্রয়ের VAT ক্রেডিটে — রিটার্ন ক্রয়ের চেয়ে বেশি", "Input VAT in credit — returns exceed purchases"),
+    equity: r.normal === "cr" ? L("মূলধন / পার্টনার ডেবিটে — জমার চেয়ে বেশি তোলা", "Capital / partner in debit — more drawn than put in") : L("ক্রেডিটে", "In credit"),
+    asset: L("সম্পদের খাত ক্রেডিটে", "Asset account in credit"),
+    liability: L("দেনার খাত ডেবিটে — বেশি পরিশোধ", "Liability account in debit — overpaid"),
+  })[r.group] || "";
+  const negTable = () => ({
+    cols: [L("খাত", "Account"), L("গ্রুপ", "Group"), L("স্বাভাবিক দিক", "Normal side"), `${L("ব্যালেন্স", "Balance")} (${cur})`, L("এর মানে", "What it means")],
+    rows: neg.rows.map((r) => [r.name, groupName(r.group), r.normal === "dr" ? "Dr" : "Cr", drCr(r.balance), negMeaning(r)]),
+    foot: [L("মোট", "Total"), L(`${neg.count}টি খাত`, `${neg.count} account${neg.count === 1 ? "" : "s"}`), "", "", ""],
+  });
+  const negTitle = () => L("নেগেটিভ লেজার (উল্টো দিকের ব্যালেন্স)", "NEGATIVE LEDGERS (BALANCES ON THE WRONG SIDE)");
+  const asAt = `${L("পর্যন্ত", "As at")} ${to ? fmtDate(to) : L("আজ", "today")}`;
+  const exportNeg = async () => {
+    if (!neg) return;
+    const t = negTable();
+    const text = "\uFEFF" + [[negTitle(), asAt], [], t.cols, ...t.rows, t.foot].map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
+    try { await saveTextFile(`negative-ledgers-${to || "today"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+  };
+
   const trial = useMemo(() => {
     if (!ledger) return null;
     const rows = [...ledger.accounts.values()].map((a) => ({ a, v: bal.get(a.key) || 0 })).filter((r) => Math.abs(r.v) >= 0.005)
@@ -170,6 +201,14 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
   };
 
   const print = () => {
+    if (negOn && neg) {
+      const t = negTable();
+      printWithSettings(generateStatementHTML({
+        shopName, title: negTitle(), subtitle: asAt,
+        cols: t.cols.map((label, i) => ({ label, align: i === 3 ? "right" : undefined })), rows: t.rows, foot: t.foot,
+      }), { lang });
+      return;
+    }
     if (combo) {
       const t = comboTables();
       // one printed table: the lines and their total, a gap, then the accounts' totals (padded to the lines' columns)
@@ -232,8 +271,12 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
               <input type="checkbox"checked={multiOn} onChange={(e) => setMultiOn(e.target.checked)} /> {L("একাধিক লেজার", "Multiple ledgers")}{multiOn && multiKeys.length ? ` (${multiKeys.length})` : ""}
             </label>
             {multiOn && multi.length > 0 && <button type="button"onClick={() => setMulti([])} style={btn()}>{L("টিক সরান", "Clear ticks")}</button>}
+            <label title={L("যে খাতগুলোর ব্যালেন্স উল্টো দিকে (To তারিখ পর্যন্ত)", "Accounts whose balance is on the wrong side (as at the To date)")} style={{ ...lbl, fontWeight: 700, display: "flex", alignItems: "center", gap: 4, cursor: "pointer", color: neg?.count ? C.red : undefined }}>
+              <input type="checkbox"checked={negOn} onChange={(e) => setNegOn(e.target.checked)} /> {L("নেগেটিভ লেজার", "Negative ledgers")}{neg ? ` (${neg.count})` : ""}
+            </label>
             <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
-              {canPrint && combo && <button type="button"onClick={exportCombo} style={btn()}>Excel</button>}
+              {canPrint && negOn && neg && <button type="button"onClick={exportNeg} style={btn()}>Excel</button>}
+              {canPrint && !negOn && combo && <button type="button"onClick={exportCombo} style={btn()}>Excel</button>}
               {selected && <button type="button"onClick={() => setSelKey("")} style={btn()}> {L("ট্রায়াল ব্যালেন্স", "Trial balance")}</button>}
               {canPrint && <button type="button"title="Ctrl+P" onClick={print} disabled={!ledger} style={btn("#dbeafe", "#1e40af")}> {L("প্রিন্ট", "Print")}{hintPrint()}</button>}
             </span>
@@ -258,7 +301,7 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
                         const v = bal.get(a.key) || 0;
                         const on = multiOn ? multi.includes(a.key) : a.key === selKey;
                         return (
-                          <div key={a.key} data-sel={on ? "1" : "0"} onClick={() => (multiOn ? toggleMulti(a.key) : setSelKey(a.key))}
+                          <div key={a.key} data-sel={on ? "1" : "0"} onClick={() => { if (negOn) { setNegOn(false); setGroupSel(""); setMultiOn(false); setSelKey(a.key); } else if (multiOn) toggleMulti(a.key); else setSelKey(a.key); }}
                             style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "4px 8px 4px 14px", cursor: "pointer", fontSize: 12.5, background: on ? C.sel : "transparent", fontWeight: on ? 800 : 500, borderBottom: "1px solid #eef2f7" }}>
                             <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{multiOn && <input type="checkbox"readOnly checked={multi.includes(a.key)} style={{ marginRight: 5, verticalAlign: "middle" }} aria-label={a.name} />}{codeOf.get(a.name.toLowerCase()) ? <span style={{ color: "#64748b" }}>{codeOf.get(a.name.toLowerCase())} </span> : null}{a.name}{subGroupOf.get(a.name.toLowerCase()) ? <span style={{ color: "#64748b", fontSize: "0.9em" }}> · {subGroupOf.get(a.name.toLowerCase())}</span> : null}</span>
                             <span style={{ whiteSpace: "nowrap", color: v > 0 ? C.label : v < 0 ? C.green : "#64748b", fontVariantNumeric: "tabular-nums" }}>{drCr(v)}</span>
@@ -272,7 +315,39 @@ export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = nu
               </div>
 
               <div style={{ display: "flex", flexDirection: "column", minHeight: mobile ? 320 : 0, gap: 6 }}>
-                {multiOn || groupPick ? (combo ? (
+                {negOn && neg ? (
+                  <>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "baseline", padding: "6px 10px", background: "#fff7e6", border: `1px solid ${C.border}` }}>
+                      <span style={{ fontSize: 15, fontWeight: 900 }}>{L("নেগেটিভ লেজার", "Negative ledgers")} — {L(`${neg.count}টি খাত`, `${neg.count} account${neg.count === 1 ? "" : "s"}`)}</span>
+                      <span style={{ fontSize: 12 }}>{asAt}</span>
+                      <span style={{ marginLeft: "auto", fontSize: 12.5 }}>{neg.byGroup.map((g) => `${groupName(g.group)}: ${g.count} · ${money(g.amount)}`).join("  |  ")}</span>
+                    </div>
+                    <div style={{ overflow: "auto", flex: 1, background: "#fff", border: `1px solid ${C.border}` }}>
+                      {(() => {
+                        const t = negTable();
+                        return (
+                          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+                            <thead><tr>{t.cols.map((h, i) => <th key={h} style={{ ...th, textAlign: i === 3 ? "right" : "left" }}>{h}</th>)}</tr></thead>
+                            <tbody>
+                              {t.rows.map((r, ri) => (
+                                <tr key={neg.rows[ri].key} onClick={() => { setNegOn(false); setGroupSel(""); setMultiOn(false); setSelKey(neg.rows[ri].key); }} title={L("এই খাতের স্টেটমেন্ট খুলুন", "Open this account's statement")}
+                                  style={{ cursor: "pointer", background: ri % 2 ? C.rowAlt : "#fff" }}>
+                                  {r.map((c, i) => <td key={i} style={i === 3 ? { ...num, fontWeight: 700, color: C.red } : { ...td, fontWeight: i === 0 ? 600 : undefined }}>{c}</td>)}
+                                </tr>
+                              ))}
+                              {!t.rows.length && <tr><td colSpan={5} style={{ ...td, textAlign: "center", color: "#15803d", fontWeight: 700, padding: 18 }}>{L("কোনো খাত উল্টো দিকে নেই", "No account is on the wrong side")}</td></tr>}
+                            </tbody>
+                            {t.rows.length > 0 && <tfoot><tr style={{ background: C.panel, fontWeight: 800 }}>{t.foot.map((c, i) => <td key={i} style={td}>{c}</td>)}</tr></tfoot>}
+                          </table>
+                        );
+                      })()}
+                    </div>
+                    <div style={{ fontSize: 11.5, color: "#475569", padding: "0 2px" }}>
+                      {L("To তারিখ পর্যন্ত যে খাতগুলোর ব্যালেন্স স্বাভাবিক দিকের উল্টো: কাস্টমার, ক্যাশ / ব্যাংক, খরচ আর সম্পদ সাধারণত Dr; সাপ্লায়ার, আয়, মূলধন আর দেনা সাধারণত Cr। Sales Return, Purchase Return, Drawings আর VAT Input / Output নিজের দিক ধরে। Opening Balance, Stock Adjustment, Goods in Transit আর 'অন্যান্য' গ্রুপের খাত দুই দিকেই যেতে পারে, তাই এখানে আসে না। সারিতে ক্লিক করলে সেই খাতের স্টেটমেন্ট খোলে।",
+                        "Accounts whose balance as at the To date is the opposite of their normal side: customers, cash / bank, expenses and assets are normally Dr; suppliers, income, capital and liabilities normally Cr. Sales Return, Purchase Return, Drawings and VAT Input / Output keep their own side. Opening Balance, Stock Adjustment, Goods in Transit and accounts in 'Other' can rightly go either way and are not listed. Click a row to open that account's statement.")}
+                    </div>
+                  </>
+                ) : multiOn || groupPick ? (combo ? (
                   <>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 14, alignItems: "baseline", padding: "6px 10px", background: "#fff7e6", border: `1px solid ${C.border}` }}>
                       <span style={{ fontSize: 15, fontWeight: 900 }}>{groupPick
