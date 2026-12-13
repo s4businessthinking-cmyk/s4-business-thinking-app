@@ -1,4 +1,5 @@
-// Books hub: Day Book + Cash Book + Bank Book from the Global Ledger (same postings as Balance Sheet).
+// Books hub: Day Book + Cash Book + Bank Book from the Global Ledger (same postings as Balance Sheet), and the
+// Credit Note / Debit Note registers (sales / purchase returns and value notes - noteRegister.js).
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -18,6 +19,8 @@ import {
 } from "./booksHub.js";
 import { ledgerOptsWithBranches, loadBranchMaster } from "../branch-transfer/branchLedgerOpts.js";
 import DateField from "../components/DateField.jsx";
+import { noteRegister } from "./noteRegister.js";
+import { payMethodLabel } from "./payLabels.js";
 
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -29,7 +32,12 @@ const TABS = [
   { id: "day", bn: "ডে বুক", en: "Day Book" },
   { id: "cash", bn: "ক্যাশ বুক", en: "Cash Book" },
   { id: "bank", bn: "ব্যাংক বুক", en: "Bank Book" },
+  { id: "credit", bn: "ক্রেডিট নোট রেজিস্টার", en: "Credit Notes" },
+  { id: "debit", bn: "ডেবিট নোট রেজিস্টার", en: "Debit Notes" },
 ];
+const MODES = TABS.map((t) => t.id);
+// a return in the Day Book is named as the note it is
+const NOTE_TYPE = { salesReturn: ["ক্রেডিট নোট (সেলস রিটার্ন)", "Credit Note (sales return)"], purchaseReturn: ["ডেবিট নোট (পারচেজ রিটার্ন)", "Debit Note (purchase return)"] };
 
 export default function BooksHubReport({ lang = "en", shopId, shop = null, customers = [], vendors = [], products = [], shopName = "", cur = "AED", toast, canPrint = false }) {
   const bn = lang === "bn";
@@ -37,7 +45,7 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
   const [mode, setMode] = useState(() => {
     try {
       const v = sessionStorage.getItem("s4_books_hub_mode");
-      if (v === "day" || v === "cash" || v === "bank") return v;
+      if (MODES.includes(v)) return v;
     } catch { /* ignore */ }
     return "day";
   });
@@ -82,7 +90,7 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
   // Tradeasy Ctrl+D / Ctrl+K / Ctrl+B can switch Day / Cash / Bank while this hub is open.
   useEffect(() => {
     const apply = (mode) => {
-      if (mode === "day" || mode === "cash" || mode === "bank") setMode(mode);
+      if (MODES.includes(mode)) setMode(mode);
     };
     const onCustom = (e) => apply(e?.detail?.mode);
     const onStorage = () => {
@@ -118,6 +126,14 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
     () => (ledger ? buildBankBook(ledger.postings, ledger.accounts, range, bankName || BANK_ACCOUNT) : null),
     [ledger, range, bankName],
   );
+
+  // Credit / Debit Note register of the period (the open one)
+  const noteKind = mode === "credit" || mode === "debit" ? mode : "";
+  const notes = useMemo(
+    () => (data && noteKind ? noteRegister(noteKind === "credit" ? data.salesReturns : data.purchaseReturns, { shopId, from: range.from, to: range.to, kind: noteKind }) : null),
+    [data, noteKind, shopId, range],
+  );
+  const typeLabel = (t) => (NOTE_TYPE[t] ? L(...NOTE_TYPE[t]) : t || "");
 
   const cashAccountList = useMemo(() => moneyList.filter((a) => /^cash in hand/i.test(String(a.name || ""))), [moneyList]);
 
@@ -157,7 +173,7 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
     if (!dayBook) return [];
     const rows = [];
     dayBook.entries.forEach((e) => {
-      rows.push([`${fmtDay(e.date)}  ${e.type || ""}  ${e.no || ""}`.trim(), "", ""]);
+      rows.push([`${fmtDay(e.date)}  ${typeLabel(e.type)}  ${e.no || ""}`.trim(), "", ""]);
       e.lines.forEach((l) => rows.push([`   ${l.name}`, l.dr ? money(l.dr) : "", l.cr ? money(l.cr) : ""]));
       if (e.narration) rows.push([`   ${e.narration}`, "", ""]);
     });
@@ -177,8 +193,35 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
     return rows;
   };
 
+  // the open note register as a table: { title, cols, num, rows, foot }
+  const noteTable = () => {
+    const credit = noteKind === "credit";
+    const t = notes.totals;
+    const z = (v) => (v ? money(v) : "");
+    const settled = (r) => (r.refunded > 0 && r.refundMethod ? payMethodLabel(r.refundMethod, { bn }) : "");
+    const cols = [L("তারিখ", "Date"), L("নোট নং", "Note No"), L("ধরন", "Type"), credit ? L("কাস্টমার", "Customer") : L("সাপ্লায়ার", "Supplier"), L("মূল বিল", "Against bill"),
+      ...(credit ? [] : [L("সাপ্লায়ারের বিল নং", "Supplier bill no")]), L("কারণ", "Reason"),
+      L("VAT ছাড়া", "Before VAT"), "VAT", `${L("মোট", "Total")} (${cur})`, L("বিলের বাকি থেকে কাটা", "Off bill balance"), credit ? L("রিফান্ড দেওয়া", "Refund paid") : L("রিফান্ড পাওয়া", "Refund received"), L("রিফান্ডের মাধ্যম", "Refund by"), L("অগ্রিম হিসেবে রাখা", "Kept as advance")];
+    const first = credit ? 6 : 7;
+    return {
+      title: credit ? L("ক্রেডিট নোট রেজিস্টার", "CREDIT NOTE REGISTER") : L("ডেবিট নোট রেজিস্টার", "DEBIT NOTE REGISTER"), cols,
+      num: [first, first + 1, first + 2, first + 3, first + 4, first + 6],
+      rows: notes.rows.map((r) => [fmtDay(r.date), r.no, r.valueNote ? L("মূল্যের নোট", "Value note") : L("মাল ফেরত", "Goods return"), r.party || "-", r.billNo || "-", ...(credit ? [] : [r.supplierBillNo || ""]), r.reason || "",
+        money(r.subtotal), money(r.vat), money(r.total), z(r.offBill), z(r.refunded), settled(r), z(r.advance)]),
+      foot: [L("মোট", "Total"), L(`${t.count}টি নোট`, `${t.count} note${t.count === 1 ? "" : "s"}`), "", "", "", ...(credit ? [] : [""]), "", money(t.subtotal), money(t.vat), money(t.total), z(t.offBill), z(t.refunded), "", z(t.advance)],
+    };
+  };
+
   const print = () => {
     if (badRange) return;
+    if (noteKind && notes) {
+      const t = noteTable();
+      printWithSettings(generateStatementHTML({
+        shopName, title: t.title, subtitle: periodLabel,
+        cols: t.cols.map((label, i) => ({ label, align: t.num.includes(i) ? "right" : undefined })), rows: t.rows, foot: t.foot,
+      }), { lang });
+      return;
+    }
     if (mode === "day" && dayBook) {
       printWithSettings(generateStatementHTML({
         shopName, title: L("ডে বুক", "DAY BOOK"), subtitle: periodLabel,
@@ -198,6 +241,12 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
 
   const exportCsv = async () => {
     if (badRange) return;
+    if (noteKind && notes) {
+      const t = noteTable();
+      const text = "\uFEFF" + [[t.title, periodLabel], [], t.cols, ...t.rows, t.foot].map((r) => r.map((c) => csvCell(String(c).trim())).join(",")).join("\r\n");
+      try { await saveTextFile(`${noteKind}-note-register-${from || "start"}-${to || "all"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+      return;
+    }
     const head = [L("বিবরণ", "Particulars"), L("ডেবিট", "Debit"), L("ক্রেডিট", "Credit")];
     const body = mode === "day" ? dayRows() : moneyRows(moneyBook);
     if (!body.length) return;
@@ -242,8 +291,8 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
             ))}
           </select>
         )}
-        {canPrint && <button type="button" className="pm-btn pm-btn--primary" onClick={print} disabled={!ledger || badRange}> {L("প্রিন্ট", "Print")}</button>}
-        {canPrint && <button type="button" className="pm-btn-secondary" onClick={exportCsv} disabled={!ledger || badRange}> Excel</button>}
+        {canPrint && <button type="button" className="pm-btn pm-btn--primary" onClick={print} disabled={(noteKind ? !notes : !ledger) || badRange}> {L("প্রিন্ট", "Print")}</button>}
+        {canPrint && <button type="button" className="pm-btn-secondary" onClick={exportCsv} disabled={(noteKind ? !notes : !ledger) || badRange}> Excel</button>}
         <button type="button" className="pm-btn-secondary" onClick={() => setTick((v) => v + 1)}> {L("রিফ্রেশ", "Refresh")}</button>
         <span className="si-toolbar-gap" />
         <div className="si-pills">
@@ -263,6 +312,14 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
           <div className="si-kpi"><span>{L("মিল", "Check")}</span><b style={{ color: Math.abs(dayBook.totalDr - dayBook.totalCr) < 0.01 ? "#15803d" : "#b91c1c" }}>{Math.abs(dayBook.totalDr - dayBook.totalCr) < 0.01 ? L("মিলেছে", "Balanced") : money(dayBook.totalDr - dayBook.totalCr)}</b></div>
         </div>
       )}
+      {noteKind && notes && (
+        <div className="si-kpis">
+          <div className="si-kpi"><span>{L("নোট", "Notes")}</span><b>{notes.totals.count}{notes.totals.valueNotes ? ` (${L(`${notes.totals.valueNotes}টি মূল্যের নোট`, `${notes.totals.valueNotes} value note${notes.totals.valueNotes === 1 ? "" : "s"}`)})` : ""}</b></div>
+          <div className="si-kpi"><span>{L("VAT ছাড়া / VAT", "Before VAT / VAT")}</span><b>{money(notes.totals.subtotal)} / {money(notes.totals.vat)}</b></div>
+          <div className="si-kpi"><span>{L("মোট", "Total")}</span><b>{cur} {money(notes.totals.total)}</b></div>
+          <div className="si-kpi"><span>{L("বিল থেকে কাটা / রিফান্ড / অগ্রিম", "Off bill / refund / advance")}</span><b>{money(notes.totals.offBill)} / {money(notes.totals.refunded)} / {money(notes.totals.advance)}</b></div>
+        </div>
+      )}
       {moneyBook && mode !== "day" && (
         <div className="si-kpis">
           <div className="si-kpi"><span>{L("হিসাব", "Account")}</span><b style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{moneyBook.accountName}</b></div>
@@ -277,6 +334,21 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
         {badRange && <div className="si-paid-box is-due">{L("তারিখ সীমা ভুল — From To-এর পরে হতে পারে না।", "Bad date range — From cannot be after To.")}</div>}
         {!ledger && !error ? (
           <div className="si-empty">{L("লোড হচ্ছে…", "Loading…")}</div>
+        ) : noteKind && notes && !badRange ? (
+          notes.rows.length === 0 ? (
+            <div className="si-empty">{noteKind === "credit" ? L("এই সময়ে কোনো ক্রেডিট নোট নেই।", "No credit notes in this period.") : L("এই সময়ে কোনো ডেবিট নোট নেই।", "No debit notes in this period.")}</div>
+          ) : (() => {
+            const t = noteTable();
+            return (
+              <div className="pm-table-wrap">
+                <table className="pm-table">
+                  <thead><tr>{t.cols.map((c, i) => <th key={c} className={t.num.includes(i) ? "si-num" : undefined}>{c}</th>)}</tr></thead>
+                  <tbody>{t.rows.map((r, ri) => <tr key={notes.rows[ri].id}>{r.map((c, i) => <td key={i} className={t.num.includes(i) ? "si-num" : undefined}>{c}</td>)}</tr>)}</tbody>
+                  <tfoot><tr>{t.foot.map((c, i) => <td key={i} className={t.num.includes(i) ? "si-num" : undefined}><b>{c}</b></td>)}</tr></tfoot>
+                </table>
+              </div>
+            );
+          })()
         ) : mode === "day" && dayBook && !badRange ? (
           dayBook.entries.length === 0 ? (
             <div className="si-empty">{L("এই সময়ে কোনো এন্ট্রি নেই।", "No entries in this period.")}</div>
@@ -297,7 +369,7 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
                     <React.Fragment key={e.id}>
                       <tr style={{ background: "#f8fafc" }}>
                         <td>{fmtDay(e.date)}</td>
-                        <td><b>{e.type || "—"}</b>{e.no ? ` ${e.no}` : ""}</td>
+                        <td><b>{typeLabel(e.type) || "—"}</b>{e.no ? ` ${e.no}` : ""}</td>
                         <td colSpan={3} style={{ color: "#64748b" }}>{e.narration || ""}</td>
                       </tr>
                       {e.lines.map((l, i) => (
@@ -369,7 +441,16 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
           )
         ) : null}
 
-        {ledger && (
+        {noteKind && notes && (
+          <div className="si-note">
+            {noteKind === "credit"
+              ? L(`ক্রেডিট নোট = কাস্টমারকে ফেরত: সেলস রিটার্ন (মাল ফেরত) বা মূল্যের নোট (শুধু টাকা, মাল নয়)। প্রতিটা নোট তিনভাবে মেটে: বিলের বাকি থেকে কাটা, নগদ / ব্যাংকে রিফান্ড, বা কাস্টমারের অগ্রিম হিসেবে রাখা — তিনটার যোগফল = মোট। 'VAT ছাড়া' অঙ্ক লেজারের Sales Return খাতের সাথে মেলে। বাতিল নোট নেই${notes.totals.cancelled ? ` (এই সময়ে ${notes.totals.cancelled}টি বাতিল)` : ""}। তারিখ = নোটের তারিখ।`,
+                `A credit note is what goes back to a customer: a sales return (goods back) or a value note (money only, no goods). Each note is settled one of three ways: taken off the bill's balance, refunded in cash / bank, or kept as the customer's advance — the three add up to the total. 'Before VAT' agrees with the Sales Return account in the ledger. Cancelled notes are left out${notes.totals.cancelled ? ` (${notes.totals.cancelled} cancelled in this period)` : ""}. The date is the note's date.`)
+              : L(`ডেবিট নোট = সাপ্লায়ারের কাছে ফেরত: পারচেজ রিটার্ন (মাল ফেরত) বা মূল্যের নোট (শুধু টাকা)। প্রতিটা নোট তিনভাবে মেটে: বিলের বাকি থেকে কাটা, নগদ / ব্যাংকে রিফান্ড পাওয়া, বা সাপ্লায়ারের কাছে অগ্রিম হিসেবে রাখা — তিনটার যোগফল = মোট। বাতিল নোট নেই${notes.totals.cancelled ? ` (এই সময়ে ${notes.totals.cancelled}টি বাতিল)` : ""}। তারিখ = নোটের তারিখ।`,
+                `A debit note is what goes back to a supplier: a purchase return (goods back) or a value note (money only). Each note is settled one of three ways: taken off the bill's balance, refund received in cash / bank, or kept as an advance with the supplier — the three add up to the total. Cancelled notes are left out${notes.totals.cancelled ? ` (${notes.totals.cancelled} cancelled in this period)` : ""}. The date is the note's date.`)}
+          </div>
+        )}
+        {ledger && !noteKind && (
           <div className="si-note">
             {L(
               "গ্লোবাল লেজারের একই ডাবল-এন্ট্রি থেকে তৈরি। ডে বুক = তারিখ অনুযায়ী সব জার্নাল এন্ট্রি। ক্যাশ বুক = Cash in Hand। ব্যাংক বুক = Bank বা অন্য ব্যাংক হিসাব (ড্রপডাউন)। Draft ও বাতিল ডকুমেন্ট ধরা হয় না।",
