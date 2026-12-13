@@ -62,3 +62,13 @@ test("timestamps: the day of a saved stamp is the local day; a stamp for a worki
   assert.deepEqual([localIsoDate(stamped), stamped.getHours(), stamped.getMinutes()], ["2026-12-10", 1, 30]);
   setWorkingDay("", { shopId: "s1" });
 });
+
+test("working date: a year outside this century is refused", async () => {
+  const { setWorkingDay, workingDay } = await import("./workingDate.js");
+  setWorkingDay("");
+  assert.equal(setWorkingDay("1220-12-10", { today: "2026-12-13" }).ok, false);
+  assert.equal(setWorkingDay("2206-12-10", { today: "2026-12-13" }).ok, false);
+  assert.equal(workingDay(), "");
+  assert.deepEqual(setWorkingDay("2026-12-10", { today: "2026-12-13" }), { ok: true, day: "2026-12-10" });
+  setWorkingDay("");
+});

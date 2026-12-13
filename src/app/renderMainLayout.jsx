@@ -164,7 +164,7 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
                 
               </button>
             )}
-            <WorkingDateBadge lang={lang} shopId={shopId} isOwner={isOwner} />
+            <WorkingDateBadge lang={lang} shopId={shopId} isOwner={isOwner} compact={!isDesktop} />
             <NotificationBell lang={lang} theme={theme} items={notificationItems} />
           </>
         )}

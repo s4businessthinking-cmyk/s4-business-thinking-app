@@ -10,7 +10,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 let working = "";
 const listeners = new Set();
 
-const validDay = (day) => DAY.test(String(day || "")) && !Number.isNaN(new Date(`${day}T00:00:00Z`).getTime()) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
+// a real calendar day of this century: a slip of the keys (year 1220, 2206) must not date a day's entries
+const validDay = (day) => DAY.test(String(day || "")) && Number(String(day).slice(0, 4)) >= 2000 && Number(String(day).slice(0, 4)) <= 2099 && !Number.isNaN(new Date(`${day}T00:00:00Z`).getTime()) && new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day;
 const store = () => { try { return globalThis.sessionStorage || null; } catch { return null; } };
 const emit = () => listeners.forEach((fn) => { try { fn(working); } catch { /* a listener must not stop the others */ } });
 
