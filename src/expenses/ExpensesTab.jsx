@@ -11,6 +11,8 @@ import { taxSettingsOf } from "../reports/taxDomain.js";
 import { partnerDirectoryOf, matchPartnerName, PARTNER_BLOCKED_EXPENSE_CATEGORIES } from "../partners/partners.js";
 import { activeCostCentres, costCentreLabel, costCentreRequired, costCentresOf, expenseCentreProblem } from "../accounts/costCentres.js";
 import DateField from "../components/DateField.jsx";
+import { saveTextFile } from "../utils/saveTextFile.js";
+import { employeeExpenseDays } from "./employeeExpenseDays.js";
 
 export const EXPENSE_CATEGORIES = [
   { key: "rent", bn: "দোকান ভাড়া", en: "Rent", icon: "" },
@@ -86,6 +88,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
   const [employees, setEmployees] = useState([]);
   const [search, setSearch] = useState("");
   const [showCancelled, setShowCancelled] = useState(false);
+  const [dayWise, setDayWise] = useState(false);
   const [form, setForm] = useState(null);
   const [editId, setEditId] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -156,6 +159,36 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
     return [...map.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.amt - a.amt);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, employees]);
+
+  // Employee Expenses day wise (employeeExpenseDays.js): the filtered expenses by day, then employee, a column per type
+  const dayView = employeeMode && dayWise;
+  const days = useMemo(
+    () => (dayView ? employeeExpenseDays(active, { types: EMPLOYEE_EXPENSE_CATEGORIES.map((c) => c.key), nameOf: empName }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [dayView, active, employees],
+  );
+  // -> { cols, rows: [{ cells, total }], foot }; a day's employees, then its total row
+  const dayTable = () => {
+    const typeName = (k) => { const c = EMPLOYEE_EXPENSE_CATEGORIES.find((x) => x.key === k); return c ? (bn ? c.bn : c.en) : k; };
+    const amounts = (t) => [...days.types.map((k) => (t.byType[k] ? money(t.byType[k]) : "")), money(t.amount)];
+    const rows = [];
+    days.days.forEach((d) => {
+      d.rows.forEach((e, i) => rows.push({ cells: [i === 0 ? fmtDay(d.date) : "", e.name || "-", String(e.count), ...amounts(e)] }));
+      rows.push({ total: true, cells: ["", L("দিনের মোট", "Day total"), String(d.count), ...amounts(d)] });
+    });
+    return {
+      cols: [L("তারিখ", "Date"), L("কর্মচারী", "Employee"), L("এন্ট্রি", "Entries"), ...days.types.map(typeName), `${L("মোট", "Total")} (${cur})`],
+      rows, foot: [L("সর্বমোট", "Grand total"), L(`${days.totals.days} দিন`, `${days.totals.days} day${days.totals.days === 1 ? "" : "s"}`), String(days.totals.count), ...amounts(days.totals)],
+    };
+  };
+  const periodText = `${from ? fmtDay(from) : "Start"} — ${to ? fmtDay(to) : "Today"}${empFilter ? ` · ${empName(empFilter)}` : ""}`;
+  const exportDays = async () => {
+    if (!days?.days.length) return;
+    const t = dayTable();
+    const cell = (v) => { const x = String(v ?? ""); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const text = "\uFEFF" + [[L("কর্মচারীর খরচ - দিন অনুযায়ী", "EMPLOYEE EXPENSES - DAY WISE"), periodText], [], t.cols, ...t.rows.map((r) => r.cells), t.foot].map((r) => r.map(cell).join(",")).join("\r\n");
+    try { await saveTextFile(`employee-expenses-day-wise-${from || "start"}-${to || "all"}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+  };
 
   const nextNo = () => {
     const mx = rows.reduce((m, r) => { const x = String(r.expenseNo || "").match(/EXP-?(\d+)$/i); return x ? Math.max(m, Number(x[1])) : m; }, 0);
@@ -325,6 +358,14 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
   };
 
   const print = () => {
+    if (dayView && days) {
+      const t = dayTable();
+      printWithSettings(generateStatementHTML({
+        shopName, title: L("কর্মচারীর খরচ - দিন অনুযায়ী", "EMPLOYEE EXPENSES - DAY WISE"), subtitle: periodText,
+        cols: t.cols.map((label, i) => ({ label, align: i >= 2 ? "right" : undefined })), rows: t.rows.map((r) => r.cells), foot: t.foot,
+      }), { lang });
+      return;
+    }
     const cols = [
       { label: "Date" }, { label: "No" }, { label: L("ধরন", "Type") }, { label: employeeMode ? L("কর্মচারী", "Employee") : L("কাকে", "Paid To") },
       { label: L("বিবরণ", "Note") }, { label: L("মাধ্যম", "Mode") },
@@ -396,6 +437,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
     <div className="si-toolbar">
       <button type="button"className="pm-btn pm-btn--primary"onClick={openNew}>+ {employeeMode ? L("কর্মচারীর খরচ", "Employee Expense") : L("নতুন খরচ", "New Expense")}</button>
       {canPrint && <button type="button"className="pm-btn-secondary"onClick={print} disabled={!active.length}> {L("প্রিন্ট", "Print")}</button>}
+      {canPrint && dayView && <button type="button" className="pm-btn-secondary" onClick={exportDays} disabled={!days?.days.length}>Excel</button>}
       <span className="si-toolbar-gap" />
       <div className="si-pills">
         {quick.map(([key, label, f, t]) => (
@@ -434,6 +476,7 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
         </select>
       )}
       <label className="pm-check"><input type="checkbox"checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} /> {L("বাতিলগুলোও দেখাও", "Show cancelled")}</label>
+      {employeeMode && <label className="pm-check" title={L("প্রতিদিন কোন কর্মচারীকে কোন খাতে কত", "Each day: which employee, under which type, how much")}><input type="checkbox" checked={dayWise} onChange={(e) => setDayWise(e.target.checked)} /> {L("দিন অনুযায়ী", "Day wise")}</label>}
     </div>
   );
 
@@ -545,6 +588,29 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
     </div>
   );
   const sideBox = employeeMode ? employeeBox : categoryBox;
+  const dayBox = dayView && days && (() => {
+    if (!days.days.length) return emptyBox;
+    const t = dayTable();
+    return (
+      <div style={{ overflowX: "auto" }}>
+        <table className="pm-table">
+          <thead><tr>{t.cols.map((c, i) => <th key={c} className={i >= 2 ? "si-num" : undefined}>{c}</th>)}</tr></thead>
+          <tbody>
+            {t.rows.map((r, ri) => (
+              <tr key={ri} style={r.total ? { background: "#f8fafc" } : undefined}>
+                {r.cells.map((c, i) => <td key={i} className={`${i >= 2 ? "si-num" : ""}${r.total ? " si-strong" : ""}`}>{c}</td>)}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr>{t.foot.map((c, i) => <td key={i} className={i >= 2 ? "si-num" : undefined}><b>{c}</b></td>)}</tr></tfoot>
+        </table>
+        <div className="si-note">
+          {L("উপরের ফিল্টারে (তারিখ, ধরন, কর্মচারী, খোঁজা) যে খরচগুলো আছে, সেগুলো দিন ধরে, তারপর কর্মচারী ধরে। প্রতিটা ধরনের আলাদা কলাম; বাতিল খরচ ধরা হয় না। তারিখ = খরচের তারিখ।",
+            "The expenses left by the filters above (dates, type, employee, search), by day and then by employee, with a column per type. Cancelled expenses are not counted. The date is the expense date.")}
+        </div>
+      </div>
+    );
+  })();
   const formPartner = !employeeMode && !!form?.partnerId;
   const formForEmployee = showsEmployee(form) && !formPartner;
   const formOwnPocket = formPartner && form.partnerUse === "shop" && form.partnerPaid === "own";
@@ -763,13 +829,13 @@ export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile,
       {filterBar}
       {mobile ? (
         <div className="si-main is-all">
-          <div className="si-box">{filtered.length ? listMobile : emptyBox}</div>
+          <div className="si-box">{dayView ? dayBox : filtered.length ? listMobile : emptyBox}</div>
           {(employeeMode ? byEmployee.length : byCategory.length) > 0 && <div style={{ marginTop: 6 }}>{sideBox}</div>}
         </div>
       ) : (
         <div className="si-main">
           {sideBox}
-          <div className="si-box">{filtered.length ? listTable : emptyBox}</div>
+          <div className="si-box">{dayView ? dayBox : filtered.length ? listTable : emptyBox}</div>
         </div>
       )}
       <div className="si-statusbar">
