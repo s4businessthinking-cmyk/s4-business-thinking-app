@@ -183,9 +183,17 @@ export async function printHtmlDocument(html, { preview = true, lang = "en", pri
   const frame = document.createElement("iframe");
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
   frame.src = url;
+  // The browser's print dialog is modal: the page waits while it is open. The call is put off one tick so the screen
+  // (the saved bill, its toast) is painted first, and the hidden frame goes as soon as the dialog closes instead of
+  // staying a minute - a second print started meanwhile no longer piles frames up.
   frame.onload = () => {
-    try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch {}
-    setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 60000);
+    let cleared = false;
+    const clear = () => { if (cleared) return; cleared = true; frame.remove(); URL.revokeObjectURL(url); };
+    try { frame.contentWindow.addEventListener("afterprint", () => setTimeout(clear, 500)); } catch {}
+    setTimeout(() => {
+      try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch {}
+      setTimeout(clear, 60000);
+    }, 30);
   };
   document.body.appendChild(frame);
 }
