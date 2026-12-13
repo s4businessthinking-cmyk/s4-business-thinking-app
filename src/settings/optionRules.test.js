@@ -109,7 +109,10 @@ test("starting numbers: saved as last serial = start - 1, only for a kind with n
   assert.deepEqual(startNumberPatch({ pi: "100" }, { pi: 3 }, shop), { patch: {}, refused: [{ key: "pi", why: "used" }] });
   assert.deepEqual(startNumberPatch({ pi: "8" }, { pi: 3 }, shop), { patch: {}, refused: [] });
   assert.deepEqual(startNumberPatch({ si: "0", so: "12a", dn: "99999999" }, {}, shop).refused.map((r) => r.why), ["bad", "bad", "bad"]);
-  assert.equal(new Set(START_NUMBER_KINDS.map((k) => k.field)).size, 8);
+  assert.equal(new Set(START_NUMBER_KINDS.map((k) => k.field)).size, 11);
+  // returns and job cards take a starting number too, each from its own counter
+  assert.deepEqual(startNumberPatch({ sr: "201", pr: "301", jo: "5001" }, { sr: 0, pr: 0, jo: 0 }, shop), { patch: { lastSRSerial: 200, lastPRSerial: 300, lastJOSerial: 5000 }, refused: [] });
+  assert.deepEqual(startNumberPatch({ sr: "201" }, { sr: 2 }, shop).refused, [{ key: "sr", why: "used" }]);
 });
 
 test("bill line notes: specification, delivery note number and MRP print only with their switch", () => {

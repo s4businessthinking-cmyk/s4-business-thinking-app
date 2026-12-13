@@ -118,6 +118,9 @@ export const START_NUMBER_KINDS = [
   { key: "po", field: "lastPOSerial", collection: "purchaseOrders", prefix: "PO", bn: "পারচেজ অর্ডার", en: "Purchase order" },
   { key: "rct", field: "lastReceiptSerial", collection: "salesReceipts", prefix: "RCT", bn: "রিসিট ভাউচার", en: "Receipt voucher" },
   { key: "pay", field: "lastPaymentSerial", collection: "purchasePayments", prefix: "PAY", bn: "পেমেন্ট ভাউচার", en: "Payment voucher" },
+  { key: "sr", field: "lastSRSerial", collection: "salesReturns", prefix: "SR", bn: "সেলস রিটার্ন (ক্রেডিট নোট)", en: "Sales return (credit note)" },
+  { key: "pr", field: "lastPRSerial", collection: "purchaseReturns", prefix: "PR", bn: "পারচেজ রিটার্ন (ডেবিট নোট)", en: "Purchase return (debit note)" },
+  { key: "jo", field: "lastJOSerial", collection: "jobOrders", prefix: "JO", bn: "জব কার্ড", en: "Job card" },
 ];
 export const MAX_START_NUMBER = 9999999;
 /** The next number a kind will use as the shop record stands. */
