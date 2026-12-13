@@ -16,6 +16,7 @@ import { shopAccountNature } from "../ledger/accountNature.js";
 import { r2 } from "./reportFilters.js";
 import { CT_ESTIMATE_NOTE, TAX_PRESETS, UAE_CT_DEFAULTS, UAE_EMIRATES, addDays, computeVat, corporateTax, ctDueDate, ctEstimateLines, ctEstimateRows, fyRange, periodRange, presetSettings, taxSettingsOf } from "./taxDomain.js";
 import { csvText, excludedCounts, purchaseDetail, salesDetail, vatChecks, vatFileName, vatPackRows } from "./vatExport.js";
+import { vatReturnViews } from "./vatReturns.js";
 import { commodityVat201Check, EXPENSE_KEY, NO_CODE_KEY, vatByCommodity } from "./vatByCommodity.js";
 import { vat201ForPeriod, vat201EntriesWithout, vat201EntryProblem, vat201FileName, vat201NewEntries, vat201RegionRows, vat201Rows, vat201SummaryLines } from "./vat201.js";
 import { periodLockOf } from "../accounts/periodLock.js";
@@ -101,6 +102,9 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
   // the same figures split by the products' commodity (HS) codes or categories, and checked against the VAT201 boxes (vatByCommodity.js)
   const splitTab = tab === "commodity" || tab === "category";
   const byCode = useMemo(() => (vat && splitTab ? vatByCommodity(vat, data, { shopId, products, by: tab === "category" ? "category" : "commodity" }) : null), [vat, data, shopId, products, tab, splitTab]);
+  // return-only views: output VAT on sales returns, input VAT on purchase returns (vatReturns.js)
+  const returnTab = tab === "salesReturns" || tab === "purchaseReturns";
+  const rv = useMemo(() => (vat && returnTab ? vatReturnViews(vat, { ret: ret201, noVatBox }) : null), [vat, returnTab, ret201, noVatBox]);
   const codeCheck = useMemo(() => (byCode && ret201 ? commodityVat201Check(byCode, ret201, noVatBox) : null), [byCode, ret201, noVatBox]);
   const [saving201, setSaving201] = useState(false);
   const lockDate201 = periodLockOf(shop).lockDate;
@@ -200,6 +204,20 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
         rows: vat.vendorRows.map((x) => [x.vendor, x.trn || "", x.bills, money(x.taxable), money(x.vat)]),
         foot: [L("মোট", "Total"), "", vat.vendorRows.reduce((t, x) => t + x.bills, 0), money(vat.vendorRows.reduce((t, x) => t + x.taxable, 0)), money(vat.vendorRows.reduce((t, x) => t + x.vat, 0))],
       },
+      // the return-only tabs: amounts shown as taken off, with the VAT201 box each return comes off (UAE)
+      ...(returnTab && rv ? { [tab]: (() => {
+        const sales = tab === "salesReturns";
+        const part = sales ? rv.sales : rv.purchase;
+        const boxName = (r) => (!r.box ? (sales || !r.std ? L("বক্সে নেই", "not in a box") : "") : r.box === "1" ? L("১ — Emirate বরাদ্দ হয়নি", "1 — not allocated to an Emirate") : r.emirate ? `${r.box} · ${r.emirate}` : r.box);
+        return {
+          title: sales ? L(`সেলস রিটার্নের ${tn} (বিক্রির ${tn} থেকে বাদ)`, `Output ${tn} on sales returns`) : L(`পারচেজ রিটার্নের ${tn} (ফেরতযোগ্য ${tn} থেকে বাদ)`, `Input ${tn} on purchase returns`),
+          cols: [{ label: L("তারিখ", "Date"), w: 80 }, { label: L("রিটার্ন নং", "Return No"), w: 100 }, { label: L("মূল বিল", "Orig. bill"), w: 100 }, { label: sales ? L("কাস্টমার", "Customer") : L("সাপ্লায়ার", "Supplier") }, { label: "TRN", w: 130 },
+            { label: `${L("VAT ছাড়া", "Taxable")} (${cur})`, align: "right", w: 110 }, { label: `${tn} (${cur})`, align: "right", w: 90 }, { label: `${L("মোট", "Total")} (${cur})`, align: "right", w: 110 },
+            ...(isUae ? [{ label: L("VAT201 বক্স", "VAT201 box"), w: 150 }] : [])],
+          rows: part.rows.map((r) => [fmtDay(r.date), r.no, r.ref || "", r.party || (sales ? L("নগদ কাস্টমার", "Cash customer") : "—"), r.trn || "", money(r.taxable), money(r.vat), money(r.total), ...(isUae ? [boxName(r)] : [])]),
+          foot: [L("মোট", "Total"), `${part.totals.count}`, "", "", "", money(part.totals.taxable), money(part.totals.vat), money(part.totals.total), ...(isUae ? [""] : [])],
+        };
+      })() } : {}),
       // the commodity (HS) code and category tabs: the split of the open tab (byCode)
       ...(splitTab ? { [tab]: (() => {
         const cat = tab === "category";
@@ -564,6 +582,8 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
     ["products", L("পণ্য অনুযায়ী", "By product")],
     ["commodity", L("কমোডিটি (HS) কোড অনুযায়ী", "By commodity (HS) code")],
     ["category", L("ক্যাটাগরি অনুযায়ী", "By category")],
+    ["salesReturns", L(`সেলস রিটার্নের ${tn}`, `Sales returns (output ${tn})`)],
+    ["purchaseReturns", L(`পারচেজ রিটার্নের ${tn}`, `Purchase returns (input ${tn})`)],
     ["regions", isUae ? L("Emirate অনুযায়ী", "By Emirate") : L("এলাকা অনুযায়ী", "By region")],
     // UAE e-invoicing (Peppol PINT AE) - UAE shops only
     ...(isUae ? [["einvoice", L("ই-ইনভয়েস (PINT AE)", "e-Invoice (PINT AE)")]] : []),
@@ -838,6 +858,27 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
         ) : vat && tables[tab] ? (
           <>
             {tableView(tables[tab])}
+            {returnTab && rv && (
+              <div className="si-note">
+                {tab === "salesReturns"
+                  ? L(`এই সময়ের সব সেলস রিটার্ন (বাতিল বাদে), যেমন ${tn} রিটার্ন বাদ দেয় — টাকা ধনাত্মক দেখানো, যতটা বাদ গেছে। ${isUae ? "স্ট্যান্ডার্ড রেটের বিলের রিটার্ন সেই কাস্টমারের Emirate বক্স (1a–1g) থেকে, VAT ছাড়া বিলের রিটার্ন box 4 / 5 থেকে বাদ যায়।" : ""} সারিতে মূল বিল দেখায়।`,
+                    `Every sales return of the period (cancelled ones left out), as the ${tn} return takes them off — shown as positive amounts taken off. ${isUae ? "A return of a standard-rated bill comes off the customer's Emirate box (1a–1g), one of a bill without VAT off box 4 / 5." : ""} Each row names its original bill.`)
+                  : L(`এই সময়ের সব পারচেজ রিটার্ন (বাতিল বাদে) যাদের ${tn} ফেরতযোগ্য ছিল — ${isUae ? "box 9 থেকে বাদ যায়। " : ""}টাকা ধনাত্মক দেখানো, যতটা বাদ গেছে।${rv.purchase.noTrn.rows.length ? ` TRN ছাড়া সাপ্লায়ারের ${rv.purchase.noTrn.totals.count}টি রিটার্ন (${tn} ${money(rv.purchase.noTrn.totals.vat)}) এখানে নেই — তাদের বিলের ${tn} কখনো দাবি করা হয়নি।` : ""}`,
+                    `Every purchase return of the period (cancelled ones left out) whose ${tn} was recoverable — ${isUae ? "it comes off box 9. " : ""}Shown as positive amounts taken off.${rv.purchase.noTrn.rows.length ? ` ${rv.purchase.noTrn.totals.count} return(s) to suppliers without a TRN (${tn} ${money(rv.purchase.noTrn.totals.vat)}) are not here — their bills' ${tn} was never claimed.` : ""}`)}
+                {rv.check && (() => {
+                  const sales = tab === "salesReturns";
+                  const ok = sales ? rv.check.salesOk : rv.check.purchOk;
+                  const [bills, rets, net] = sales ? [rv.check.salesBillsVat, rv.check.salesReturnsVat, rv.check.outputVat] : [rv.check.purchBillsVat, rv.check.purchReturnsVat, rv.check.inputVat];
+                  return (
+                    <div style={{ marginTop: 4, fontWeight: 700, color: ok ? "#15803d" : "#b91c1c" }}>
+                      {sales
+                        ? L(`বিলের ${tn} ${money(bills)} − রিটার্নের ${tn} ${money(rets)} = বিক্রির ${tn} ${money(net)}${isUae ? " (box 8, বিলের অংশ)" : ""}${ok ? "" : " — মেলেনি"}`, `${tn} on bills ${money(bills)} − ${tn} on returns ${money(rets)} = output ${tn} ${money(net)}${isUae ? " (box 8, bills part)" : ""}${ok ? "" : " — does not agree"}`)
+                        : L(`বিলের ফেরতযোগ্য ${tn} ${money(bills)} − রিটার্নের ${tn} ${money(rets)} = ফেরতযোগ্য ${tn} ${money(net)}${isUae ? " (box 9)" : ""}${ok ? "" : " — মেলেনি"}`, `Recoverable ${tn} on bills ${money(bills)} − ${tn} on returns ${money(rets)} = recoverable ${tn} ${money(net)}${isUae ? " (box 9)" : ""}${ok ? "" : " — does not agree"}`)}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
             {splitTab && (
               <div className="si-note">
                 {L(
