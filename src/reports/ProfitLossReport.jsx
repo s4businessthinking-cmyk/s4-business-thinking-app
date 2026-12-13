@@ -63,6 +63,7 @@ export default function ProfitLossReport({ lang = "en", th, s, shopId, shop = nu
       ...(report.customerDiscount > 0 ? [[L("কাস্টমারকে দেওয়া ছাড় (রিসিটে)", "Discount allowed to customers"), -report.customerDiscount]] : []),
       ...report.expenseByCat.map(([label, amt]) => [`   ${label}`, -amt]),
       [L(`মোট খরচ (${report.expenseCount}টি)`, `Total expenses (${report.expenseCount})`), -report.expenseTotal, true],
+      ...(report.purchaseAdjustCount ? [[L(`ক্রয় বিলের সমন্বয় - ভাড়া / অন্যান্য, মালের খরচে ধরা হয়নি (${report.purchaseAdjustCount}টি বিল)`, `Purchase bill adjustments - freight / other, not in product cost (${report.purchaseAdjustCount} bills)`), -report.purchaseAdjust]] : []),
       ...(report.stockAdjustCount ? [[L(`স্টক অ্যাডজাস্টমেন্ট / রাইট-অফ (${report.stockAdjustCount}টি, গড় খরচে)`, `Stock adjustments / write-offs (${report.stockAdjustCount}, average cost)`), -report.stockAdjustLoss]] : []),
       ...(report.warrantyStockCount ? [[L(`ওয়ারেন্টিতে বদলে পাওয়া স্টক (${report.warrantyStockCount}টি, গড় খরচে)`, `Warranty replacement stock received (${report.warrantyStockCount}, average cost)`), report.warrantyStockGain]] : []),
       [report.netProfit >= 0 ? L("নিট লাভ", "Net profit") : L("নিট ক্ষতি", "Net loss"), report.netProfit, true, report.netProfit >= 0 ? "#16a34a" : "#dc2626"],

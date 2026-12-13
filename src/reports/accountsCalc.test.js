@@ -393,3 +393,32 @@ test("FIFO: the transfer takes its layers but is no loss", () => {
   assert.deepEqual([pl.stockAdjustLoss, pl.netProfit], [0, 250]);
   assert.equal(fifoRun(products, data, { shopId: S }).issues.find((x) => x.docId === sentOut.id).kind, "transferOut");
 });
+
+test("purchase bill adjustment: outside the cost it is its own P&L line, inside (freight in cost) it is in the stock cost - both agree with the balance sheet", () => {
+  const withBill = (bill) => ({ ...dataWith(), purchaseInvoices: [bill] });
+  const sheet = (data) => {
+    const ledger = buildGlobalLedger(data, { shopId: S, products, expenseLabel: () => "Rent" });
+    const qty = computeStockMap(products, data.purchaseInvoices, data.salesInvoices, S, data.deliveryNotes, data.extras);
+    const avg = averageCosts(products, data.purchaseInvoices, TO, []);
+    let closing = 0;
+    qty.forEach((q, id) => { if (q > 0) closing += q * (avg.get(id) || 0); });
+    return buildBalanceSheet({ accounts: ledger.accounts, bal: balances(ledger.postings, TO), closingStock: closing, openingStock: 0 });
+  };
+  // switch off: freight 60 added to the bill, not in the lines -> a cost of 60 beside the 250 trading profit
+  const off = withBill({ ...pi, adjustment: 60, grandTotal: 1060, amountPaid: 1060 });
+  const plOff = plOf(off);
+  assert.deepEqual([plOff.cogs, plOff.purchaseAdjust, plOff.purchaseAdjustCount, plOff.netProfit], [500, 60, 1, 190]);
+  assert.deepEqual(profitReconcile(plOff.netProfit, sheet(off).profit), { plProfit: 190, bsProfit: 190, difference: 0, agrees: true });
+  // switch on: the 60 sits on the line (landedExtra) -> unit cost 106, no separate line
+  const on = withBill({ ...pi, adjustment: 60, grandTotal: 1060, amountPaid: 1060, items: [{ ...pi.items[0], landedExtra: 60 }] });
+  const plOn = plOf(on);
+  assert.deepEqual([plOn.cogs, plOn.purchaseAdjust, plOn.purchaseAdjustCount, plOn.netProfit], [530, 0, 0, 220]);
+  assert.ok(profitReconcile(plOn.netProfit, sheet(on).profit).agrees);
+  // an amount deducted on the bill is an income; a bill outside the period is not counted
+  const less = withBill({ ...pi, adjustment: -40, grandTotal: 960, amountPaid: 960 });
+  assert.deepEqual([plOf(less).purchaseAdjust, plOf(less).netProfit], [-40, 290]);
+  assert.ok(profitReconcile(plOf(less).netProfit, sheet(less).profit).agrees);
+  assert.equal(plOf(off, "2026-11-02", TO).purchaseAdjust, 0);
+  // FIFO books agree as well
+  assert.equal(computeAccounts(off, { products, shopId: S, from: FROM, to: TO, bn: false, method: "fifo" }).netProfit, 190);
+});

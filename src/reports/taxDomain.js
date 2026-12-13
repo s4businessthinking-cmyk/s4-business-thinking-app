@@ -322,6 +322,7 @@ export function ctEstimateLines(acc, ct, { cur = "AED" } = {}) {
   if (r2(acc.vendorDiscount) > 0) out.push({ key: "vendorDiscount", section: "profit", en: "Supplier discounts", bn: "সাপ্লায়ারের ছাড়", amount: r2(acc.vendorDiscount) });
   if (r2(acc.customerDiscount) > 0) out.push({ key: "customerDiscount", section: "profit", en: "Customer discounts allowed", bn: "কাস্টমারকে দেওয়া ছাড়", amount: -r2(acc.customerDiscount) });
   out.push({ key: "expenses", section: "profit", en: "Shop expenses (incl. journals)", bn: "দোকানের খরচ (জার্নাল সহ)", amount: -r2(acc.expenseTotal) });
+  if (r2(acc.purchaseAdjust) !== 0) out.push({ key: "purchaseAdjust", section: "profit", en: "Purchase bill adjustments (freight / other, not in product cost)", bn: "ক্রয় বিলের সমন্বয় (ভাড়া / অন্যান্য, মালের খরচে নয়)", amount: -r2(acc.purchaseAdjust) });
   if (r2(acc.stockAdjustLoss) !== 0) out.push({ key: "stockAdjust", section: "profit", en: "Stock adjustments / write-offs", bn: "স্টক অ্যাডজাস্টমেন্ট / রাইট-অফ", amount: -r2(acc.stockAdjustLoss) });
   if (r2(acc.warrantyStockGain) !== 0) out.push({ key: "warrantyStock", section: "profit", en: "Warranty replacement stock received", bn: "ওয়ারেন্টিতে বদলে পাওয়া স্টক", amount: r2(acc.warrantyStockGain) });
   out.push({ key: "netProfit", section: "profit", en: acc.netProfit >= 0 ? "Net profit" : "Net loss", bn: acc.netProfit >= 0 ? "নিট লাভ" : "নিট ক্ষতি", amount: r2(acc.netProfit), total: true });

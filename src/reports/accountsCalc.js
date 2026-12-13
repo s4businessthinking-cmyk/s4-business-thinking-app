@@ -9,6 +9,7 @@ import { n, dayOf, inRange, filterLive, liveSalesOf, livePurchasesOf, liveReturn
 import { hasConvertCost } from "../returns/stockConvert.js";
 import { isBranchTransferOut } from "../ledger/stockLedger.js";
 import { isAdvanceRefund, sumApplied } from "../returns/returnApplied.js";
+import { purchaseAdjustOutsideCost } from "../settings/optionRules.js";
 
 export { r2 } from "./reportFilters.js";
 
@@ -94,6 +95,10 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
   const warrantyGain = fifo ? r2(fifoPl.warrantyGain) : effects.warrantyGain;
 
   const grossPurch = purchIn.reduce((t, inv) => t + n(inv.grandTotal), 0);
+  // Adjustment on purchase bills (freight, loading ... added, or an amount deducted) that is not in the lines' cost:
+  // its own P&L line, as the ledger books it in purchases (optionRules.js purchaseAdjustOutsideCost). + = a cost.
+  const purchAdjustBills = purchIn.filter((inv) => Math.abs(purchaseAdjustOutsideCost(inv)) >= 0.005);
+  const purchaseAdjust = r2(purchAdjustBills.reduce((t, inv) => t + purchaseAdjustOutsideCost(inv), 0));
   const vatIn = purchIn.reduce((t, inv) => t + n(inv.totalTax), 0) - purchReturnVat;
 
   const allocSum = (vouchers, id) => vouchers.filter((v) => !v.isRefund).reduce((t, v) => t + (v.allocations || []).filter((a) => a.invoiceId === id).reduce((x, a) => x + n(a.amount), 0), 0);
@@ -158,6 +163,7 @@ export function computeAccounts(data, { products = [], shopId, from, to, bn, nat
     receivable, payable, stockValue,
     expenseTotal, expenseByCat, expenseCount: expensesIn.length, journalExpenseTotal, vendorDiscount, customerDiscount,
     stockAdjustLoss: adjustLoss, stockAdjustCount: adjustCount, warrantyStockGain: warrantyGain, warrantyStockCount: warrantyCount,
-    netProfit: grossProfit + vendorDiscount - customerDiscount - expenseTotal - adjustLoss + warrantyGain,
+    purchaseAdjust, purchaseAdjustCount: purchAdjustBills.length,
+    netProfit: grossProfit + vendorDiscount - customerDiscount - expenseTotal - adjustLoss + warrantyGain - purchaseAdjust,
   };
 }

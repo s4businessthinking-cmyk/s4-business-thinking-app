@@ -1,5 +1,6 @@
 // Books hub: Day Book + Cash Book + Bank Book from the Global Ledger (same postings as Balance Sheet), and the
 // Credit Note / Debit Note registers (sales / purchase returns and value notes - noteRegister.js).
+import { ledgerTypeLabel } from "../ledger/ledgerTypeLabels.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -133,7 +134,8 @@ export default function BooksHubReport({ lang = "en", shopId, shop = null, custo
     () => (data && noteKind ? noteRegister(noteKind === "credit" ? data.salesReturns : data.purchaseReturns, { shopId, from: range.from, to: range.to, kind: noteKind }) : null),
     [data, noteKind, shopId, range],
   );
-  const typeLabel = (t) => (NOTE_TYPE[t] ? L(...NOTE_TYPE[t]) : t || "");
+  // returns read as notes here; every other posting type takes the ledger's own name (ledger/ledgerTypeLabels.js)
+  const typeLabel = (t) => (NOTE_TYPE[t] ? L(...NOTE_TYPE[t]) : ledgerTypeLabel(t, bn));
 
   const cashAccountList = useMemo(() => moneyList.filter((a) => /^cash in hand/i.test(String(a.name || ""))), [moneyList]);
 

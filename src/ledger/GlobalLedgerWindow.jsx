@@ -5,6 +5,7 @@
 // Group vouchers: pick an account group for the vouchers of all its accounts (groupVouchers.js).
 // Negative ledgers: the accounts whose balance is on the wrong side as at the To date (negativeLedgers.js).
 // embedded: shown as a page (menu / dashboard) instead of a window over the screen.
+import { TYPE_LABEL } from "./ledgerTypeLabels.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { C, inp, lbl, btn, fmtDate } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
 import { docModalTitleChrome } from "../sales-invoice/docDesktopLayout.js";
@@ -31,15 +32,7 @@ const drCr = (v) => (Math.abs(v) < 0.005 ? "0.00" : `${money(Math.abs(v))} ${v >
 const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-export const TYPE_LABEL = {
-  sale: ["বিক্রয়", "Sales"], saleReceipt: ["বিলে জমা", "Paid on bill"], purchase: ["ক্রয়", "Purchase"], purchasePayment: ["বিলে পেমেন্ট", "Paid on bill"],
-  opening: ["ওপেনিং", "Opening"], receipt: ["রসিদ", "Receipt"], payment: ["পেমেন্ট", "Payment"], salesReturn: ["সেলস রিটার্ন", "Sales return"],
-  purchaseReturn: ["পারচেজ রিটার্ন", "Purchase return"], refundPaid: ["রিফান্ড দেওয়া", "Refund paid"], refundReceived: ["রিফান্ড পাওয়া", "Refund received"],
-  expense: ["খরচ", "Expense"], journal: ["জার্নাল", "Journal"], contra: ["কন্ট্রা", "Contra"], capitalIn: ["মূলধন জমা", "Capital in"],
-  capitalOut: ["মূলধন ফেরত", "Capital out"], drawing: ["ড্রয়িং", "Drawing"], payout: ["পার্টনারকে দেওয়া", "Paid to partner"],
-  distribution: ["লাভ বণ্টন", "Profit share"], bank: ["ব্যাংক এন্ট্রি", "Bank entry"],
-  stockAdjust: ["স্টক অ্যাডজাস্টমেন্ট", "Stock adjustment"], warrantyStock: ["ওয়ারেন্টি বদলি স্টক", "Warranty replacement"],
-};
+export { TYPE_LABEL };
 
 export default function GlobalLedgerWindow({ lang = "en", shopId = "", shop = null, shopName = "", cur = "AED", customers = [], vendors = [], products = [], valuation = "average", onClose, embedded = false, canPrint = false, chartOfAccounts = null, coaGroups = null, toast = null }) {
   const bn = lang === "bn";

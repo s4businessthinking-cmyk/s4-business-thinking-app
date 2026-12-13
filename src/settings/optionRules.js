@@ -159,3 +159,14 @@ export function billLineNotes(it, invoice, opts, { delivery = false, bn = false 
 }
 /** MRP kept on a saved sales line: the one typed on the bill, else the product's. 0 when there is none. */
 export const lineMrpOf = (it, product) => r2(n(it?.mrp) > 0 ? it.mrp : product?.mrp);
+
+/**
+ * The part of a purchase bill's adjustment (+ added / - deducted, after VAT) that is NOT in the cost of its lines:
+ * the whole adjustment for a bill saved with 'freight in cost' off, what is left after the lines' shares when it was on.
+ * The ledger books the whole bill total as purchases, so the P&L takes this amount as its own line (+ = a cost,
+ * - = an income) and agrees with the Balance Sheet either way.
+ */
+export function purchaseAdjustOutsideCost(inv) {
+  const inCost = (inv?.items || []).reduce((t, it) => t + Math.max(0, n(it?.landedExtra)), 0);
+  return r2(n(inv?.adjustment) - inCost);
+}

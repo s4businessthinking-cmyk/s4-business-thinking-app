@@ -67,6 +67,7 @@ export function groupPl(columns, group) {
     expenseTotal: r2(group?.expenseTotal), expenseByCat: group?.expenseByCat || [],
     // stock written off / found and warranty replacements are counted for the whole shop, not per branch
     stockAdjustLoss: r2(group?.stockAdjustLoss), warrantyStockGain: r2(group?.warrantyStockGain),
+    purchaseAdjust: r2(group?.purchaseAdjust),
     net: r2(num(group?.netProfit) - branchGross),
   };
   const g = Object.fromEntries(LINES.map((k) => [k, r2(group?.[k])]));
@@ -121,6 +122,7 @@ export function groupCsvRows(view) {
     ["Discount received from suppliers", ...view.columns.map(() => ""), f(view.shopLevel.vendorDiscount), f(view.shopLevel.vendorDiscount)],
     ["Discount allowed to customers", ...view.columns.map(() => ""), f(-view.shopLevel.customerDiscount), f(-view.shopLevel.customerDiscount)],
     ["Expenses (not tagged to a branch)", ...view.columns.map(() => ""), f(-view.shopLevel.expenseTotal), f(-view.shopLevel.expenseTotal)],
+    ...(view.shopLevel.purchaseAdjust ? [["Purchase bill adjustments (not in product cost)", ...view.columns.map(() => ""), f(-view.shopLevel.purchaseAdjust), f(-view.shopLevel.purchaseAdjust)]] : []),
     ["Net profit", ...view.columns.map((c) => f(c.grossProfit)), f(view.shopLevel.net), f(view.group.netProfit)],
   ];
 }
