@@ -112,6 +112,9 @@ export function memberNoIssue(no, customers, selfId = "") {
   return (customers || []).some((c) => c && !c.isDeleted && c.id !== selfId && lc(c.loyaltyNo) === lc(no)) ? "duplicate" : "";
 }
 
+/** Options "customer code same as card number": a member's card number is the customer code once the code exists. */
+export const cardNoFor = (customer, codeIsCardNo) => (codeIsCardNo && customer?.loyaltyMember && String(customer?.customerCode || "").trim() ? String(customer.customerCode).trim() : String(customer?.loyaltyNo || "").trim());
+
 export const MEMBER_COLS = ["Member No", "Customer", "Mobile", "Since", "Bills", "Net sales", "Earned", "Redeemed", "Points", "Last bill"];
 export const memberCsvRows = (customers, balances) => [
   MEMBER_COLS,

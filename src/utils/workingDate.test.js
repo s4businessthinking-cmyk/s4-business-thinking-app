@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { entryDay, loadWorkingDay, onWorkingDayChange, setWorkingDay, workingDay } from "./workingDate.js";
+import { cardNoFor } from "../counter/loyalty.js";
+import { shopOptionsOf } from "../settings/shopOptions.js";
+
+const TODAY = "2026-12-13";
+const mem = new Map();
+globalThis.sessionStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+
+test("working date: new entries start with it; today or empty clears it; a bad date is refused", () => {
+  assert.equal(entryDay(TODAY), TODAY);
+  const seen = [];
+  const off = onWorkingDayChange((d) => seen.push(d));
+  assert.deepEqual(setWorkingDay("2026-12-10", { shopId: "s1", today: TODAY }), { ok: true, day: "2026-12-10" });
+  assert.deepEqual([workingDay(), entryDay(TODAY)], ["2026-12-10", "2026-12-10"]);
+  // another real day: the working date still holds
+  assert.equal(entryDay("2026-12-14"), "2026-12-10");
+  assert.deepEqual(setWorkingDay("2026-02-30", { shopId: "s1", today: TODAY }), { ok: false, day: "2026-12-10" });
+  assert.deepEqual(setWorkingDay("13/12/2026", { shopId: "s1", today: TODAY }).ok, false);
+  assert.deepEqual(setWorkingDay(TODAY, { shopId: "s1", today: TODAY }), { ok: true, day: "" });
+  assert.equal(entryDay(TODAY), TODAY);
+  off();
+  setWorkingDay("2026-12-01", { shopId: "s1", today: TODAY });
+  assert.deepEqual(seen, ["2026-12-10", ""]);
+  setWorkingDay("", { shopId: "s1", today: TODAY });
+});
+
+test("working date: comes back after a reload only for the owner of the same shop, never when it is today", () => {
+  setWorkingDay("2026-12-10", { shopId: "s1", today: TODAY });
+  assert.equal(loadWorkingDay({ shopId: "s1", isOwner: false, today: TODAY }), "");
+  assert.equal(loadWorkingDay({ shopId: "s2", isOwner: true, today: TODAY }), "");
+  assert.equal(loadWorkingDay({ shopId: "s1", isOwner: true, today: TODAY }), "2026-12-10");
+  // the next day: yesterday's working date equal to that day is dropped
+  assert.equal(loadWorkingDay({ shopId: "s1", isOwner: true, today: "2026-12-10" }), "");
+  setWorkingDay("", { shopId: "s1", today: TODAY });
+  assert.equal(loadWorkingDay({ shopId: "s1", isOwner: true, today: TODAY }), "");
+});
+
+test("customer code as card number: a member's card number is the customer code only with the switch", () => {
+  assert.equal(shopOptionsOf({}).customerCodeIsCardNo, false);
+  const c = { loyaltyMember: true, loyaltyNo: "M-77", customerCode: "C-0005" };
+  assert.equal(cardNoFor(c, false), "M-77");
+  assert.equal(cardNoFor(c, true), "C-0005");
+  // not a member: nothing; a member with no code yet keeps what was typed
+  assert.equal(cardNoFor({ ...c, loyaltyMember: false }, true), "M-77");
+  assert.equal(cardNoFor({ loyaltyMember: true, loyaltyNo: "M-1", customerCode: "" }, true), "M-1");
+});

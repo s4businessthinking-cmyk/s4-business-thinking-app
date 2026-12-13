@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import { siCalcLine, siN2, siFmt2, SI_UNITS, SI_STATUSES, SI_PAY, siProductRateRows, siCalcTotals, siInvoiceExtras, printPaymentVoucher, siR2, siUnitOptionsFor, generatePaymentVoucherHTML, generateSalesInvoiceHTML, siIsSettledPay } from "./salesInvoiceShared.js";
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 import { partyReturnCredit } from "../returns/returnsDomain.js";
@@ -147,7 +148,7 @@ export function SalesInvoiceTab({ t, lang, th, s, shopId, user, profile, custome
     }
     const srcIsDn = quoteToConvert.docKind === "delivery" || quoteToConvert.invoiceType === "delivery";
     setSiForm((p) => ({
-      ...p, invoiceDate: siToday(), validUntil: "", refNo: p.refNo || quoteToConvert.invoiceNo || "",
+      ...p, invoiceDate: entryDay(), validUntil: "", refNo: p.refNo || quoteToConvert.invoiceNo || "",
       invoiceType: isDN ? "delivery" : quoteToConvert.invoiceType === "regular" ? "regular" : "tax",
       locationId: quoteToConvert.locationId || p.locationId || "",
       ...(!isDN && srcIsDn ? { deliveryNoteNo: quoteToConvert.invoiceNo || "" } : {}),

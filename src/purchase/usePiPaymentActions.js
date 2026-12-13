@@ -2,7 +2,7 @@ import { logAudit } from "../utils/auditLog.js";
 import { offlineCreate, offlinePatch, offlineRemove } from "../offline/offlineRepository";
 import { persistOfflineDb } from "../offline/sqliteDb.js";
 import { piFmt2, piN2 } from "../shared/appShared.jsx";
-import { piToday } from "./purchaseShared.js";
+import { entryDay } from "../utils/workingDate.js";
 import { useEffect } from "react";
 
 export function usePiPaymentActions({ canVendorPayments, genPaymentNo, invoices, isOwner, lang, onVoucherHandled, payments, piView, profile, setInvoices, setPayments, setPiSubTab, setPmtPrefillVendorId, setPmtSaving, setPmtView, setSelInvoice, setSelVoucher, shopId, t, toast, user, voucherRequest }) {
@@ -104,7 +104,7 @@ export function usePiPaymentActions({ canVendorPayments, genPaymentNo, invoices,
         vendorName: payload.vendorName,
         vendorMobile: payload.vendorMobile || "",
         method: payload.method,
-        paymentDate: payload.paymentDate || piToday(),
+        paymentDate: payload.paymentDate || entryDay(),
         totalAmount,
         chequeNo: payload.method === "cheque" ? (payload.chequeNo || "").trim() : "",
         chequeBank: payload.method === "cheque" ? (payload.chequeBank || "").trim() : "",

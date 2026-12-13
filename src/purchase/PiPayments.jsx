@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import { PI_CHEQUE_STATUSES, piToday, VOUCHER_CARD_TYPES } from "./purchaseShared.js";
 import { PI_VOUCHER_METHODS, piFmt2, piN2, AutoTA } from "../shared/appShared.jsx";
 import { useState, useRef, useEffect } from "react";
@@ -194,7 +195,7 @@ export function PiNewPaymentForm({ vendors, prefillVendorId, prefillVoucher, get
   const [vendor,setVendor]         = useState(null); // { id, name, mobile }
   const [amounts,setAmounts]       = useState({});   // { [invoiceId]: "123.45" }
   const [method,setMethod]         = useState("cash");
-  const [paymentDate,setPaymentDate] = useState(piToday());
+  const [paymentDate,setPaymentDate] = useState(entryDay());
   const [note,setNote]             = useState("");
   const [chequeNo,setChequeNo]     = useState("");
   const [chequeBank,setChequeBank] = useState("");

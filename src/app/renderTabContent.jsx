@@ -205,7 +205,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
             onVendorSaved={(row)=>setVendors((prev)=>mergePartyRow(prev, row, "vendorName"))}
             onVendorRemoved={(id)=>setVendors((prev)=>prev.filter((v)=>v.id!==id))}
             onClose={()=>setPartyOver(null)}
-            nextCode={()=>nextPartyCode(shopId, "customers", customers)}
+            nextCode={()=>nextPartyCode(shopId, "customers", customers)} codeIsCardNo={shopOptionsOf(localShop).customerCodeIsCardNo}
             nextVendorCode={()=>nextPartyCode(shopId, "vendors", vendors)}
           />
         </div>
@@ -251,7 +251,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
           onVendorSaved={(row)=>setVendors((prev)=>mergePartyRow(prev, row, "vendorName"))}
           onVendorRemoved={(id)=>setVendors((prev)=>prev.filter((v)=>v.id!==id))}
           onClose={()=>setTab("dashboard")}
-          nextCode={()=>nextPartyCode(shopId, "customers", customers)}
+          nextCode={()=>nextPartyCode(shopId, "customers", customers)} codeIsCardNo={shopOptionsOf(localShop).customerCodeIsCardNo}
           nextVendorCode={()=>nextPartyCode(shopId, "vendors", vendors)}
           onGoToSales={(customer)=>{
             const go = () => {

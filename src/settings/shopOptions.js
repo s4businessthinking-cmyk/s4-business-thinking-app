@@ -43,6 +43,8 @@ export const SHOP_OPTION_DEFAULTS = Object.freeze({
   printDnNoOnLines: false,
   // the bill number is also printed as a Code 128 barcode
   printBillBarcode: false,
+  // a loyalty member's card / member number is the customer code (counter/loyalty.js cardNoFor)
+  customerCodeIsCardNo: false,
 });
 
 // switches that are a choice from a list, and the ones that are a list

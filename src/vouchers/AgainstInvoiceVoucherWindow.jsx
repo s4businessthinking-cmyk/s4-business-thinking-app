@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { C, inp, lbl, btn, th, td, Modal, GridTable, todayIso, fmtDate, fmtDateLong, textMatch } from "../sales-invoice/SalesInvoiceDesktopForm.jsx";
 import { useEscapeKey, useWindowState, WindowButtons, MinimizedChip } from "../components/WindowChrome.jsx";
@@ -139,7 +140,7 @@ export default function AgainstInvoiceVoucherWindow({
   const partyLabel = isReceipt ? "Customer" : "Vendor";
   const docLabel = isReceipt ? "Bill" : "Invoice";
 
-  const [date, setDate] = useState(todayIso);
+  const [date, setDate] = useState(() => entryDay());
   const [party, setParty] = useState(null);
   const [collector, setCollector] = useState("");
   const [rows, setRows] = useState([]);
@@ -202,7 +203,7 @@ export default function AgainstInvoiceVoucherWindow({
       || { key: `n:${snap.partyName}`, id: partyId, name: snap.partyName, mobile: snap.raw?.vendorMobile || snap.raw?.customerMobile || "" };
     setParty(p);
     setRows((snap.allocations || []).map((a) => ({ invoiceId: a.invoiceId, invoiceNo: a.invoiceNo, supplierInvoiceNo: a.supplierInvoiceNo || "", invoiceDate: a.invoiceDate || "", invoiceAmount: n2(a.invoiceAmount), amount: n2(a.amount) })));
-    setDate(snap.date || todayIso());
+    setDate(snap.date || entryDay());
     setMethod(snap.method || "cash");
     setChequeNo(snap.chequeNo || ""); setChequeDate(snap.chequeDate || todayIso()); setChequeBank(snap.chequeBank || "");
     setChequeReceivedBy(snap.chequeReceivedBy || ""); setVendorReceiptNo(snap.vendorReceiptNo || ""); setChequeMonth(snap.chequeMonth || "");
@@ -262,7 +263,7 @@ export default function AgainstInvoiceVoucherWindow({
 
   const resetNew = () => {
     setViewingId(null); setViewSnapshot(null); setEditing(null);
-    setDate(todayIso()); setParty(null); setCollector(""); setRows([]); setSelInvId(""); setCurAmt("");
+    setDate(entryDay()); setParty(null); setCollector(""); setRows([]); setSelInvId(""); setCurAmt("");
     setMethod("cash"); setChequeNo(""); setChequeDate(todayIso()); setChequeBank(""); setNote("");
     setChequeReceivedBy(""); setVendorReceiptNo(""); setChequeMonth("");
     setRefNo(""); setRefBank(""); setRefDate(todayIso());

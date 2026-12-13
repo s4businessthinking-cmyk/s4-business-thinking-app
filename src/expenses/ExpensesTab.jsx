@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { offlineCreate, offlineRemove, offlineUpdate } from "../offline/offlineRepository";
 import { PM_CSS } from "../product-master/pmStyles";
@@ -67,7 +68,7 @@ export function expenseCategoryLabel(row, bn) {
 }
 
 // vatAuto: the VAT box follows the amount until the user types their own VAT figure.
-const emptyForm = (forEmployee = false) => ({ expenseDate: localDay(), category: forEmployee ? "salary" : "rent", categoryName: "", allowanceTypeId: "", employeeId: "", forMonth: forEmployee ? localDay().slice(0, 7) : "", amount: "", method: "cash", paidTo: "", refNo: "", note: "", chequeNo: "", chequeBank: "", chequeDate: localDay(), hasVat: false, vatAmount: "", vatAuto: true, supplierTrn: "", costCentreId: "", partnerId: "", partnerUse: "", partnerPaid: "shop", enteredBy: "" });
+const emptyForm = (forEmployee = false) => ({ expenseDate: entryDay(), category: forEmployee ? "salary" : "rent", categoryName: "", allowanceTypeId: "", employeeId: "", forMonth: forEmployee ? localDay().slice(0, 7) : "", amount: "", method: "cash", paidTo: "", refNo: "", note: "", chequeNo: "", chequeBank: "", chequeDate: localDay(), hasVat: false, vatAmount: "", vatAuto: true, supplierTrn: "", costCentreId: "", partnerId: "", partnerUse: "", partnerPaid: "shop", enteredBy: "" });
 const ENTERED_BY_KEY = "s4_expense_entered_by";
 
 export default function ExpensesTab({ lang = "en", th, s, shopId, user, profile, isOwner, cur = "AED", isDesktop, toast, shopName = "", leaveGuard = null, shop = null, employeeMode = false, canDelete = false, canPrint = false }) {

@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { piR2, piN2 } from "../shared/appShared.jsx";
 import { freeLinePriced } from "../shared/freeLine.js";
@@ -58,5 +59,6 @@ export function piEmptyCurrent() {
 }
 
 export function piEmptyForm() {
-  return { invoiceDate:piToday(), entryDate:piToday(), supplierInvoiceNo:"", refNo:"", currency:"", exchangeRate:"", vendorId:"", vendorName:"", vendorMobile:"", vendorAddress:"", vendorTrn:"", paymentMethod:"cash", amountPaid:"", paymentBank:"", note:"", adjustment:"", adjustmentReasonId:"", adjustmentReason:"", applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"" };
+  // the bill date starts on the working date (utils/workingDate.js); Entry Date stays the real day of typing
+  return { invoiceDate:entryDay(), entryDate:piToday(), supplierInvoiceNo:"", refNo:"", currency:"", exchangeRate:"", vendorId:"", vendorName:"", vendorMobile:"", vendorAddress:"", vendorTrn:"", paymentMethod:"cash", amountPaid:"", paymentBank:"", note:"", adjustment:"", adjustmentReasonId:"", adjustmentReason:"", applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"" };
 }

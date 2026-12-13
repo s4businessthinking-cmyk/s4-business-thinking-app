@@ -440,6 +440,9 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
 
           {stPage==="options"&&isOwner&&localShop&&(
             <ShopOptionsPanel lang={lang} th={th} s={s} shop={localShop} shopId={shopId} toast={toast}
+              onWorkingDateChanged={(day, before)=>{
+                logAudit({ shopId, user, profile, action: "edit", collection: "shops", docId: shopId, docNo: "Working date", note: `Working date: ${before || "today"} -> ${day || "today"}` });
+              }}
               onSaveStartNumbers={async (patch)=>{
                 const updated = await saveShopRecord(shopId, patch, { ownerUid: user?.uid, profile, user });
                 setLocalShop(prev=>mergeShopRecord(prev, updated || patch));

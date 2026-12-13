@@ -14,6 +14,7 @@ import { ACCOUNT_VOUCHER_TYPES, CASH_ACCOUNT, checkContra, checkJournal, r2, vou
 import VoucherRegister from "./VoucherRegister.jsx";
 import DateField from "../components/DateField.jsx";
 import { voucherColumns, voucherParticle } from "../settings/optionRules.js";
+import { entryDay } from "../utils/workingDate.js";
 
 const COL = "accountVouchers";
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -22,8 +23,8 @@ const monthStart = () => { const d = new Date(); return localDay(new Date(d.getF
 const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
 const emptyLine = () => ({ account: "", debit: "", credit: "", note: "" });
 const emptyForm = (type) => (type === "contra"
-  ? { voucherDate: localDay(), fromAccount: CASH_ACCOUNT, toAccount: "", amount: "", refNo: "", narration: "" }
-  : { voucherDate: localDay(), lines: [emptyLine(), emptyLine()], refNo: "", narration: "" });
+  ? { voucherDate: entryDay(), fromAccount: CASH_ACCOUNT, toAccount: "", amount: "", refNo: "", narration: "" }
+  : { voucherDate: entryDay(), lines: [emptyLine(), emptyLine()], refNo: "", narration: "" });
 
 const TILE_CSS = `
 .vt-menu { display: flex; flex-direction: column; align-items: center; padding: 18px 10px; }

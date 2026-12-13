@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import { withoutPeriodLock } from "../accounts/periodLock.js";
 import { offlineCreate, offlineRemove } from "../offline/offlineRepository";
 import { loadPrintSettings, printHtmlDocument, printWithSettings } from "../print/printSettings.js";
@@ -92,6 +93,7 @@ export const SOURCE_DOC = {
 
 export const sourceDocOf = (src) => SOURCE_DOC[src?.docKind] || SOURCE_DOC.quotation;
 
+// siToday: the real day. A new entry starts on entryDay() - the owner's working date when one is set (utils/workingDate.js).
 export const siToday= () => localIsoDate();
 
 export const siAddDays = (iso, days) => {
@@ -112,7 +114,7 @@ export function siEmptyLine() {
 export function siEmptyForm() {
   return {
     invoiceType:loadPrintSettings().defaultBillType==="regular" ? "regular" : "tax",
-    invoiceDate:siToday(),
+    invoiceDate:entryDay(),
     customerId:"", customerName:"", customerMobile:"", customerAddress:"", customerTrn:"", customerType:"",
     paymentMethod:"cash", paymentModeName:"", amountPaid:"", cashPartial:false, paymentBank:"",
     applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"",

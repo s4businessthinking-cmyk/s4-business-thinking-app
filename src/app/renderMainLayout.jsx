@@ -5,6 +5,7 @@ import { LicenseActivationPanel, LicenseSupportContactsPanel } from "../settings
 import { MinimizedChip, WindowButtons } from "../components/WindowChrome.jsx";
 import MobileMenuDrawer from "../dashboard/MobileMenuDrawer.jsx";
 import NotificationBell from "../dashboard/NotificationBell.jsx";
+import WorkingDateBadge from "../settings/WorkingDateBadge.jsx";
 import PrintSettingsWindow from "../print/PrintSettingsWindow.jsx";
 import { ShopSetupWizard } from "../auth/AuthScreens.jsx";
 import SideMenuGroups from "../dashboard/SideMenuGroups.jsx";
@@ -162,6 +163,7 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
                 
               </button>
             )}
+            <WorkingDateBadge lang={lang} shopId={shopId} isOwner={isOwner} />
             <NotificationBell lang={lang} theme={theme} items={notificationItems} />
           </>
         )}

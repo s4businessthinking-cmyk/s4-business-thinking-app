@@ -9,7 +9,7 @@ import { hintFind } from "../utils/desktopFormShortcuts.js";
 import { printWithSettings } from "../print/printSettings.js";
 import { generateStatementHTML } from "../print/printDesign.js";
 import { clearLinkOnOtherSide, syncBothSidesParty } from "../utils/bothSidesParty.js";
-import { memberNoIssue } from "../counter/loyalty.js";
+import { cardNoFor, memberNoIssue } from "../counter/loyalty.js";
 import DateField from "../components/DateField.jsx";
 import { saveTextFile } from "../utils/saveTextFile.js";
 import { partyListCsv, partyListFileName } from "../masters/partyListCsv.js";
@@ -93,7 +93,7 @@ function masterCustomerTypes(shopId) {
 
 export default function CustomerMasterScreen({
   t, lang, shopId, user, customers, vendors = [], team = [], toast, cur = "AED",
-  canEdit = false, canDelete = false, canPrint = false, canSales = false, actorName = "", leaveGuard, onClose, onGoToSales, onGoToSecurityCheques, renderImport, nextCode, nextVendorCode, shopName = "",
+  canEdit = false, canDelete = false, canPrint = false, canSales = false, actorName = "", leaveGuard, onClose, onGoToSales, onGoToSecurityCheques, renderImport, nextCode, nextVendorCode, codeIsCardNo = false, shopName = "",
   focusPartyId = null, onFocusPartyHandled, onPartySaved, onPartyRemoved, onVendorSaved, onVendorRemoved,
 }) {
   const bn = lang === "bn";
@@ -268,7 +268,8 @@ export default function CustomerMasterScreen({
     const disc = num(form.discountPerc);
     if (disc < 0 || disc > 100) { toast(L("ছাড় ০ থেকে ১০০% এর মধ্যে দিন", "Discount must be between 0 and 100%"), "err"); return; }
     // Loyalty: a member needs a card / member number; one already on another customer is only a warning.
-    const memberIssue = form.loyaltyMember ? memberNoIssue(form.loyaltyNo, customers, selectedId || "") : "";
+    // Options "customer code same as card number": the number is the code, set below, so nothing to type or compare
+    const memberIssue = form.loyaltyMember && !codeIsCardNo ? memberNoIssue(form.loyaltyNo, customers, selectedId || "") : "";
     if (memberIssue === "required") { toast(L("লয়্যালটি সদস্যের সদস্য নং দিন", "Enter the loyalty member number"), "err"); return; }
     if (memberIssue === "duplicate" && !window.confirm(L(
       `সদস্য নং "${form.loyaltyNo.trim()}" আরেকজন কাস্টমারের আছে। তবুও সেভ করবেন?`,
@@ -300,11 +301,13 @@ export default function CustomerMasterScreen({
       let savedId = selectedId;
       let savedDoc = payload;
       if (selectedId) {
+        if (codeIsCardNo) payload.loyaltyNo = cardNoFor(payload, true);
         const result = await offlineUpdate("customers", selectedId, payload);
         savedDoc = result.data || payload;
         toast(t.cm_updated);
       } else {
         if (nextCode) payload.customerCode = await nextCode();
+        if (codeIsCardNo) payload.loyaltyNo = cardNoFor(payload, true);
         const result = await offlineCreate("customers", { ...payload, createdBy: user.uid, createdAt: now });
         savedId = result.documentId;
         savedDoc = result.data || payload;
@@ -550,7 +553,14 @@ export default function CustomerMasterScreen({
                   {L("রিসিট হলে WhatsApp", "WhatsApp on receipt")}
                 </span>
               </label>
-              {form.loyaltyMember && row(L("সদস্য নং", "Member No."), "loyaltyNo", { mono: true, required: true })}
+              {form.loyaltyMember && !codeIsCardNo && row(L("সদস্য নং", "Member No."), "loyaltyNo", { mono: true, required: true })}
+              {form.loyaltyMember && codeIsCardNo && (
+                <div className="pm-form-row">
+                  <label className="pm-label">{L("সদস্য নং", "Member No.")}</label>
+                  <input className="pm-input" readOnly value={form.customerCode || ""} placeholder={L("কাস্টমার কোডই সদস্য নং - সেভ করলে বসবে", "Same as the customer code - set on save")}
+                    title={L("Options: কাস্টমার কোডই কার্ড / সদস্য নম্বর", "Options: the customer code is the card / member number")} style={{ fontFamily: "monospace" }} />
+                </div>
+              )}
               {form.loyaltyMember && (
                 <div className="pm-form-row">
                   <label className="pm-label">{L("সদস্য হওয়ার তারিখ", "Member Since")}</label>

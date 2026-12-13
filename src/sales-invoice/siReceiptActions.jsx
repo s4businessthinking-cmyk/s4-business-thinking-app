@@ -11,7 +11,7 @@ import { generatePaymentVoucherHTML, printPaymentVoucher, siFmt2, siN2 } from ".
 import { voucherShareDoc, countryCodeOf } from "../share/whatsappDocShare.js";
 import { returnsAsLedgerVouchers } from "../returns/ReturnsTab.jsx";
 import { refundVoucherStatementFields } from "../returns/returnsDomain.js";
-import { siToday } from "./siHelpers.js";
+import { entryDay } from "../utils/workingDate.js";
 
 import { partyLedgerKey, partyLedgerKeyFromInvoice } from "../vouchers/partyLedgerMeta.js";
 
@@ -111,7 +111,7 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
       const totalAmount = parseFloat(siFmt2(allocations.reduce((s,a)=>s+siN2(a.amount),0)));
       const body = {
         customerId: d.partyId || null, customerName: d.partyName, customerMobile: d.partyMobile || "",
-        receiptDate: d.date || siToday(), method: d.method,
+        receiptDate: d.date || entryDay(), method: d.method,
         totalAmount,
         chequeNo: d.chequeNo || "", chequeBank: d.chequeBank || "", chequeDate: d.chequeDate || "",
         chequeStatus: d.method === "cheque" ? (prior?.chequeStatus || "pending") : null,

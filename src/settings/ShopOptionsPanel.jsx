@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
 import { MAX_PAY_MODES, PAY_MODE_BASES, ROUND_MODES, ROUND_STEPS, START_NUMBER_KINDS, VOUCHER_FORMATS, nextNumberOf, normalizePaymentModes, startNumberPatch } from "./optionRules.js";
 import { offlineList } from "../offline/offlineRepository";
+import DateField from "../components/DateField.jsx";
+import { onWorkingDayChange, setWorkingDay, workingDay } from "../utils/workingDate.js";
+import { localIsoDate } from "../utils/localIsoDate.js";
 
 // Settings -> Options (owner only): the shop's on / off switches from shopOptions.js, each saved on the shop record.
 const OPTION_ROWS = [
@@ -104,6 +107,13 @@ const OPTION_ROWS = [
     noteEn: "On: the sales bill print (standard design) carries the bill number as a Code 128 barcode above the customer box - scan it to find the bill. Not printed on a custom print layout.",
   },
   {
+    key: "customerCodeIsCardNo",
+    bn: "কাস্টমার কোডই কার্ড (সদস্য) নম্বর",
+    en: "Customer code is the same as the card number",
+    noteBn: "চালু করলে লয়্যালটি সদস্যের 'সদস্য নং' আলাদা লিখতে হয় না - কাস্টমার সেভ করলে তার কাস্টমার কোডই কার্ড / সদস্য নম্বর হয়ে যায় (কাউন্টারে কোড দিয়ে সদস্য খোঁজা যায়)। আগের সদস্যদের নম্বর বদলায় শুধু তাদের আবার সেভ করলে। বন্ধ থাকলে (আগের মতো) সদস্য নং হাতে লিখতে হয়।",
+    noteEn: "On: a loyalty member needs no separate 'Member No.' - when the customer is saved the customer code becomes the card / member number (find the member by the code at the counter). Existing members change only when they are saved again. Off (as before): the member number is typed by hand.",
+  },
+  {
     key: "warnAboveMrp",
     bn: "MRP-র বেশি দামে বিক্রি হলে সতর্ক করুন",
     en: "Warn when the price is above the MRP",
@@ -153,6 +163,39 @@ const OPTION_ROWS = [
     noteEn: "When a sales invoice, quotation or sales order is saved, warns if an item's price (without VAT, bill discount included, per base unit) is below its cost. The owner and staff with the 'Sell below cost' permission can confirm and save; others are stopped. Users who may not see cost see only the item names, not the figures.",
   },
 ];
+
+const fmtDay = (day) => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}` : "");
+
+// Working date: this session's default date for new entries (utils/workingDate.js). Not saved on the shop record.
+function WorkingDateCard({ L, th, s, shopId, onWorkingDateChanged, toast }) {
+  const [day, setDay] = useState(workingDay);
+  const [pick, setPick] = useState(() => workingDay() || localIsoDate());
+  useEffect(() => onWorkingDayChange(setDay), []);
+  const apply = (next) => {
+    const before = workingDay();
+    const res = setWorkingDay(next, { shopId });
+    if (!res.ok) { toast?.(L("তারিখ ঠিক নয়", "That is not a valid date"), "err"); return; }
+    if (res.day === before) return;
+    onWorkingDateChanged?.(res.day, before);
+    setPick(res.day || localIsoDate());
+    toast?.(res.day ? L(`কাজের তারিখ ${fmtDay(res.day)}`, `Working date ${fmtDay(res.day)}`) : L("কাজের তারিখ আবার আজ", "Working date is today again"));
+  };
+  return (
+    <div style={{ ...s.card, marginBottom: 12 }}>
+      <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: th.txtPrimary }}>{L("কাজের তারিখ বদলান", "Change working date")}</span>
+      <span style={{ display: "block", fontSize: 12, color: "#71717a", marginTop: 4, lineHeight: 1.5 }}>
+        {L("পুরোনো কাগজ এন্ট্রির সময়: নতুন সেলস / পারচেজ বিল, রিসিট, পেমেন্ট, ভাউচার, খরচ আর রিটার্ন এই তারিখ নিয়ে খোলে (তারিখ ঘরে তবুও বদলানো যায়)। শুধু মালিকের এই ডিভাইসের এই সেশনে খাটে - অ্যাপ বন্ধ করলে বা 'আজ' চাপলে আবার আজ। রিপোর্ট, রিমাইন্ডার আর পিরিয়ড লক আসল তারিখই ধরে। বদল Audit Log-এ থাকে; উপরে হলুদ চিহ্ন দেখায়।",
+          "For entering old papers: new sales / purchase bills, receipts, payments, vouchers, expenses and returns open with this date (the date box can still be changed). It holds for the owner's session on this device only - closing the app or pressing 'Today' goes back to today. Reports, reminders and the period lock keep the real date. The change is written to the Audit Log; a yellow mark shows in the header.")}
+      </span>
+      <div style={{ marginTop: 8, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <span style={{ width: 170 }}><DateField className="pm-input" value={pick} onChange={(e) => setPick(e.target.value)} /></span>
+        <button type="button" style={s.addCoBtn} onClick={() => apply(pick)}>{L("এই তারিখ চালু করুন", "Use this date")}</button>
+        <button type="button" style={{ ...s.addCoBtn, opacity: day ? 1 : 0.6 }} disabled={!day} onClick={() => apply("")}>{L("আজ", "Today")}</button>
+        <span style={{ fontSize: 12, fontWeight: 700, color: day ? "#92400e" : "#71717a" }}>{day ? L(`এখন চালু: ${fmtDay(day)}`, `In force: ${fmtDay(day)}`) : L("এখন: আজ (আগের মতো)", "Now: today (as before)")}</span>
+      </div>
+    </div>
+  );
+}
 
 // Starting numbers: each kind's next number, changeable only while the shop has no document of that kind.
 function StartNumbersCard({ L, th, s, shop, shopId, onSaveStartNumbers, toast }) {
@@ -221,7 +264,7 @@ function StartNumbersCard({ L, th, s, shop, shopId, onSaveStartNumbers, toast })
   );
 }
 
-export default function ShopOptionsPanel({ lang = "bn", th, s, shop, shopId, onSave, onSaveStartNumbers, toast }) {
+export default function ShopOptionsPanel({ lang = "bn", th, s, shop, shopId, onSave, onSaveStartNumbers, onWorkingDateChanged, toast }) {
   const L = (bn, en) => (lang === "bn" ? bn : en);
   const saved = shopOptionsOf(shop);
   const [draft, setDraft] = useState(saved);
@@ -290,6 +333,7 @@ export default function ShopOptionsPanel({ lang = "bn", th, s, shop, shopId, onS
           </label>
         </div>
       )))}
+      {onWorkingDateChanged && <WorkingDateCard L={L} th={th} s={s} shopId={shopId} onWorkingDateChanged={onWorkingDateChanged} toast={toast} />}
       {onSaveStartNumbers && <StartNumbersCard L={L} th={th} s={s} shop={shop} shopId={shopId} onSaveStartNumbers={onSaveStartNumbers} toast={toast} />}
       <div style={{ display: "flex", gap: 8 }}>
         <button type="button" style={{ ...s.sendBtn, opacity: busy || !dirty ? 0.6 : 1 }} disabled={busy || !dirty} onClick={save}>{busy ? L("সেভ হচ্ছে…", "Saving…") : L("সেভ করুন", "Save")}</button>

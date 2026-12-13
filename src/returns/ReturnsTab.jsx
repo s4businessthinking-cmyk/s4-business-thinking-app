@@ -1,3 +1,4 @@
+import { entryDay } from "../utils/workingDate.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -61,7 +62,7 @@ export default function ReturnsTab({
   const [showCancelled, setShowCancelled] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const [date, setDate] = useState(localDay());
+  const [date, setDate] = useState(entryDay());
   const [invQ, setInvQ] = useState("");
   const [itemQ, setItemQ] = useState("");
   const [inv, setInv] = useState(null);
@@ -108,7 +109,7 @@ export default function ReturnsTab({
       toast?.(L("এই বিল থেকে রিটার্ন করা যাচ্ছে না", "This bill can't be returned"), "err");
       return;
     }
-    setDate(localDay());
+    setDate(entryDay());
     setInvQ("");
     setItemQ("");
     setQtys({});
@@ -226,7 +227,7 @@ export default function ReturnsTab({
   const refund = settlementPreview.refundAmount;
 
   const resetForm = () => {
-    setDate(localDay()); setInvQ(""); setItemQ(""); setInv(null); setQtys({}); setSerials({});
+    setDate(entryDay()); setInvQ(""); setItemQ(""); setInv(null); setQtys({}); setSerials({});
     setReason(""); setRefundMethod("cash"); setRefundMode("paid"); setEditOf(null);
     setNoteMode("goods"); setValueAmt(""); setValueVat("");
     setReturnLocationId("");
