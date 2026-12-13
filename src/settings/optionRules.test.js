@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { START_NUMBER_KINDS, billLineNotes, lineMrpOf, nextNumberOf, startNumberPatch, voucherColumns, voucherParticle, exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
+import { rateBoxBlur, rateBoxChange, rateBoxValue, START_NUMBER_KINDS, billLineNotes, lineMrpOf, nextNumberOf, startNumberPatch, voucherColumns, voucherParticle, exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
 import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
 import { averageCosts } from "../reports/averageCost.js";
 import { lastPurchaseCosts, unitCostsAt } from "../reports/stockValuation.js";
@@ -128,4 +128,16 @@ test("bill line notes: specification, delivery note number and MRP print only wi
   assert.equal(aboveMrpLines([{ ...line, mrp: 15 }], () => product).length, 0);
   const d = shopOptionsOf({});
   assert.deepEqual([d.hideCostInSales, d.showMrpInSales, d.allowMrpEdit, d.printMrpOnBill, d.printSpecOnBill, d.printDnNoOnLines, d.printBillBarcode, d.voucherEntryFormat], [false, true, false, false, false, false, false, "drcr"]);
+});
+
+test("Rate box of a sales entry row: exclusive mode is the plain rate; inclusive mode shows / takes the price with VAT and keeps the typed text", () => {
+  const row = { unitPrice: "9.52381", vatPerc: "5" };
+  assert.deepEqual([rateBoxValue(row, false), rateBoxValue(row, true), rateBoxValue({ ...row, free: true }, true)], ["9.52381", "10", "0"]);
+  assert.deepEqual(rateBoxChange({ ...row, rateInclText: "x" }, "8", false), { unitPrice: "8", vatPerc: "5" });
+  const typed = rateBoxChange(row, "10.", true);
+  assert.deepEqual([typed.unitPrice, typed.rateInclText, rateBoxValue(typed, true)], ["9.52381", "10.", "10."]);
+  const more = rateBoxChange(typed, "10.5", true);
+  assert.deepEqual([more.unitPrice, rateBoxValue(more, true)], ["10", "10.5"]);
+  assert.deepEqual(rateBoxBlur(more), { unitPrice: "10", vatPerc: "5" });
+  assert.equal(rateBoxValue(rateBoxBlur(more), true), "10.5");
 });

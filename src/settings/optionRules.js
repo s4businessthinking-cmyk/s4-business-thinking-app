@@ -170,3 +170,25 @@ export function purchaseAdjustOutsideCost(inv) {
   const inCost = (inv?.items || []).reduce((t, it) => t + Math.max(0, n(it?.landedExtra)), 0);
   return r2(n(inv?.adjustment) - inCost);
 }
+
+// --- the Rate box of a sales entry row (desktop and mobile forms) -------------------------------------------------------
+/**
+ * What the Rate box shows. incl: the shop enters prices with VAT and the bill is a tax invoice.
+ * While typing, the text typed stays as it is (current.rateInclText) so "10." does not lose its dot.
+ */
+export function rateBoxValue(current, incl) {
+  if (current?.free === true) return "0";
+  if (!incl) return current?.unitPrice ?? "";
+  return current?.rateInclText ?? inclFromExcl(current?.unitPrice, current?.vatPerc);
+}
+/** The entry row after typing in the Rate box: unitPrice always without VAT; rateInclText only in inclusive mode. */
+export function rateBoxChange(current, text, incl) {
+  if (!incl) return { ...rateBoxBlur(current), unitPrice: text };
+  return { ...current, rateInclText: text, unitPrice: exclFromIncl(text, current?.vatPerc) };
+}
+/** Leaving the Rate box: the typed text is dropped, the box shows the saved rate again. */
+export function rateBoxBlur(current) {
+  const rest = { ...(current || {}) };
+  delete rest.rateInclText;
+  return rest;
+}

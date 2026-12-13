@@ -1,3 +1,5 @@
+import { ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, rateBoxBlur, rateBoxChange, rateBoxValue } from "../settings/optionRules.js";
+import { shopOptionsOf } from "../settings/shopOptions.js";
 import { rateApiOf } from "../reports/fxRates.js";
 import { billMoney } from "../returns/returnApplied.js";
 import { batchExpirySettingsOf } from "../inventory/batchExpiry.js";
@@ -521,7 +523,7 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
               <fieldset className="pm-panel">
                 <legend className="pm-panel-legend"> {t.si_payment}</legend>
                 <div className="si-panel-body">
-                  <div className="si-total-row"><span>{t.si_paymentMethod}</span><b>{SI_PAY[inv.paymentMethod]?.icon} {SI_PAY[inv.paymentMethod]?.[lang]||"-"}</b></div>
+                  <div className="si-total-row"><span>{t.si_paymentMethod}</span><b>{String(inv.paymentModeName||"").trim() || `${SI_PAY[inv.paymentMethod]?.icon||""} ${SI_PAY[inv.paymentMethod]?.[lang]||"-"}`}</b></div>
                   {isInvSettled ? (
                     <div className="si-paid-box"><span> {siSettledPayLabel(inv.paymentMethod, lang)}</span><span>{t.cur} {siFmt2(inv.amountPaid||grand)}</span></div>
                   ) : !isInvDelivery && (
@@ -689,6 +691,9 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
     ? (editInvId?(bnL?"ডেলিভারি নোট এডিট":"EDIT DELIVERY NOTE"):(bnL?"নতুন ডেলিভারি নোট":"NEW DELIVERY NOTE"))
     : (editInvId?(bnL?"ইনভয়েস এডিট":"EDIT SALES INVOICE"):(bnL?"নতুন সেলস ইনভয়েস":"NEW SALES INVOICE"));
   const selectedType = mobileTypeOptions.find(([type])=>type===siForm.invoiceType);
+  // Options (settings/shopOptions.js) on the mobile bill form, the same switches the desktop form follows
+  const mobileOpts = shopOptionsOf(shop);
+  const mobileRateIncl = mobileOpts.salePriceVatInclusive && formIsTax && !formIsDelivery;
   const priceCols = formIsTax&&!formIsDelivery ? (canDiscount?"minmax(0,1fr) 70px 62px":"minmax(0,1fr) 62px") : (!formIsDelivery&&canDiscount ? "minmax(0,1fr) 70px" : "1fr");
   const summaryRows = [
     [t.si_subtotal, siFmt2(totals.sub)],
@@ -797,7 +802,8 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
                 product={siFindProduct(siCurrent.productId)}
                 lang={lang}
                 fmt={siFmt2}
-                canSeeCost={canSeeCost}
+                canSeeCost={canSeeCost && !mobileOpts.hideCostInSales}
+                showMrp={mobileOpts.showMrpInSales}
               />
             )}
             {siCurrent.productId && (()=>{
@@ -847,12 +853,21 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
               ))}
             </div>
             <div className="si-grid3"style={{ gridTemplateColumns:priceCols }}>
-              {fField(`${t.si_unitPrice} (${t.cur})`, <input className="pm-input"style={{ fontWeight:700 }} inputMode="decimal"placeholder="0.00"disabled={siCurrent.free===true} value={siCurrent.free===true?"0":siCurrent.unitPrice}
-                onChange={e=>setSiCurrent(p=>({...p,unitPrice:e.target.value}))}
+              {fField(`${t.si_unitPrice}${mobileRateIncl?" [Incl]":""} (${t.cur})`, <input className="pm-input"style={{ fontWeight:700 }} inputMode="decimal"placeholder="0.00"disabled={siCurrent.free===true} value={rateBoxValue(siCurrent, mobileRateIncl)}
+                aria-label={mobileRateIncl?"Rate [Incl]":"Rate"} title={mobileRateIncl?(bnL?"VAT সহ দাম লিখুন - লাইনে VAT ছাড়া রেট সেভ হয়":"Type the price with VAT - the line keeps the rate without VAT"):undefined}
+                onChange={e=>{ const v=e.target.value; setSiCurrent(p=>rateBoxChange(p, v, mobileRateIncl)); }}
+                onBlur={()=>{ if (mobileRateIncl) setSiCurrent(p=>rateBoxBlur(p)); }}
                 onKeyDown={e=>e.key==="Enter"&&siAddCurrentItem()} />)}
               {!formIsDelivery&&canDiscount&&fField(t.si_discPerc, <input className="pm-input"inputMode="decimal"placeholder="0"value={siCurrent.discountPerc} onChange={e=>setSiCurrent(p=>({...p,discountPerc:e.target.value}))} />)}
               {formIsTax&&!formIsDelivery&&fField("VAT%", <input className="pm-input"inputMode="decimal"placeholder="5"value={siCurrent.vatPerc} onChange={e=>setSiCurrent(p=>({...p,vatPerc:e.target.value}))} />)}
             </div>
+            {mobileOpts.allowMrpEdit && siCurrent.productId && !formIsDelivery && (
+              <div className="si-grid3"style={{ gridTemplateColumns:"minmax(0,1fr)" }}>
+                {fField(`MRP (${t.cur})`, <input className="pm-input"inputMode="decimal"aria-label="MRP"placeholder={String(siFindProduct(siCurrent.productId)?.mrp||"0.00")} value={siCurrent.mrp ?? ""}
+                  title={bnL?"এই বিলের জন্য MRP (প্রোডাক্ট মাস্টার বদলায় না)":"MRP for this bill (Product Master is not changed)"}
+                  onChange={e=>setSiCurrent(p=>({...p,mrp:e.target.value}))} />)}
+              </div>
+            )}
             <div style={{ display:"flex", gap:4, alignItems:"center" }}>
               {!formIsDelivery&&(
                 <label className="pm-label"style={{ display:"flex", alignItems:"center", gap:3, whiteSpace:"nowrap" }} title={bnL?"ফ্রি আইটেম: দাম ০, স্টক কমে, খরচ মার্জিনে ধরা হয়":"Free item: price 0, stock goes out, its cost counts in the margin"}>
@@ -874,7 +889,7 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
             : <SiItemsTable items={siLines} lang={lang} isTax={formIsTax&&!formIsDelivery} showDisc={!formIsDelivery}
                 editId={siEditLineId}
                 onEdit={(item)=>{
-                  setSiCurrent({ productId:item.productId||null, name:item.name, code:item.code||"", brand:item.brand||"", qty:String(item.qty), unit:item.unit||"Pcs", unitPrice:String(item.unitPrice||""), discountPerc:String(item.discountPerc||"0"), discountFlat:siN2(item.discountFlat)>0?String(item.discountFlat):"", vatPerc:item.vatPerc!=null&&item.vatPerc!==""?String(item.vatPerc):"5", batchNo:item.batchNo||"", ...(item.isService?{ isService:true }:{}), ...(item.free===true?{ free:true }:{}) });
+                  setSiCurrent({ productId:item.productId||null, name:item.name, code:item.code||"", brand:item.brand||"", qty:String(item.qty), unit:item.unit||"Pcs", unitPrice:String(item.unitPrice||""), discountPerc:String(item.discountPerc||"0"), discountFlat:siN2(item.discountFlat)>0?String(item.discountFlat):"", vatPerc:item.vatPerc!=null&&item.vatPerc!==""?String(item.vatPerc):"5", batchNo:item.batchNo||"", ...(item.isService?{ isService:true }:{}), ...(item.free===true?{ free:true }:{}), ...(siN2(item.mrp)>0?{ mrp:String(item.mrp) }:{}), ...(item.comboOf?{ comboOf:item.comboOf, comboName:item.comboName||"" }:{}) });
                   setSiEditLineId(item.id);
                   setTimeout(()=>siNameRef.current?.focus(), 80);
                 }}
@@ -917,11 +932,15 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
 
         {!formIsDelivery&&!isQuote&&fPanel(` ${t.si_payment}`, <>
           {fRow(bnL?"পেমেন্টের ধরন":"Payment method", (
-            <select className="pm-input"value={siForm.paymentMethod} onChange={e=>{
-              const key = e.target.value;
-              setSiForm(p=>({...p, paymentMethod:key, amountPaid:"", ...(key!=="cash" ? { cashPartial:false } : {}), ...(isInvoiceBankPayMethod(key) ? {} : { paymentBank:"" }) }));
+            <select className="pm-input"aria-label="Payment method"value={payModeValue(siForm, mobileOpts.paymentModes)} onChange={e=>{
+              // Options: the shop's own payment modes sit under the built-in way their money arrives
+              const picked = payModeFromValue(e.target.value, mobileOpts.paymentModes);
+              const key = picked.paymentMethod;
+              setSiForm(p=>({...p, paymentMethod:key, paymentModeName:picked.paymentModeName, amountPaid:"", ...(key!=="cash" ? { cashPartial:false } : {}), ...(isInvoiceBankPayMethod(key) ? {} : { paymentBank:"" }) }));
             }}>
               {Object.entries(SI_PAY).map(([key,pm])=><option key={key} value={key}>{pm.icon} {pm[lang]}</option>)}
+              {mobileOpts.paymentModes.map(m=><option key={m.name} value={payModeOptionValue(m)}>{m.name}</option>)}
+              {String(siForm.paymentModeName||"").trim() && !ownPayMode(siForm.paymentModeName, mobileOpts.paymentModes) && <option value={payModeValue(siForm)}>{siForm.paymentModeName}</option>}
             </select>
           ))}
           {isInvoiceBankPayMethod(siForm.paymentMethod) && fRow(bnL ? "ব্যাংক অ্যাকাউন্ট" : "Bank account", (
