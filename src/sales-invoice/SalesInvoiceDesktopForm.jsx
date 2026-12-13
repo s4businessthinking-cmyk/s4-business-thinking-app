@@ -333,6 +333,9 @@ export default function SalesInvoiceDesktopForm({
   const shopOpts = useMemo(() => shopOptionsOf(shop), [shop]);
   const rateIncl = shopOpts.salePriceVatInclusive && isTax;
   const [rateText, setRateText] = useState(null);
+  // Options: cost hidden on the sales bill for everyone; MRP column shown / typed per line
+  const showCost = canSeeCost && !shopOpts.hideCostInSales;
+  const showMrp = shopOpts.showMrpInSales || shopOpts.allowMrpEdit;
 
   const warnLowStock = () => {
     // Options: no low-stock message when the owner switched the negative-stock warning off
@@ -783,8 +786,8 @@ export default function SalesInvoiceDesktopForm({
               {stockOf == null
                 ? <span> {bn ? "স্টক" : "Stock"}: …</span>
                 : <StockBadgeLabel stock={stockOf} extraQty={stockExtraQty} unit={currentProduct.unit} product={currentProduct} shopId={shopId} shop={shop} lang={lang} as="span"style={{ fontSize: 12.5 }} />}
-              <span>MRP: <span style={{ color: "#1e3a8a" }}>{siFmt2(currentProduct.mrp)}</span></span>
-              {canSeeCost && (() => {
+              {shopOpts.showMrpInSales && <span>MRP: <span style={{ color: "#1e3a8a" }}>{siFmt2(currentProduct.mrp)}</span></span>}
+              {showCost && (() => {
                 // Lnd. Cost = the latest purchase bill (after discount, VAT left out), with its date.
                 // Only a product never bought falls back to the cost saved on Product Master.
                 const lb = lastBuyMap[currentProduct.id];
@@ -797,7 +800,7 @@ export default function SalesInvoiceDesktopForm({
                   </span>
                 );
               })()}
-              {canSeeCost && <span>Avg. Cost: <span style={{ color: "#1e3a8a" }}>{siFmt2(currentProduct.averageCost || currentProduct.landingCost)}</span></span>}
+              {showCost && <span>Avg. Cost: <span style={{ color: "#1e3a8a" }}>{siFmt2(currentProduct.averageCost || currentProduct.landingCost)}</span></span>}
               <span>Rack: {rack.rack || "—"}</span>
               <span>Floor: {rack.floor || "—"}</span>
               <span>Bin: {rack.bin || "—"}</span>
@@ -833,7 +836,7 @@ export default function SalesInvoiceDesktopForm({
               <th style={th}>VAT%</th>
               <th style={th}>VAT AMT</th>
               <th style={th}>Net Amount</th>
-              <th style={th}>MRP</th>
+              {showMrp && <th style={th}>MRP</th>}
               <th style={{ ...th, width: 30 }} />
             </tr>
           </thead>
@@ -863,7 +866,13 @@ export default function SalesInvoiceDesktopForm({
                   <td style={td}>{isTax ? siN2(it.vatPerc) : 0}</td>
                   <td style={td}>{siFmt2(c.vat)}</td>
                   <td style={{ ...td, fontWeight: 800 }}>{siFmt2(c.total)}</td>
-                  <td style={td}>{prod?.mrp ? siFmt2(prod.mrp) : ""}</td>
+                  {showMrp && (shopOpts.allowMrpEdit && !locked && it.productId ? (
+                    <td style={td} onClick={(e) => e.stopPropagation()}>
+                      <input inputMode="decimal" aria-label="MRP" value={it.mrp ?? (prod?.mrp ? String(prod.mrp) : "")} title={bn ? "এই বিলের জন্য MRP (প্রোডাক্ট মাস্টার বদলায় না)" : "MRP for this bill (Product Master is not changed)"}
+                        onChange={(e) => { const v = e.target.value; setLines((prev) => prev.map((x) => (x.id === it.id ? { ...x, mrp: v } : x))); if (selected) setCurrent((p) => ({ ...p, mrp: v })); }}
+                        style={{ width: 70, textAlign: "right", border: `1px solid ${C.line || "#9ca3af"}`, padding: "1px 3px", font: "inherit" }} />
+                    </td>
+                  ) : <td style={td}>{Number(it.mrp) > 0 ? siFmt2(it.mrp) : prod?.mrp ? siFmt2(prod.mrp) : ""}</td>)}
                   <td style={{ ...td, textAlign: "center" }}>
                     <button type="button"title={bn ? "মুছুন" : "Delete"}
                       onClick={(e) => { e.stopPropagation(); if (selected) resetEntry(); onDelLine(it.id); }}

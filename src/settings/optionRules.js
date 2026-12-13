@@ -1,5 +1,6 @@
 // Pure rules behind the Options screen switches that are more than on / off (settings/shopOptions.js):
-// the round-off rule, VAT-inclusive rate entry, the shop's own payment modes and freight in the purchase cost.
+// the round-off rule, VAT-inclusive rate entry, the shop's own payment modes, freight in the purchase cost,
+// the journal entry format, starting document numbers and the extra lines printed under a bill item.
 
 const n = (v) => parseFloat(String(v ?? "").replace(/,/g, "")) || 0;
 const r2 = (v) => Math.round((n(v) + Number.EPSILON) * 100) / 100;
@@ -92,3 +93,66 @@ export function landedShares(lines, adjustment) {
 
 /** A purchase line's cost without VAT, with its share of the bill's freight when the bill was saved that way. */
 export const lineLandedNet = (it) => n(it?.lineTotal) - n(it?.taxAmt) + Math.max(0, n(it?.landedExtra));
+
+// --- journal entry format --------------------------------------------------------------------------------------------
+export const VOUCHER_FORMATS = ["drcr", "toby"];
+/** The word beside a journal line: Dr / Cr, or By (debit) / To (credit) in the To / By format. "" for an empty line. */
+export function voucherParticle(line, format = "drcr") {
+  const toBy = format === "toby";
+  if (n(line?.debit) > 0) return toBy ? "By" : "Dr";
+  if (n(line?.credit) > 0) return toBy ? "To" : "Cr";
+  return "";
+}
+/** Column headings of the journal entry table and its print. */
+export const voucherColumns = (format = "drcr") => (format === "toby" ? { debit: "By (Debit)", credit: "To (Credit)" } : { debit: "Debit", credit: "Credit" });
+
+// --- starting document numbers -----------------------------------------------------------------------------------------
+// Each document kind takes its next number from the shop record's last-serial field, so a starting number N is that
+// field set to N - 1. Allowed only while the shop has no document of the kind.
+export const START_NUMBER_KINDS = [
+  { key: "si", field: "lastSISerial", collection: "salesInvoices", prefix: "SI", bn: "সেলস ইনভয়েস", en: "Sales invoice" },
+  { key: "qt", field: "lastQTSerial", collection: "quotations", prefix: "QT", bn: "কোটেশন", en: "Quotation" },
+  { key: "so", field: "lastSOSerial", collection: "salesOrders", prefix: "SO", bn: "সেলস অর্ডার", en: "Sales order" },
+  { key: "dn", field: "lastDNSerial", collection: "deliveryNotes", prefix: "DN", bn: "ডেলিভারি নোট", en: "Delivery note" },
+  { key: "pi", field: "lastPISerial", collection: "purchaseInvoices", prefix: "PI", bn: "পারচেজ ইনভয়েস", en: "Purchase invoice" },
+  { key: "po", field: "lastPOSerial", collection: "purchaseOrders", prefix: "PO", bn: "পারচেজ অর্ডার", en: "Purchase order" },
+  { key: "rct", field: "lastReceiptSerial", collection: "salesReceipts", prefix: "RCT", bn: "রিসিট ভাউচার", en: "Receipt voucher" },
+  { key: "pay", field: "lastPaymentSerial", collection: "purchasePayments", prefix: "PAY", bn: "পেমেন্ট ভাউচার", en: "Payment voucher" },
+];
+export const MAX_START_NUMBER = 9999999;
+/** The next number a kind will use as the shop record stands. */
+export const nextNumberOf = (shop, kind) => (Number(shop?.[kind.field]) || 0) + 1;
+/**
+ * typed: { [key]: text }, counts: { [key]: documents the shop already has }.
+ * -> { patch: shop fields to save, refused: [{ key, why: "used" | "bad" }] }. An empty box or an unchanged number is skipped.
+ */
+export function startNumberPatch(typed, counts, shop) {
+  const patch = {}, refused = [];
+  START_NUMBER_KINDS.forEach((k) => {
+    const text = String(typed?.[k.key] ?? "").trim();
+    if (!text) return;
+    const want = Number(text);
+    if (!/^\d+$/.test(text) || want < 1 || want > MAX_START_NUMBER) { refused.push({ key: k.key, why: "bad" }); return; }
+    if (want === nextNumberOf(shop, k)) return;
+    if (Number(counts?.[k.key]) > 0) { refused.push({ key: k.key, why: "used" }); return; }
+    patch[k.field] = want - 1;
+  });
+  return { patch, refused };
+}
+
+// --- extra lines under a bill item ---------------------------------------------------------------------------------------
+/**
+ * What the Options print under an item of a sales bill: the product specification saved on the line, the delivery
+ * note the goods went out on and the MRP. opts: shopOptionsOf(shop). -> [text]
+ */
+export function billLineNotes(it, invoice, opts, { delivery = false, bn = false } = {}) {
+  const out = [];
+  const spec = String(it?.spec || "").trim();
+  if (opts?.printSpecOnBill && spec) out.push(spec);
+  const dn = String(it?.deliveryNoteNo || invoice?.deliveryNoteNo || "").trim();
+  if (opts?.printDnNoOnLines && dn && !delivery) out.push(`${bn ? "ডেলিভারি নোট" : "DN"}: ${dn}`);
+  if (opts?.printMrpOnBill && n(it?.mrp) > 0) out.push(`MRP: ${n(it.mrp).toFixed(2)}`);
+  return out;
+}
+/** MRP kept on a saved sales line: the one typed on the bill, else the product's. 0 when there is none. */
+export const lineMrpOf = (it, product) => r2(n(it?.mrp) > 0 ? it.mrp : product?.mrp);

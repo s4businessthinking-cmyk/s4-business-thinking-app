@@ -13,6 +13,7 @@ import { CHART_EXPENSE_NAMES } from "../ledger/ChartOfAccountsScreen.jsx";
 import { ACCOUNT_VOUCHER_TYPES, CASH_ACCOUNT, checkContra, checkJournal, r2, voucherParticulars } from "./accountVoucherDomain.js";
 import VoucherRegister from "./VoucherRegister.jsx";
 import DateField from "../components/DateField.jsx";
+import { voucherColumns, voucherParticle } from "../settings/optionRules.js";
 
 const COL = "accountVouchers";
 const money = (v) => r2(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -45,7 +46,7 @@ const TILE_CSS = `
 export default function VouchersTab({
   lang = "en", shopId, user, profile, isOwner, canJournal = false, canDelete = false, canPrint = false, cur = "AED", toast, shopName = "",
   makeNo, leaveGuard = null, customers = [], vendors = [], banks = [],
-  onOpenReceipts, onOpenPayments, onOpenDebitNote, onOpenCreditNote, canSeeReceipts = false, canSeePayments = false, savedChart = null, savedGroups = null,
+  onOpenReceipts, onOpenPayments, onOpenDebitNote, onOpenCreditNote, canSeeReceipts = false, canSeePayments = false, savedChart = null, savedGroups = null, entryFormat = "drcr",
 }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
@@ -194,8 +195,11 @@ export default function VouchersTab({
 
   const voucherHtml = (r) => {
     const t = ACCOUNT_VOUCHER_TYPES[r.voucherType];
-    const cols = [{ label: "Account" }, { label: "Note" }, { label: `Debit (${cur})`, align: "right" }, { label: `Credit (${cur})`, align: "right" }];
-    const body = (r.lines || []).map((l) => [l.account, l.note || "", l.debit ? money(l.debit) : "", l.credit ? money(l.credit) : ""]);
+    // Options: To / By format names each line By (debit) or To (credit)
+    const toBy = entryFormat === "toby";
+    const vc = voucherColumns(entryFormat);
+    const cols = [{ label: "Account" }, { label: "Note" }, { label: `${vc.debit} (${cur})`, align: "right" }, { label: `${vc.credit} (${cur})`, align: "right" }];
+    const body = (r.lines || []).map((l) => [toBy ? `${voucherParticle(l, entryFormat)} ${l.account}`.trim() : l.account, l.note || "", l.debit ? money(l.debit) : "", l.credit ? money(l.credit) : ""]);
     const partyLine = [r.narration, r.refNo ? `Ref: ${r.refNo}` : "", r.status === "cancelled" ? "CANCELLED" : ""].filter(Boolean).join(" · ");
     return generateStatementHTML({
       shopName, title: t.printTitle, subtitle: `${r.voucherNo} · ${fmtDay(r.voucherDate)}`, partyLine,
@@ -309,15 +313,17 @@ export default function VouchersTab({
     <div style={{ overflowX: "auto" }}>
       <table className="vt-lines">
         <thead><tr>
+          {entryFormat === "toby" && <th style={{ width: 34 }} />}
           <th>{L("খাত (Account)", "Account")}</th>
-          <th style={{ width: 110 }}>Debit</th>
-          <th style={{ width: 110 }}>Credit</th>
+          <th style={{ width: 110 }}>{voucherColumns(entryFormat).debit}</th>
+          <th style={{ width: 110 }}>{voucherColumns(entryFormat).credit}</th>
           <th style={{ width: mobile ? 120 : 180 }}>{L("বিবরণ", "Note")}</th>
           {!readOnly && <th style={{ width: 30 }} />}
         </tr></thead>
         <tbody>
           {form.lines.map((l, i) => (
             <tr key={i}>
+              {entryFormat === "toby" && <td style={{ fontWeight: 800, textAlign: "center" }}>{voucherParticle(l, entryFormat)}</td>}
               <td><input className="pm-input"list="vt-accounts"disabled={readOnly} value={l.account} onChange={(e) => setLine(i, "account", e.target.value)} autoFocus={i === 0 && !mobile && !readOnly && !editRow} /></td>
               <td><input className="pm-input"inputMode="decimal"disabled={readOnly} value={l.debit} onChange={(e) => setLine(i, "debit", e.target.value)} style={{ textAlign: "right" }} /></td>
               <td><input className="pm-input"inputMode="decimal"disabled={readOnly} value={l.credit} onChange={(e) => setLine(i, "credit", e.target.value)} style={{ textAlign: "right" }} /></td>
@@ -327,6 +333,7 @@ export default function VouchersTab({
           ))}
         </tbody>
         <tfoot><tr>
+          {entryFormat === "toby" && <td />}
           <td>{!readOnly && <button type="button"className="pm-btn-secondary"onClick={() => setForm((f) => ({ ...f, lines: [...f.lines, emptyLine()] }))}>+ {L("লাইন", "Line")}</button>}</td>
           <td className="si-num si-strong">{money(drTotal)}</td>
           <td className="si-num si-strong">{money(crTotal)}</td>

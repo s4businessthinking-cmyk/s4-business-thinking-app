@@ -174,6 +174,9 @@ export function siUnitOptionsFor(prod, currentUnit) {
 
 import { SI_PAY, siIsSettledPay, siSettledPayLabel } from "./siPay.js";
 import { freeLinePriced, freePrintName } from "../shared/freeLine.js";
+import { shopOptionsOf } from "../settings/shopOptions.js";
+import { billLineNotes } from "../settings/optionRules.js";
+import { code128SvgMarkup } from "../product-master/code128.js";
 export { SI_PAY, siIsSettledPay, siSettledPayLabel };
 
 export const SI_STATUSES = {
@@ -350,7 +353,7 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
       const it = freePrintName(line);
       const { disc:d, vat:v, total:tot } = siCalcLine(it, effectiveTax);
       return {
-        sl:String(i+1), code:it.code||"", name:it.name||"", qty:String(it.qty??""), unit:it.unit||"", rate:siFmt2(it.unitPrice),
+        sl:String(i+1), code:it.code||"", name:[it.name||"", ...billLineNotes(it, invoice, shopOptionsOf(shop), { delivery:isDelivery, bn:isBn })].join(" - "), qty:String(it.qty??""), unit:it.unit||"", rate:siFmt2(it.unitPrice),
         disc:siN2(it.discountPerc)>0?`${it.discountPerc}%`:d>0?siFmt2(d):"", excl:siFmt2(siN2(it.unitPrice)*siN2(it.qty)-d),
         vatPerc:effectiveTax?`${siN2(it.vatPerc)}%`:"", vatAmt:effectiveTax?siFmt2(v):"", total:siFmt2(tot),
       };
@@ -412,12 +415,18 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const grandBg      = "#fff";
 
   const itemList = invoice.items || [];
+  const printOpts = shopOptionsOf(shop);
+  // Options: the bill number as a Code 128 barcode above the customer box
+  const billBarcodeHTML = printOpts.printBillBarcode && invoice.invoiceNo
+    ? `<div class="bill-barcode" style="text-align:right;margin:0 0 3px">${code128SvgMarkup(String(invoice.invoiceNo), { moduleWidth: 1, height: 24, fontSize: 0 })}</div>` : "";
   const renderItemRow = (line, i) => {
     const it = freePrintName(line);
     const { disc:d, vat:v, total:tot } = siCalcLine(it, effectiveTax);
     const codeParts = [dx?.hideCode ? "" : it.code, dx?.hideBrand ? "" : it.brand].filter(Boolean);
-    const codeHtml = showCode&&!invoice.hideCodeInPrint&&codeParts.length
-      ? ` <span style="font-size:9px;font-weight:400;color:#444">(${codeParts.join(" · ")})</span>` : "";
+    // Options: specification / delivery note no. / MRP under the item (settings/optionRules.js)
+    const notesHtml = dx?.hideRateAmount ? "" : billLineNotes(it, invoice, printOpts, { delivery:isDelivery, bn:isBn }).map((x) => `<div class="line-note" style="font-size:9px;font-weight:400;color:#444">${x}</div>`).join("");
+    const codeHtml = (showCode&&!invoice.hideCodeInPrint&&codeParts.length
+      ? ` <span style="font-size:9px;font-weight:400;color:#444">(${codeParts.join(" · ")})</span>` : "") + notesHtml;
     if (dx?.hideRateAmount) {
       return `<tr><td style="text-align:center">${i+1}</td><td><strong>${arP.name(it.name, it.nameAr)}</strong>${codeHtml}</td><td style="text-align:center">${it.qty} ${it.unit}</td></tr>`;
     }
@@ -486,7 +495,7 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const thankFooter = isSO?(isBn?"অর্ডারের জন্য ধন্যবাদ।":"Thank you for your order."):isQuote?(isBn?`এই কোটেশন ${invoice.validUntil||""} পর্যন্ত বৈধ। ধন্যবাদ।`:`This quotation is valid until ${invoice.validUntil||"—"}. Thank you.`):isDelivery?(isBn?"ডেলিভারি সম্পন্ন হলে এই চালানে স্বাক্ষর করুন।":"Please sign this challan upon delivery."):(isBn?"ব্যবসার জন্য ধন্যবাদ।":"Thank you for your business.");
 
   const hdrHTML = (pageNo, pageCount) => `<div class="sheet-top"><div class="hdr"><div class="shop-block"><div class="shop-name">${shop?.companyName||"Shop"}</div>${shopHeaderExtras(shop, { bn: isBn }).entityGroup}${shopHeaderExtras(shop).arabic}<div class="shop-sub">${[shop?.area,shop?.countryName].filter(Boolean).join(", ")||""}</div>${arP.on&&shop?.addressAr?`<div class="shop-sub shop-ar" dir="rtl" lang="ar">${shop.addressAr}</div>`:""}${shop?.mobile?`<div class="shop-sub">${shop.mobile}</div>`:""}${shopHeaderExtras(shop).details} ${isTax&&shop?.trnNumber?`<div class="shop-sub" style="font-weight:800;margin-top:3px">TRN: ${shop.trnNumber}${arP.on?` <span class="ar" dir="rtl" lang="ar">${"الرقم الضريبي"}</span>`:""}</div>`:""} ${isTax&&shop?.vatNumber?`<div class="shop-sub" style="font-weight:700">VAT: ${shop.vatNumber}</div>`:""}</div><div><div class="inv-title">${titleHtml}</div><div class="inv-no" style="font-size:14px;font-weight:800">${invoice.invoiceNo}</div><div class="inv-no">${invoice.invoiceDate}${timeText?`  ${timeText}`:""}</div>${userNameHTML?`<div class="inv-no">${userNameHTML}</div>`:""}${pageCount>1?`<div class="inv-no">${isBn?"পৃষ্ঠা":A("Page","page")} ${pageNo}/${pageCount}</div>`:""}</div></div>
-<div class="body"><div class="info-grid">${custHTML}${payInfoHTML}</div></div></div>`;
+<div class="body">${billBarcodeHTML}<div class="info-grid">${custHTML}${payInfoHTML}</div></div></div>`;
 
   const continuedBot = (pageNo, pageCount) => `<div class="sheet-bot"><div class="body">
 ${amountOptionsHTML?`<div class="totals-wrap"><div class="totals-left"><div class="words-box"><b>${isBn?"চলমান":"Continued"}:</b> ${isBn?`পৃষ্ঠা ${pageNo}/${pageCount} — মোট পরের পেজে`:`Page ${pageNo}/${pageCount} — totals on next page`}</div></div><div class="totals"><div class="totals-box">${amountOptionsHTML}<div class="totals-row"><span class="tl">${isBn?"সর্বমোট":"Grand Total"}</span><span class="tv">${isBn?"পরের পেজ":"Next page"}</span></div></div></div></div>`:""}

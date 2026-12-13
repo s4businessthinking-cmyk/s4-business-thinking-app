@@ -25,7 +25,8 @@ import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from 
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { belowCostAction, belowCostLines, stampSaleCosts } from "../reports/saleCost.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
-import { ownPayMode } from "../settings/optionRules.js";
+import { lineMrpOf, ownPayMode } from "../settings/optionRules.js";
+import { salesSpecs } from "../product-master/productSpecs.js";
 import { freeLinePriced, isFreeLine } from "../shared/freeLine.js";
 import { aboveMrpLines, belowReorderLines, duplicateProductLines } from "./billWarnings.js";
 
@@ -52,10 +53,18 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       const serialIssues = serialLineProblems(valid, products, { required: serialSettingsOf(shop).sales });
       if (serialIssues.length) { toast(serialProblemText(serialIssues, lang==="bn"), "err"); return null; }
     }
+    // Options: the MRP (typed on the line, else the product's) and the product specification are kept on the line for the print
+    const lineOpts = shopOptionsOf(shop);
+    const lineExtras = (it) => {
+      const prod = siFindProduct(it.productId);
+      const mrp = lineOpts.printMrpOnBill || lineOpts.allowMrpEdit ? lineMrpOf(lineOpts.allowMrpEdit ? it : null, prod) : 0;
+      const spec = lineOpts.printSpecOnBill ? salesSpecs(prod) : "";
+      return { ...(mrp > 0 ? { mrp } : {}), ...(spec ? { spec } : {}) };
+    };
     const builtLines=valid.map(it=>{
       const item = isDelivery ? siDeliveryLines([it])[0] : it;
       const { disc, vat, total }=siCalcLine(item, effectiveIsTax);
-      return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:siN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(siFindProduct(it.productId), it.unit), unitPrice:siN2(it.unitPrice), ...(isFreeLine(it)?{ free:true }:{}), discountPerc:isDelivery?0:siN2(it.discountPerc), discountFlat:isDelivery||siN2(it.discountPerc)>0?0:siN2(it.discountFlat), discountAmt:parseFloat(siFmt2(disc)), vatPerc:effectiveIsTax?siN2(it.vatPerc):0, vatAmt:parseFloat(siFmt2(vat)), lineTotal:parseFloat(siFmt2(total)), ...(it.batchNo?{ batchNo:it.batchNo }:{}), ...(splitSerials(it.serialNo).length?{ serialNo:splitSerials(it.serialNo).join(", ") }:{}), ...(it.isService&&!it.productId?{ isService:true }:{}), ...(String(siFindProduct(it.productId)?.arabicName||"").trim()?{ nameAr:String(siFindProduct(it.productId).arabicName).trim() }:{}) };
+      return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:siN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(siFindProduct(it.productId), it.unit), unitPrice:siN2(it.unitPrice), ...(isFreeLine(it)?{ free:true }:{}), discountPerc:isDelivery?0:siN2(it.discountPerc), discountFlat:isDelivery||siN2(it.discountPerc)>0?0:siN2(it.discountFlat), discountAmt:parseFloat(siFmt2(disc)), vatPerc:effectiveIsTax?siN2(it.vatPerc):0, vatAmt:parseFloat(siFmt2(vat)), lineTotal:parseFloat(siFmt2(total)), ...(it.batchNo?{ batchNo:it.batchNo }:{}), ...(splitSerials(it.serialNo).length?{ serialNo:splitSerials(it.serialNo).join(", ") }:{}), ...(it.isService&&!it.productId?{ isService:true }:{}), ...(String(siFindProduct(it.productId)?.arabicName||"").trim()?{ nameAr:String(siFindProduct(it.productId).arabicName).trim() }:{}), ...lineExtras(it) };
     });
     // invoices and delivery notes keep the cost the goods were sold at (reports/saleCost.js); an edit keeps the saved cost
     const priorForCost = editInvId ? invoices.find(inv=>inv.id===editInvId) : null;

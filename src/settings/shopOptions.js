@@ -1,7 +1,7 @@
 // Owner switches for behaviour the shop can turn on or off (Settings -> Options). Saved on the shop record as
 // shop.shopOptions; every switch defaults to how S4 worked before the switch existed, so nothing changes until the
 // owner changes it.
-import { ROUND_MODES, ROUND_STEPS, normalizePaymentModes } from "./optionRules.js";
+import { ROUND_MODES, ROUND_STEPS, VOUCHER_FORMATS, normalizePaymentModes } from "./optionRules.js";
 
 export const SHOP_OPTION_DEFAULTS = Object.freeze({
   // warn on the sales bill, quotation and sales order when a product is sold below its cost (reports/saleCost.js)
@@ -29,10 +29,24 @@ export const SHOP_OPTION_DEFAULTS = Object.freeze({
   paymentModes: [],
   // a purchase bill's added adjustment (freight, loading ...) is shared over its lines and counted in their cost
   freightToCost: false,
+  // journal entry table and print: Debit / Credit columns, or By / To beside each line (optionRules.js voucherParticle)
+  voucherEntryFormat: "drcr",
+  // the sales bill hides Lnd. Cost / Avg. Cost even from users allowed to see cost
+  hideCostInSales: false,
+  // MRP on the sales bill: shown while billing (was always on), typed per line, printed under the item
+  showMrpInSales: true,
+  allowMrpEdit: false,
+  printMrpOnBill: false,
+  // the product specification (Product Master, "Show in Sales") is saved on the line and printed under the item
+  printSpecOnBill: false,
+  // a bill made from a delivery note prints that note's number under every item
+  printDnNoOnLines: false,
+  // the bill number is also printed as a Code 128 barcode
+  printBillBarcode: false,
 });
 
 // switches that are a choice from a list, and the ones that are a list
-const CHOICES = { roundOffStep: ROUND_STEPS, roundOffMode: ROUND_MODES };
+const CHOICES = { roundOffStep: ROUND_STEPS, roundOffMode: ROUND_MODES, voucherEntryFormat: VOUCHER_FORMATS };
 const LISTS = { paymentModes: normalizePaymentModes };
 
 /** The shop's options with defaults filled in; unknown keys are dropped and values coerced to the default's type. */

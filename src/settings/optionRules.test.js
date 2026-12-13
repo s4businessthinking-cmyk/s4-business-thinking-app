@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
+import { START_NUMBER_KINDS, billLineNotes, lineMrpOf, nextNumberOf, startNumberPatch, voucherColumns, voucherParticle, exclFromIncl, inclFromExcl, landedShares, lineLandedNet, normalizePaymentModes, ownPayMode, payModeFromValue, payModeOptionValue, payModeValue, roundOffFor } from "./optionRules.js";
 import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
 import { averageCosts } from "../reports/averageCost.js";
 import { lastPurchaseCosts, unitCostsAt } from "../reports/stockValuation.js";
 import { lineNetCost } from "../inventory/lastPurchaseCost.js";
+import { aboveMrpLines } from "../sales-invoice/billWarnings.js";
 import { marginPatchKeepingPrice, pricingPatchFromLanding } from "../product-master/pricingFromLanding.js";
 
 test("round-off rule: nearest / up / down to the step; on the step is zero; default is the old whole-number rounding", () => {
@@ -89,4 +90,42 @@ test("last purchase price view: the newest bill up to the day; never bought fall
   assert.deepEqual(at("2026-12-05")[0], ["p1", 4]);
   // the books' own cost is not touched: the average of the two bills
   assert.equal(unitCostsAt("average", products, { purchaseInvoices }, { shopId: "s1" }).get("p1"), 5.5);
+});
+
+test("journal format: Dr / Cr by default, By (debit) / To (credit) in the To / By format", () => {
+  assert.deepEqual([voucherParticle({ debit: "10" }), voucherParticle({ credit: 5 }), voucherParticle({})], ["Dr", "Cr", ""]);
+  assert.deepEqual([voucherParticle({ debit: "10" }, "toby"), voucherParticle({ credit: 5 }, "toby"), voucherParticle({ debit: "" }, "toby")], ["By", "To", ""]);
+  assert.deepEqual([voucherColumns(), voucherColumns("toby")], [{ debit: "Debit", credit: "Credit" }, { debit: "By (Debit)", credit: "To (Credit)" }]);
+  assert.equal(shopOptionsOf({ shopOptions: { voucherEntryFormat: "TOBY" } }).voucherEntryFormat, "toby");
+  assert.equal(shopOptionsOf({ shopOptions: { voucherEntryFormat: "x" } }).voucherEntryFormat, "drcr");
+});
+
+test("starting numbers: saved as last serial = start - 1, only for a kind with no document; bad and unchanged input", () => {
+  const shop = { lastPISerial: 7 };
+  const si = START_NUMBER_KINDS.find((k) => k.key === "si"), pi = START_NUMBER_KINDS.find((k) => k.key === "pi");
+  assert.deepEqual([nextNumberOf(shop, si), nextNumberOf(shop, pi)], [1, 8]);
+  assert.deepEqual(startNumberPatch({ si: "1001", rct: " 500 ", qt: "" }, { si: 0, rct: 0 }, shop), { patch: { lastSISerial: 1000, lastReceiptSerial: 499 }, refused: [] });
+  // a kind that already has a document is refused; its own next number typed back is no change
+  assert.deepEqual(startNumberPatch({ pi: "100" }, { pi: 3 }, shop), { patch: {}, refused: [{ key: "pi", why: "used" }] });
+  assert.deepEqual(startNumberPatch({ pi: "8" }, { pi: 3 }, shop), { patch: {}, refused: [] });
+  assert.deepEqual(startNumberPatch({ si: "0", so: "12a", dn: "99999999" }, {}, shop).refused.map((r) => r.why), ["bad", "bad", "bad"]);
+  assert.equal(new Set(START_NUMBER_KINDS.map((k) => k.field)).size, 8);
+});
+
+test("bill line notes: specification, delivery note number and MRP print only with their switch", () => {
+  const it = { name: "Oil Filter", spec: "Thread: M20", mrp: 12.5 };
+  const inv = { deliveryNoteNo: "DN-0004" };
+  const all = { printSpecOnBill: true, printDnNoOnLines: true, printMrpOnBill: true };
+  assert.deepEqual(billLineNotes(it, inv, shopOptionsOf({})), []);
+  assert.deepEqual(billLineNotes(it, inv, all), ["Thread: M20", "DN: DN-0004", "MRP: 12.50"]);
+  assert.deepEqual(billLineNotes(it, inv, { printDnNoOnLines: true }, { delivery: true }), []);
+  assert.deepEqual(billLineNotes({ name: "x" }, {}, all), []);
+  // MRP kept on the line: the typed one, else the product's; the above-MRP warning follows the typed one
+  assert.deepEqual([lineMrpOf({ mrp: "15" }, { mrp: "12.5" }), lineMrpOf(null, { mrp: "12.5" }), lineMrpOf({}, {})], [15, 12.5, 0]);
+  const product = { id: "p1", mrp: "10", vatOnMrp: false };
+  const line = { productId: "p1", qty: 1, unit: "Pcs", unitFactor: 1, lineTotal: 12, vatAmt: 0 };
+  assert.equal(aboveMrpLines([line], () => product).length, 1);
+  assert.equal(aboveMrpLines([{ ...line, mrp: 15 }], () => product).length, 0);
+  const d = shopOptionsOf({});
+  assert.deepEqual([d.hideCostInSales, d.showMrpInSales, d.allowMrpEdit, d.printMrpOnBill, d.printSpecOnBill, d.printDnNoOnLines, d.printBillBarcode, d.voucherEntryFormat], [false, true, false, false, false, false, false, "drcr"]);
 });

@@ -107,7 +107,7 @@ export function createSiNumbering({ DOC_PREFIX, customers, editInvId, invoices, 
       partyAdvanceAmt: "",
       amountPaidBeforeAdvance: "",
     });
-    setSiLines((inv.items||[]).map(it=>({ id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`, productId:it.productId||null, name:it.name||"", code:it.code||"", brand:it.brand||"", qty:String(it.qty||""), unit:it.unit||"Pcs", unitPrice:String(it.unitPrice||""), serialNo:it.serialNo||"", discountPerc:String(it.discountPerc||"0"), discountFlat:siN2(it.discountFlat)>0?String(it.discountFlat):"", vatPerc:it.vatPerc!=null&&it.vatPerc!==""?String(it.vatPerc):"5", batchNo:it.batchNo||"", ...(it.isService?{ isService:true }:{}), ...(it.free===true?{ free:true }:{}) })));
+    setSiLines((inv.items||[]).map(it=>({ id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`, productId:it.productId||null, name:it.name||"", code:it.code||"", brand:it.brand||"", qty:String(it.qty||""), unit:it.unit||"Pcs", unitPrice:String(it.unitPrice||""), serialNo:it.serialNo||"", discountPerc:String(it.discountPerc||"0"), discountFlat:siN2(it.discountFlat)>0?String(it.discountFlat):"", vatPerc:it.vatPerc!=null&&it.vatPerc!==""?String(it.vatPerc):"5", batchNo:it.batchNo||"", ...(it.isService?{ isService:true }:{}), ...(it.free===true?{ free:true }:{}), ...(Number(it.mrp)>0?{ mrp:String(it.mrp) }:{}) })));
     setSiCurrent(siEmptyCurrent());
   };
   // viewOnly: load any saved document into the desktop form read-only (it shows Edit only where siCanEditDoc allows).

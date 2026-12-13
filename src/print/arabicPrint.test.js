@@ -91,3 +91,16 @@ test("the shop's own payment mode prints by its name and is saved as typed; with
   assert.match(html(en, { ...bill, paymentMethod: "card" }), />Card</);
   assert.equal(capsSavedText({ paymentModeName: "Tabby", customerName: "Al Noor" }).paymentModeName, "Tabby");
 });
+
+test("print options: barcode of the bill number, specification / DN number / MRP under the item - each only with its switch", () => {
+  const en = { ...shop, invoiceArabic: "en" };
+  const inv = { ...bill, deliveryNoteNo: "DN-0004", items: [{ ...bill.items[0], spec: "Thread: M20", mrp: 60 }] };
+  const plain = html(en, inv);
+  assert.doesNotMatch(plain, /bill-barcode|line-note/);
+  const on = html({ ...en, shopOptions: { printBillBarcode: true, printSpecOnBill: true, printDnNoOnLines: true, printMrpOnBill: true } }, inv);
+  assert.match(on, /class="bill-barcode"[^>]*><svg/);
+  assert.match(on, />Thread: M20<\/div>/);
+  assert.match(on, />DN: DN-0004<\/div>/);
+  assert.match(on, />MRP: 60\.00<\/div>/);
+  assert.doesNotMatch(html({ ...en, shopOptions: { printMrpOnBill: true } }, inv), /Thread|DN: DN|bill-barcode/);
+});

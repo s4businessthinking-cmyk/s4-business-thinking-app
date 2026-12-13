@@ -21,7 +21,8 @@ export function aboveMrpLines(lines, productOf) {
   (lines || []).forEach((it) => {
     if (!it?.productId || it.isService || isFreeLine(it)) return;
     const product = productOf ? productOf(it.productId) : null;
-    const mrp = n(product?.mrp);
+    // an MRP typed on the bill line (Options: MRP edit) stands for the product's
+    const mrp = n(it.mrp) > 0 ? n(it.mrp) : n(product?.mrp);
     const qty = itemBaseQty(it, product);
     if (!(mrp > 0) || !(qty > 0)) return;
     const price = (vatOnMrp(product) ? n(it.lineTotal) - n(it.vatAmt) : n(it.lineTotal)) / qty;

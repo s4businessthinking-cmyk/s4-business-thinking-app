@@ -33,6 +33,7 @@ import WarrantyClaimTab from "../returns/WarrantyClaimTab.jsx";
 import { UAE_BANKS } from "../cheque/chequeConfig.js";
 import VendorMasterScreen from "../vendor-master/VendorMasterScreen.jsx";
 import VouchersTab from "../vouchers/VouchersTab.jsx";
+import { shopOptionsOf } from "../settings/shopOptions.js";
 import { billLeaveGuard, nextPartyCode } from "../shared/appShared.jsx";
 import { runBillLeaveGuard } from "../utils/billHoldLeave.js";
 import { printPaymentVoucher } from "../sales-invoice/salesInvoiceShared.js";
@@ -484,7 +485,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="vouchers"&&(isOwner||canStaffVouchers)&&(
         <VouchersTab lang={lang} shopId={shopId} user={user} profile={profile} isOwner={isOwner}
           canJournal={isOwner||can("accountVouchers")} canDelete={isOwner||can("deleteVouchers")} canPrint={isOwner||can("printVouchers")} cur={t.cur||"AED"} toast={toast} shopName={localShop?.companyName||""}
-          makeNo={makeShopNo} leaveGuard={billLeaveGuard} customers={customers} vendors={vendors} banks={UAE_BANKS.map(b=>b.name)} savedChart={localShop?.chartOfAccounts} savedGroups={localShop?.coaGroups}
+          makeNo={makeShopNo} leaveGuard={billLeaveGuard} customers={customers} vendors={vendors} banks={UAE_BANKS.map(b=>b.name)} savedChart={localShop?.chartOfAccounts} savedGroups={localShop?.coaGroups} entryFormat={shopOptionsOf(localShop).voucherEntryFormat}
           onOpenReceipts={(isOwner||can("manageSales")) ? ()=>{ setTab("sales"); setSiVoucherReq(Date.now()); } : undefined}
           onOpenPayments={canStaffSupplierArea&&(isOwner||can("vendorPayments")) ? ()=>{ setTab("purchase"); setPiVoucherReq(Date.now()); } : undefined}
           onOpenDebitNote={(isOwner||can("manageReturns")) ? ()=>setTab("purchaseReturn") : undefined}

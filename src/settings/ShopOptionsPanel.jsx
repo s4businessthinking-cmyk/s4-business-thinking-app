@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { SHOP_OPTION_DEFAULTS, shopOptionsOf } from "./shopOptions.js";
-import { MAX_PAY_MODES, PAY_MODE_BASES, ROUND_MODES, ROUND_STEPS, normalizePaymentModes } from "./optionRules.js";
+import { MAX_PAY_MODES, PAY_MODE_BASES, ROUND_MODES, ROUND_STEPS, START_NUMBER_KINDS, VOUCHER_FORMATS, nextNumberOf, normalizePaymentModes, startNumberPatch } from "./optionRules.js";
+import { offlineList } from "../offline/offlineRepository";
 
 // Settings -> Options (owner only): the shop's on / off switches from shopOptions.js, each saved on the shop record.
 const OPTION_ROWS = [
@@ -45,6 +46,62 @@ const OPTION_ROWS = [
     en: "Your own payment modes",
     noteBn: "সেলস বিলের Pay Mode তালিকায় নিজের নাম যোগ করুন (যেমন Tabby, bKash, Careem Pay)। প্রতিটার জন্য বলুন টাকা কীভাবে আসে: নগদ, ব্যাংক না কার্ড - হিসাবে সেটা সেই খাতেই যায়, বিলে আর প্রিন্টে আপনার দেওয়া নাম দেখায়। সর্বোচ্চ ১২টা। মোড মুছলে আগের বিলে নাম থেকে যায়।",
     noteEn: "Add your own names to the sales bill's Pay Mode list (e.g. Tabby, bKash, Careem Pay). For each say how the money arrives: cash, bank or card - the books post it there, and the bill and its print show your name. At most 12. Removing a mode leaves the name on earlier bills.",
+  },
+  {
+    key: "voucherEntryFormat", type: "choice", choices: VOUCHER_FORMATS, choiceBn: { drcr: "Debit / Credit (Dr / Cr)", toby: "To / By" }, choiceEn: { drcr: "Debit / Credit (Dr / Cr)", toby: "To / By" },
+    bn: "ভাউচার এন্ট্রির ধরন: Cr / Dr না To / By",
+    en: "Voucher entry format: Cr / Dr or To / By",
+    noteBn: "জার্নাল ভাউচারের এন্ট্রি টেবিল আর প্রিন্টে কলামের নাম। To / By বাছলে প্রতিটা লাইনের পাশে By (ডেবিট) বা To (ক্রেডিট) দেখায় আর কলাম হয় 'By (Debit)' / 'To (Credit)'। হিসাব একই থাকে, শুধু দেখানোর ধরন বদলায়।",
+    noteEn: "Column names of the journal voucher entry table and its print. With To / By every line shows By (debit) or To (credit) beside it and the columns read 'By (Debit)' / 'To (Credit)'. The posting is the same; only the wording changes.",
+  },
+  {
+    key: "hideCostInSales",
+    bn: "সেলস বিলে Landing / Average cost লুকানো থাকবে",
+    en: "Hide landing / average cost on the sales bill",
+    noteBn: "চালু করলে সেলস বিলের প্রোডাক্ট তথ্যের লাইনে Lnd. Cost আর Avg. Cost কাউকেই দেখায় না (মালিকসহ) - কাস্টমারের সামনে স্ক্রিন থাকলে কাজে লাগে। বন্ধ থাকলে (আগের মতো) খরচ দেখার অনুমতি থাকা ইউজার দেখে। ডেস্কটপ বিল ফর্মে খাটে।",
+    noteEn: "On: the product info line of the sales bill shows Lnd. Cost and Avg. Cost to nobody (the owner included) - useful when the customer can see the screen. Off (as before): users allowed to see cost see them. Applies to the desktop bill form.",
+  },
+  {
+    key: "showMrpInSales",
+    bn: "সেলস বিলে MRP দেখাবে",
+    en: "Show MRP on the sales bill screen",
+    noteBn: "চালু থাকলে (আগের মতো) সেলস বিলের প্রোডাক্ট তথ্যে আর লাইনের টেবিলে MRP দেখায়। বন্ধ করলে দুটোই লুকায় (নিচের 'MRP বদলানো' চালু থাকলে কলামটা থাকে)।",
+    noteEn: "On (as before): the sales bill shows MRP in the product info line and in the lines table. Off: both are hidden (the column stays when 'MRP edit' below is on).",
+  },
+  {
+    key: "allowMrpEdit",
+    bn: "সেলস বিলে লাইনের MRP বদলানো যাবে",
+    en: "Allow MRP edit on a sales bill line",
+    noteBn: "চালু করলে লাইনের টেবিলের MRP ঘরে লেখা যায়। লেখা MRP শুধু ওই বিলের লাইনে সেভ হয় - প্রোডাক্ট মাস্টার বদলায় না; 'MRP-র বেশি দাম' সতর্কতা আর প্রিন্ট ওই MRP ধরে।",
+    noteEn: "On: the MRP cell of the lines table can be typed in. The typed MRP is saved on that bill line only - Product Master is not changed; the 'price above MRP' warning and the print use it.",
+  },
+  {
+    key: "printMrpOnBill",
+    bn: "বিলের প্রিন্টে MRP ছাপা হবে",
+    en: "Print MRP on the sales bill",
+    noteBn: "চালু করলে সেভের সময় লাইনে MRP রাখা হয় আর প্রিন্টে আইটেমের নামের নিচে 'MRP: ...' ছাপা হয়। সুইচ চালু অবস্থায় সেভ করা বিলে খাটে।",
+    noteEn: "On: the MRP is kept on the line when the bill is saved and printed under the item name as 'MRP: ...'. Applies to bills saved while the switch is on.",
+  },
+  {
+    key: "printSpecOnBill",
+    bn: "বিলের প্রিন্টে প্রোডাক্ট স্পেসিফিকেশন ছাপা হবে",
+    en: "Print the product specification on the bill",
+    noteBn: "বন্ধ থাকলে (আগের মতো) স্পেসিফিকেশন বিলে ছাপা হয় না। চালু করলে প্রোডাক্ট মাস্টারে 'Show in Sales' টিক দেওয়া প্রোডাক্টের স্পেসিফিকেশন সেভের সময় লাইনে রাখা হয় আর নামের নিচে ছাপা হয়। আবার বন্ধ করলে পুরোনো বিলেও ছাপা বন্ধ হয়।",
+    noteEn: "Off (as before): the specification is not printed on the bill. On: for products ticked 'Show in Sales' in Product Master the specification is kept on the line at save and printed under the name. Switching it off again stops the print on old bills too.",
+  },
+  {
+    key: "printDnNoOnLines",
+    bn: "বিলের লাইনে ডেলিভারি নোট নম্বর ছাপা হবে",
+    en: "Print delivery note numbers on bill lines",
+    noteBn: "চালু করলে ডেলিভারি নোট থেকে বানানো সেলস ইনভয়েসের প্রিন্টে প্রতিটা আইটেমের নিচে 'DN: নম্বর' ছাপা হয়। বন্ধ থাকলে (আগের মতো) নম্বরটা শুধু বিলের উপরের তথ্যে থাকে।",
+    noteEn: "On: a sales invoice made from a delivery note prints 'DN: number' under every item. Off (as before): the number shows only in the bill's header details.",
+  },
+  {
+    key: "printBillBarcode",
+    bn: "বিল নম্বর বারকোড হিসেবে ছাপা হবে",
+    en: "Print the bill number as a barcode",
+    noteBn: "চালু করলে সেলস বিলের প্রিন্টে (স্ট্যান্ডার্ড ডিজাইন) কাস্টমার তথ্যের উপরে বিল নম্বরের Code 128 বারকোড ছাপা হয় - স্ক্যান করে বিল খোঁজা যায়। নিজের বানানো প্রিন্ট লেআউটে ছাপা হয় না।",
+    noteEn: "On: the sales bill print (standard design) carries the bill number as a Code 128 barcode above the customer box - scan it to find the bill. Not printed on a custom print layout.",
   },
   {
     key: "warnAboveMrp",
@@ -97,7 +154,74 @@ const OPTION_ROWS = [
   },
 ];
 
-export default function ShopOptionsPanel({ lang = "bn", th, s, shop, onSave, toast }) {
+// Starting numbers: each kind's next number, changeable only while the shop has no document of that kind.
+function StartNumbersCard({ L, th, s, shop, shopId, onSaveStartNumbers, toast }) {
+  const [counts, setCounts] = useState(null);
+  const [typed, setTyped] = useState({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const out = {};
+      for (const k of START_NUMBER_KINDS) {
+        const res = await offlineList(k.collection).catch(() => null);
+        out[k.key] = (res?.records || []).filter((r) => !shopId || !r?.data?.shopId || r.data.shopId === shopId).length;
+      }
+      if (live) setCounts(out);
+    })();
+    return () => { live = false; };
+  }, [shopId]);
+  const result = counts ? startNumberPatch(typed, counts, shop) : { patch: {}, refused: [] };
+  const changes = Object.keys(result.patch).length;
+  const save = async () => {
+    if (!changes || result.refused.length) return;
+    setBusy(true);
+    try {
+      await onSaveStartNumbers(result.patch);
+      setTyped({});
+      toast?.(L("শুরুর নম্বর সেভ হয়েছে", "Starting numbers saved"));
+    } catch (e) {
+      toast?.(e?.message || String(e), "err");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const box = { width: 110, padding: "6px 8px", borderRadius: 6, border: `1px solid ${th.borderMid}`, background: th.bgInp, color: th.txtPrimary, fontSize: 13, textAlign: "right" };
+  return (
+    <div style={{ ...s.card, marginBottom: 12 }}>
+      <span style={{ display: "block", fontSize: 14, fontWeight: 700, color: th.txtPrimary }}>{L("ভাউচার / বিলের শুরুর নম্বর", "Starting voucher numbers")}</span>
+      <span style={{ display: "block", fontSize: 12, color: "#71717a", marginTop: 4, lineHeight: 1.5 }}>
+        {L("প্রতিটা ধরনের প্রথম ডকুমেন্ট কোন নম্বর থেকে শুরু হবে। শুধু সেই ধরনের কোনো ডকুমেন্ট বানানোর আগে বদলানো যায়; একটা হয়ে গেলে ঘরটা বন্ধ হয়ে যায়। ডিফল্ট ১, আগের মতো।",
+          "The number the first document of each kind starts from. It can be changed only before any document of that kind exists; after the first one the box is closed. Default 1, as before.")}
+      </span>
+      <div style={{ marginTop: 8, display: "grid", gap: 6 }}>
+        {START_NUMBER_KINDS.map((k) => {
+          const used = counts ? counts[k.key] : null;
+          const bad = result.refused.find((r) => r.key === k.key);
+          return (
+            <div key={k.key} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ flex: "0 0 170px", fontSize: 13, color: th.txtPrimary }}>{L(k.bn, k.en)} ({k.prefix})</span>
+              <input aria-label={`${k.en} starting number`} inputMode="numeric" style={box} disabled={busy || used == null || used > 0}
+                placeholder={String(nextNumberOf(shop, k))} value={typed[k.key] ?? ""} onChange={(e) => setTyped((t) => ({ ...t, [k.key]: e.target.value }))} />
+              <span style={{ fontSize: 11, color: bad ? "#b91c1c" : "#71717a" }}>
+                {used == null ? "…" : used > 0 ? L(`${used}টি ডকুমেন্ট আছে - বদলানো যাবে না; পরের নম্বর ${nextNumberOf(shop, k)}`, `${used} document(s) exist - cannot be changed; next number ${nextNumberOf(shop, k)}`)
+                  : bad ? L("১ থেকে ৯৯৯৯৯৯৯-এর মধ্যে পূর্ণ সংখ্যা দিন", "Enter a whole number from 1 to 9999999")
+                  : L(`পরের নম্বর ${nextNumberOf(shop, k)}`, `Next number ${nextNumberOf(shop, k)}`)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      <div style={{ marginTop: 8 }}>
+        <button type="button" style={{ ...s.addCoBtn, opacity: busy || !changes || result.refused.length ? 0.6 : 1 }} disabled={busy || !changes || result.refused.length > 0} onClick={save}>
+          {busy ? L("সেভ হচ্ছে…", "Saving…") : L("শুরুর নম্বর সেভ করুন", "Save starting numbers")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function ShopOptionsPanel({ lang = "bn", th, s, shop, shopId, onSave, onSaveStartNumbers, toast }) {
   const L = (bn, en) => (lang === "bn" ? bn : en);
   const saved = shopOptionsOf(shop);
   const [draft, setDraft] = useState(saved);
@@ -166,6 +290,7 @@ export default function ShopOptionsPanel({ lang = "bn", th, s, shop, onSave, toa
           </label>
         </div>
       )))}
+      {onSaveStartNumbers && <StartNumbersCard L={L} th={th} s={s} shop={shop} shopId={shopId} onSaveStartNumbers={onSaveStartNumbers} toast={toast} />}
       <div style={{ display: "flex", gap: 8 }}>
         <button type="button" style={{ ...s.sendBtn, opacity: busy || !dirty ? 0.6 : 1 }} disabled={busy || !dirty} onClick={save}>{busy ? L("সেভ হচ্ছে…", "Saving…") : L("সেভ করুন", "Save")}</button>
         {dirty && <button type="button" style={s.addCoBtn} disabled={busy} onClick={() => setDraft(saved)}>{L("বাতিল", "Discard")}</button>}

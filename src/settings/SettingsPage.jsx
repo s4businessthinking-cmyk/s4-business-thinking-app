@@ -14,6 +14,7 @@ import { SI_PAY } from "../sales-invoice/salesInvoiceShared.js";
 import PeriodLockPanel from "../accounts/PeriodLockPanel.jsx";
 import ShopOptionsPanel from "./ShopOptionsPanel.jsx";
 import { shopOptionsOf } from "./shopOptions.js";
+import { logAudit } from "../utils/auditLog.js";
 import { saveShopRecord } from "../offline/shopService";
 import UserGroupsPanel from "../team/UserGroupsPanel.jsx";
 import BackupPanel from "../backup/BackupPanel.jsx";
@@ -438,7 +439,12 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
           )}
 
           {stPage==="options"&&isOwner&&localShop&&(
-            <ShopOptionsPanel lang={lang} th={th} s={s} shop={localShop} toast={toast}
+            <ShopOptionsPanel lang={lang} th={th} s={s} shop={localShop} shopId={shopId} toast={toast}
+              onSaveStartNumbers={async (patch)=>{
+                const updated = await saveShopRecord(shopId, patch, { ownerUid: user?.uid, profile, user });
+                setLocalShop(prev=>mergeShopRecord(prev, updated || patch));
+                logAudit({ shopId, user, profile, action: "edit", collection: "shops", docId: shopId, docNo: "Starting numbers", note: `Starting numbers: ${Object.entries(patch).map(([k, v]) => `${k} next ${Number(v) + 1}`).join(", ")}` });
+              }}
               onSave={async (next)=>{
                 const updated = await saveShopRecord(shopId, { shopOptions: next }, { ownerUid: user?.uid, profile, user });
                 setLocalShop(prev=>mergeShopRecord(prev, updated || { shopOptions: next }));
