@@ -93,7 +93,7 @@ export function SiItemsTable({ items, lang, isTax, showDisc=true, onEdit, onDele
               <tr key={it.id||i} className={active?"is-editing":""}>
                 <td className="si-center si-strong"style={{ verticalAlign:"top" }}>{i+1}</td>
                 <td className="si-wrap">
-                  <div className="si-strong">{it.name}{it.batchNo&&<span style={{ marginLeft:6, fontSize:11, color:"#7c3aed" }}>[{it.batchNo}]</span>}</div>
+                  <div className="si-strong">{it.name}{it.free===true&&<span style={{ marginLeft:6, fontSize:11, fontWeight:800, color:"#15803d" }}>{lang==="bn"?"[ফ্রি]":"[FREE]"}</span>}{it.batchNo&&<span style={{ marginLeft:6, fontSize:11, color:"#7c3aed" }}>[{it.batchNo}]</span>}</div>
                   {(it.code||it.brand)&&<div className="si-muted">{[it.code,it.brand].filter(Boolean).join(" · ")}</div>}
                   {((showDisc&&disc>0)||(isTax&&siN2(it.vatPerc)>0))&&(
                     <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>

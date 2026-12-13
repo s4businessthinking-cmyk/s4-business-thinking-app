@@ -22,6 +22,7 @@ import { invoiceAfterAdvanceShortfall, partyReturnCredit, planApplyReturnCreditT
 import { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
 import { findPiDuplicates, piDuplicateHeaderKey, piSaveDuplicate } from "./piDuplicate.js";
 import { creditControlCheck } from "../shared/creditControl.js";
+import { freeLinePriced, isFreeLine } from "../shared/freeLine.js";
 
 function unmatchedPurchaseNames(items) {
   return (items || []).filter((it) => !it?.productId && !it?.isService && String(it?.name || "").trim()).map((it) => it.name.trim());
@@ -46,7 +47,8 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     if (status==="draft" && priorInv?.status && priorInv.status!=="draft") {
       toast(lang==="bn"?"সেভ করা বিলকে আবার Draft করা যাবে না":"A saved invoice cannot be turned back into a draft","err"); return null;
     }
-    const valid=piLines.filter(it=>it.name.trim());
+    // a free line saves at cost 0 with no discount or VAT (shared/freeLine.js)
+    const valid=piLines.filter(it=>it.name.trim()).map((it)=>freeLinePriced(it, "purchase"));
     if (!valid.length){ toast(t.pi_errItems,"err"); return null; }
     for (const it of valid){
       if (!it.name.trim()){ toast(t.pi_errName,"err"); return null; }
@@ -65,7 +67,7 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     const rate = rateOf(piForm, piBaseCur);
     if (foreign && !(rate > 0)) { toast(lang==="bn"?` ${piForm.currency} থেকে ${piBaseCur}-এর রেট (Exchange Rate) দিন`:`Enter the exchange rate from ${piForm.currency} to ${piBaseCur}`,"err"); return null; }
     const baseLines = valid.map(it=>lineToBase(it, rate));
-    const builtItems=baseLines.map((it,idx)=>{ const { disc, tax, total }=piCalcLine(it); return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:piN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(it.productId ? products.find(p=>p.id===it.productId) : null, it.unit), unitCost:piN2(it.unitCost), discountPerc:piN2(it.discountPerc), ...(piN2(it.discountFlat)>0?{ discountFlat:piN2(it.discountFlat) }:{}), discountAmt:parseFloat(piFmt2(disc)), taxPerc:piN2(it.taxPerc), taxAmt:parseFloat(piFmt2(tax)), lineTotal:parseFloat(piFmt2(total)), salePrice:piN2(it.salePrice)||null,
+    const builtItems=baseLines.map((it,idx)=>{ const { disc, tax, total }=piCalcLine(it); return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:piN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(it.productId ? products.find(p=>p.id===it.productId) : null, it.unit), unitCost:piN2(it.unitCost), ...(isFreeLine(it)?{ free:true }:{}), discountPerc:piN2(it.discountPerc), ...(piN2(it.discountFlat)>0?{ discountFlat:piN2(it.discountFlat) }:{}), discountAmt:parseFloat(piFmt2(disc)), taxPerc:piN2(it.taxPerc), taxAmt:parseFloat(piFmt2(tax)), lineTotal:parseFloat(piFmt2(total)), salePrice:piN2(it.salePrice)||null,
       ...(foreign?{ fcUnitCost:piN2(valid[idx].unitCost), ...(piN2(valid[idx].discountFlat)>0?{ fcDiscountFlat:piN2(valid[idx].discountFlat) }:{}) }:{}), ...(it.batchNo?{ batchNo:it.batchNo, batchReasons:it.batchReasons||[], ...(it.expiryDate?{ expiryDate:String(it.expiryDate).slice(0,10) }:{}) }:{}), ...(splitSerials(it.serialNo).length?{ serialNo:splitSerials(it.serialNo).join(", ") }:{}) }; });
     // Adjustment (+/-) is typed in the bill's currency, like the lines
     const adjFc = piN2(piForm.adjustment);
@@ -335,7 +337,8 @@ export function createPiInvoiceActions({ billReturns, bumpShopPiSerial, can, can
     const nowIso = new Date().toISOString();
     const billDay = String(payload.invoiceDate || nowIso).slice(0, 10);
     for (const it of payload.items || []) {
-      if (!it.productId) continue;
+      // goods received free say nothing about the product's cost, supplier or price
+      if (!it.productId || isFreeLine(it)) continue;
       try {
         const rec = await offlineGetById("products", it.productId).catch(() => null);
         const prod = rec?.data || products.find(p => p.id === it.productId);

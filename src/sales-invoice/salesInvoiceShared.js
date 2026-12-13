@@ -173,6 +173,7 @@ export function siUnitOptionsFor(prod, currentUnit) {
 }
 
 import { SI_PAY, siIsSettledPay, siSettledPayLabel } from "./siPay.js";
+import { freeLinePriced, freePrintName } from "../shared/freeLine.js";
 export { SI_PAY, siIsSettledPay, siSettledPayLabel };
 
 export const SI_STATUSES = {
@@ -189,8 +190,9 @@ export const siFmt2 = (n) => siR2(n).toFixed(2);
 
 export const siN2   = (v) => parseFloat(v)||0;
 
-// A line discount is either Dis% or a flat Dis Amt; a percentage wins when both are set.
-export function siCalcLine(it, isTax=true) {
+// A line discount is either Dis% or a flat Dis Amt; a percentage wins when both are set. A free line is priced at 0.
+export function siCalcLine(line, isTax=true) {
+  const it = freeLinePriced(line);
   const qty=siN2(it.qty), price=siN2(it.unitPrice), dp=Math.min(Math.max(siN2(it.discountPerc),0),100);
   const vp = isTax ? siN2(it.vatPerc) : 0; // Regular invoice: no VAT
   const gross=qty*price;
@@ -343,7 +345,8 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const design = opts.design || loadPrintDesign();
   const layout = design.layout.invoice;
   if (!opts.noLayout && layoutAppliesTo(layout, invoice)) {
-    const items = (invoice.items||[]).map((it,i)=>{
+    const items = (invoice.items||[]).map((line,i)=>{
+      const it = freePrintName(line);
       const { disc:d, vat:v, total:tot } = siCalcLine(it, effectiveTax);
       return {
         sl:String(i+1), code:it.code||"", name:it.name||"", qty:String(it.qty??""), unit:it.unit||"", rate:siFmt2(it.unitPrice),
@@ -408,7 +411,8 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const grandBg      = "#fff";
 
   const itemList = invoice.items || [];
-  const renderItemRow = (it, i) => {
+  const renderItemRow = (line, i) => {
+    const it = freePrintName(line);
     const { disc:d, vat:v, total:tot } = siCalcLine(it, effectiveTax);
     const codeParts = [dx?.hideCode ? "" : it.code, dx?.hideBrand ? "" : it.brand].filter(Boolean);
     const codeHtml = showCode&&!invoice.hideCodeInPrint&&codeParts.length

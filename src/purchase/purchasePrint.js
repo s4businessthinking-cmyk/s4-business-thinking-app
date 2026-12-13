@@ -3,6 +3,7 @@ import { paperHeightMm, printWithSettings } from "../print/printSettings.js";
 import { piFmt2, piN2 } from "../shared/appShared.jsx";
 import { paginateInvoiceItems } from "../sales-invoice/salesInvoiceShared.js";
 import { PI_PAY_METHODS } from "./purchaseShared.js";
+import { freePrintName } from "../shared/freeLine.js";
 
 // ─── PURCHASE INVOICE (vendor bill) — PRINTABLE HTML, same look as the Sales Invoice, full-page A4 ───
 export function generatePurchaseInvoiceHTML(invoice, shop, lang, opts = {}) {
@@ -21,7 +22,8 @@ export function generatePurchaseInvoiceHTML(invoice, shop, lang, opts = {}) {
   const theadText = "#111";
   const grandBg = "#111";
 
-  const renderRow = (it, i) => {
+  const renderRow = (line, i) => {
+    const it = freePrintName(line);
     const codeHtml = (it.code || it.brand)
       ? ` <span style="font-size:9px;font-weight:400">(${[it.code, it.brand].filter(Boolean).join(" · ")})</span>`
       : "";

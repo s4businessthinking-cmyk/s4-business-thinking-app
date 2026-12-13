@@ -4,6 +4,7 @@ import { nextPartyCode } from "../shared/appShared.jsx";
 import { normCustomerType, siEmptyLine, siResolveRate } from "./siHelpers.js";
 import { offlineCreate } from "../offline/offlineRepository";
 import { siN2, siProductRateRows } from "./salesInvoiceShared.js";
+import { isFreeLine } from "../shared/freeLine.js";
 
 export function createSiLineActions({ canManageCustomers, customers, isDN, isQuote, kind, lang, onCustomerCreated, products, setShowCustPicker, setSiBatchAsk, setSiCurrent, setSiEditLineId, setSiForm, setSiLines, shopId, siCurrent, siEditLineId, siEmptyCurrent, siForm, siLines, siNameRef, siCodeRef, siQtyRef, t, toast, user }) {
   const siUpd=(k,v)=>setSiForm(p=>(k && typeof k==="object" && v===undefined ? { ...p, ...k } : { ...p, [k]:v }));
@@ -15,6 +16,8 @@ export function createSiLineActions({ canManageCustomers, customers, isDN, isQuo
     const prod = siFindProduct(item.productId);
     if (!prod) return { ...item, unit };
     const rate = siResolveRate(prod, unit, customerType);
+    // a free line stays at 0 whatever the unit or customer type
+    if (isFreeLine(item)) return { ...item, unit, name: item.name };
     const autoNames = new Set([prod.name, ...siProductRateRows(prod).map(r=>String(r.altName||"").trim())].filter(Boolean));
     let nextPrice = String(rate.unitPrice || item.unitPrice || "");
     let nextName = autoNames.has(item.name) ? rate.name : item.name;

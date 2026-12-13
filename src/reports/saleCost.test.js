@@ -113,3 +113,15 @@ test("shopOptionsOf: defaults keep today's behaviour; saved values are read and 
   assert.equal(shopOptionsOf({ shopOptions: { warnBelowCost: "TRUE", stray: 1 } }).warnBelowCost, false);
   assert.equal("stray" in shopOptionsOf({ shopOptions: { stray: 1 } }), false);
 });
+
+test("F10: a free line is not 'sold below cost' and still carries its cost for the margin", () => {
+  const products = [{ id: "p1", name: "Filter", code: "F-1", averageCost: 4 }];
+  const byId = (id) => products.find((p) => p.id === id);
+  const free = { productId: "p1", name: "Filter", qty: 2, unitPrice: 0, lineTotal: 0, vatAmt: 0, free: true };
+  const paid = { productId: "p1", name: "Filter", qty: 1, unitPrice: 3, lineTotal: 3, vatAmt: 0 };
+  assert.deepEqual(belowCostLines([free], byId), []);
+  assert.deepEqual(belowCostLines([free, paid], byId).map((x) => x.price), [3]);
+  const stamped = stampSaleCosts([free], byId);
+  assert.equal(stamped[0].costAtSale, 4);
+  assert.deepEqual(lineCostOf(stamped[0], byId("p1")).cost, 8);
+});

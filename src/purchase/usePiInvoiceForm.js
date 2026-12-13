@@ -148,7 +148,7 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
       adjustment:piN2(inv.adjustment)?(fxRate!==1?String(inv.fcAdjustment ?? fxBack(inv.adjustment)):String(inv.adjustment)):"", adjustmentReasonId:inv.adjustmentReasonId||"", adjustmentReason:inv.adjustmentReason||"",
       // Do not pre-check advance: leftover avail is only unspent refund; prior advanceApplied is kept on save.
       applyPartyAdvance:false, partyAdvanceAmt:"", amountPaidBeforeAdvance:"" });
-    setPiLines((inv.items||[]).map(it=>({ id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`, productId:it.productId||null, name:it.name||"", code:it.code||"", brand:it.brand||"", qty:String(it.qty||""), unit:it.unit||"Pcs", unitCost:fxRate!==1?String(it.fcUnitCost ?? fxBack(it.unitCost)):String(it.unitCost||""), discountPerc:String(it.discountPerc??"0"), discountFlat:it.discountFlat?(fxRate!==1?String(it.fcDiscountFlat ?? fxBack(it.discountFlat)):String(it.discountFlat)):"", taxPerc:String(it.taxPerc??"5"), salePrice:String(it.salePrice||""), serialNo:it.serialNo||"", ...(it.batchNo?{ batchNo:it.batchNo, batchReasons:it.batchReasons||[], expiryDate:it.expiryDate||"" }:{}) })));
+    setPiLines((inv.items||[]).map(it=>({ id:`${Date.now()}-${Math.random().toString(36).slice(2,8)}`, productId:it.productId||null, name:it.name||"", code:it.code||"", brand:it.brand||"", qty:String(it.qty||""), unit:it.unit||"Pcs", unitCost:fxRate!==1?String(it.fcUnitCost ?? fxBack(it.unitCost)):String(it.unitCost||""), discountPerc:String(it.discountPerc??"0"), discountFlat:it.discountFlat?(fxRate!==1?String(it.fcDiscountFlat ?? fxBack(it.discountFlat)):String(it.discountFlat)):"", taxPerc:String(it.taxPerc??"5"), salePrice:String(it.salePrice||""), serialNo:it.serialNo||"", ...(it.free===true?{ free:true }:{}), ...(it.batchNo?{ batchNo:it.batchNo, batchReasons:it.batchReasons||[], expiryDate:it.expiryDate||"" }:{}) })));
     setPiCurrent(piEmptyCurrent());
     clearPiSuspended(shopId);
     setPiSuspendedResume(false);
@@ -207,7 +207,7 @@ export function usePiInvoiceForm({ canManagePurchase, canViewAllPurchase = false
 
   // ── Load a confirmed item into the entry row for editing; it stays in the bill until Add updates it ──
   const piEditLine = (item) => {
-    setPiCurrent({ productId:item.productId||null, name:item.name||"", code:item.code||"", brand:item.brand||"", qty:String(item.qty||""), unit:item.unit||"Pcs", unitCost:String(item.unitCost||""), discountPerc:String(item.discountPerc??"0"), discountFlat:String(item.discountFlat||""), taxPerc:String(item.taxPerc??"5"), salePrice:String(item.salePrice||""), ...(item.batchNo?{ batchNo:item.batchNo, batchReasons:item.batchReasons||[] }:{}) });
+    setPiCurrent({ productId:item.productId||null, name:item.name||"", code:item.code||"", brand:item.brand||"", qty:String(item.qty||""), unit:item.unit||"Pcs", unitCost:String(item.unitCost||""), discountPerc:String(item.discountPerc??"0"), discountFlat:String(item.discountFlat||""), taxPerc:String(item.taxPerc??"5"), salePrice:String(item.salePrice||""), ...(item.free===true?{ free:true }:{}), ...(item.batchNo?{ batchNo:item.batchNo, batchReasons:item.batchReasons||[] }:{}) });
     setPiEditLineId(item.id);
     setTimeout(()=>piNameRef.current?.focus(), 80);
   };

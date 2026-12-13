@@ -29,6 +29,7 @@ import { isInvoiceBankPayMethod } from "../ledger/invoiceBankPay.js";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
 import { runDesktopBillShortcuts } from "../utils/desktopFormShortcuts.js";
 import { customerProductHistory } from "../reports/customerHistory.js";
+import { withFree } from "../shared/freeLine.js";
 import {
   docActionBar,
   docEntryGrid,
@@ -722,33 +723,42 @@ export default function SalesInvoiceDesktopForm({
           </div>
           <div>
             <div style={lbl}>Rate [Excl]</div>
-            <input ref={rateRef} style={inp({ textAlign: "right" })} inputMode="decimal"value={current.unitPrice}
+            <input ref={rateRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true} value={current.free === true ? "0" : current.unitPrice}
               onChange={(e) => setCurrent((p) => ({ ...p, unitPrice: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, isDelivery ? null : !canDiscount ? (isTax ? vatRef : null) : disPRef)} />
           </div>
           <div>
             <div style={lbl}>Dis %</div>
-            <input ref={disPRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={isDelivery || !canDiscount} value={isDelivery ? "" : current.discountPerc}
+            <input ref={disPRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={isDelivery || !canDiscount || current.free === true} value={isDelivery ? "" : current.discountPerc}
               onChange={(e) => setCurrent((p) => ({ ...p, discountPerc: e.target.value, ...(siN2(e.target.value) > 0 ? { discountFlat: "" } : {}) }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, disARef)} />
           </div>
           <div>
             <div style={lbl}>Dis Amt</div>
-            <input ref={disARef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={isDelivery || !canDiscount} value={isDelivery ? "" : current.discountFlat}
+            <input ref={disARef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={isDelivery || !canDiscount || current.free === true} value={isDelivery ? "" : current.discountFlat}
               onChange={(e) => setCurrent((p) => ({ ...p, discountFlat: e.target.value, ...(siN2(e.target.value) > 0 ? { discountPerc: "0" } : {}) }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, isTax ? vatRef : null)} />
           </div>
           <div>
             <div style={lbl}>VAT %</div>
-            <input ref={vatRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={!isTax} value={isTax ? current.vatPerc : ""}
+            <input ref={vatRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={!isTax || current.free === true} value={isTax ? current.vatPerc : ""}
               onChange={(e) => setCurrent((p) => ({ ...p, vatPerc: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, null)} />
           </div>
-          <div style={{ display: "flex", gap: 4 }}>
+          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            {!isDelivery && (
+              // Free item: given at no charge - stock goes out and its cost counts in the margin (shared/freeLine.js)
+              <label title={bn ? "ফ্রি আইটেম: দাম ০, স্টক কমে, খরচ মার্জিনে ধরা হয়" : "Free item: price 0, stock goes out, its cost counts in the margin"}
+                style={{ display: "flex", alignItems: "center", gap: 2, fontSize: 11.5, fontWeight: 700, color: C.label, whiteSpace: "nowrap", cursor: "pointer" }}>
+                <input type="checkbox"checked={current.free === true}
+                  onChange={(e) => { const on = e.target.checked; setCurrent((p) => withFree(p, on)); if (!on) onChangeCurrentUnit(current.unit); }} />
+                {bn ? "ফ্রি" : "Free"}
+              </label>
+            )}
             <button type="button"onClick={addOrUpdate} style={btn("#2c5aa0", "#fff", { height: 26 })}>{editingLineId ? (bn ? "আপডেট" : "Update") : (bn ? "যোগ" : "Add")}</button>
             {editingLineId && <button type="button"onClick={resetEntry} style={btn("#e7eef9", C.label, { height: 26, padding: "0 8px" })}>✕</button>}
           </div>
@@ -829,7 +839,7 @@ export default function SalesInvoiceDesktopForm({
                 <tr key={it.id} onClick={() => { if (!locked) editLine(it); }} title={locked ? undefined : (bn ? "এডিট করতে ক্লিক করুন" : "Click to edit")}
                   style={{ cursor: locked ? "default" : "pointer", background: selected ? C.sel : i % 2 ? C.rowAlt : "#fff" }}>
                   <td style={{ ...td, textAlign: "center" }}>{i + 1}</td>
-                  <td style={{ ...td, textAlign: "left", whiteSpace: "normal", fontWeight: 600 }}>{it.name}{it.batchNo && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: "#7c3aed" }}>[{it.batchNo}]</span>}{(prod?.trackSerial || it.serialNo) && (<div onClick={(e) => e.stopPropagation()} style={{ marginTop: 2 }}><input disabled={locked} value={it.serialNo || ""} onChange={(e) => { const v = e.target.value; setLines((prev) => prev.map((x) => (x.id === it.id ? { ...x, serialNo: v } : x))); }} placeholder={bn ? `সিরিয়াল / IMEI (${it.qty || 1}টি, কমা দিয়ে)` : `Serial / IMEI (${it.qty || 1}, comma separated)`} style={{ width: "100%", fontSize: 11, height: 20, padding: "0 4px", border: "1px solid #93c5fd", borderRadius: 3, fontWeight: 400 }} /></div>)}</td>
+                  <td style={{ ...td, textAlign: "left", whiteSpace: "normal", fontWeight: 600 }}>{it.name}{it.free === true && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: "#15803d" }}>{bn ? "[ফ্রি]" : "[FREE]"}</span>}{it.batchNo && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: "#7c3aed" }}>[{it.batchNo}]</span>}{(prod?.trackSerial || it.serialNo) && (<div onClick={(e) => e.stopPropagation()} style={{ marginTop: 2 }}><input disabled={locked} value={it.serialNo || ""} onChange={(e) => { const v = e.target.value; setLines((prev) => prev.map((x) => (x.id === it.id ? { ...x, serialNo: v } : x))); }} placeholder={bn ? `সিরিয়াল / IMEI (${it.qty || 1}টি, কমা দিয়ে)` : `Serial / IMEI (${it.qty || 1}, comma separated)`} style={{ width: "100%", fontSize: 11, height: 20, padding: "0 4px", border: "1px solid #93c5fd", borderRadius: 3, fontWeight: 400 }} /></div>)}</td>
                   <td style={{ ...td, textAlign: "left" }}>{it.code}</td>
                   <td style={td}>{it.qty}</td>
                   <td style={{ ...td, textAlign: "left" }}>{it.unit}</td>

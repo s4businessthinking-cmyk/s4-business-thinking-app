@@ -1,5 +1,6 @@
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { piR2, piN2 } from "../shared/appShared.jsx";
+import { freeLinePriced } from "../shared/freeLine.js";
 
 export const PMT_PREFIX      = "PMT-";
 
@@ -30,7 +31,9 @@ export const PI_STATUSES = {
 
 export const piToday    = () => localIsoDate();
 
-export function piCalcLine(it) {
+// A free line (goods received at no charge) is priced at 0.
+export function piCalcLine(line) {
+  const it = freeLinePriced(line, "purchase");
   const qty=piN2(it.qty), cost=piN2(it.unitCost), dp=Math.min(Math.max(piN2(it.discountPerc),0),100), tp=Math.max(piN2(it.taxPerc),0);
   // Dis % wins; with no % the flat Dis Amt applies (never more than the line amount), as on sales.
   const gross=piR2(qty*cost), disc=dp>0 ? piR2(gross*dp/100) : piR2(Math.min(Math.max(piN2(it.discountFlat),0), gross));

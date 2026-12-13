@@ -33,6 +33,7 @@ import { partyReturnCredit } from "../returns/returnsDomain.js";
 import { isForeignSale } from "./siForex.js";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
 import { loadSiSuspended } from "./siSuspendedDraft.js";
+import { withFree } from "../shared/freeLine.js";
 
 function SiHeldNotice({ t, bnL, onDiscard, onContinue, show, list }) {
   if (!show) return null;
@@ -846,13 +847,19 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
               ))}
             </div>
             <div className="si-grid3"style={{ gridTemplateColumns:priceCols }}>
-              {fField(`${t.si_unitPrice} (${t.cur})`, <input className="pm-input"style={{ fontWeight:700 }} inputMode="decimal"placeholder="0.00"value={siCurrent.unitPrice}
+              {fField(`${t.si_unitPrice} (${t.cur})`, <input className="pm-input"style={{ fontWeight:700 }} inputMode="decimal"placeholder="0.00"disabled={siCurrent.free===true} value={siCurrent.free===true?"0":siCurrent.unitPrice}
                 onChange={e=>setSiCurrent(p=>({...p,unitPrice:e.target.value}))}
                 onKeyDown={e=>e.key==="Enter"&&siAddCurrentItem()} />)}
               {!formIsDelivery&&canDiscount&&fField(t.si_discPerc, <input className="pm-input"inputMode="decimal"placeholder="0"value={siCurrent.discountPerc} onChange={e=>setSiCurrent(p=>({...p,discountPerc:e.target.value}))} />)}
               {formIsTax&&!formIsDelivery&&fField("VAT%", <input className="pm-input"inputMode="decimal"placeholder="5"value={siCurrent.vatPerc} onChange={e=>setSiCurrent(p=>({...p,vatPerc:e.target.value}))} />)}
             </div>
             <div style={{ display:"flex", gap:4, alignItems:"center" }}>
+              {!formIsDelivery&&(
+                <label className="pm-label"style={{ display:"flex", alignItems:"center", gap:3, whiteSpace:"nowrap" }} title={bnL?"ফ্রি আইটেম: দাম ০, স্টক কমে, খরচ মার্জিনে ধরা হয়":"Free item: price 0, stock goes out, its cost counts in the margin"}>
+                  <input type="checkbox"checked={siCurrent.free===true} onChange={(e)=>{ const on=e.target.checked; setSiCurrent(p=>withFree(p, on)); if (!on) siChangeCurrentUnit(siCurrent.unit); }} />
+                  {bnL?"ফ্রি":"Free"}
+                </label>
+              )}
               <button type="button"className="pm-btn pm-btn--primary"style={{ flex:1, minHeight:siMobile?38:24 }} onClick={siAddCurrentItem}>
                 {siEditLineId ? (bnL?"আপডেট করুন":"Update Item") : (bnL?"পণ্য যোগ করুন":"Add Item")}
               </button>
@@ -867,7 +874,7 @@ export function renderSiScreens({ listFilter = null, listReport = null, onPrintO
             : <SiItemsTable items={siLines} lang={lang} isTax={formIsTax&&!formIsDelivery} showDisc={!formIsDelivery}
                 editId={siEditLineId}
                 onEdit={(item)=>{
-                  setSiCurrent({ productId:item.productId||null, name:item.name, code:item.code||"", brand:item.brand||"", qty:String(item.qty), unit:item.unit||"Pcs", unitPrice:String(item.unitPrice||""), discountPerc:String(item.discountPerc||"0"), discountFlat:siN2(item.discountFlat)>0?String(item.discountFlat):"", vatPerc:item.vatPerc!=null&&item.vatPerc!==""?String(item.vatPerc):"5", batchNo:item.batchNo||"", ...(item.isService?{ isService:true }:{}) });
+                  setSiCurrent({ productId:item.productId||null, name:item.name, code:item.code||"", brand:item.brand||"", qty:String(item.qty), unit:item.unit||"Pcs", unitPrice:String(item.unitPrice||""), discountPerc:String(item.discountPerc||"0"), discountFlat:siN2(item.discountFlat)>0?String(item.discountFlat):"", vatPerc:item.vatPerc!=null&&item.vatPerc!==""?String(item.vatPerc):"5", batchNo:item.batchNo||"", ...(item.isService?{ isService:true }:{}), ...(item.free===true?{ free:true }:{}) });
                   setSiEditLineId(item.id);
                   setTimeout(()=>siNameRef.current?.focus(), 80);
                 }}

@@ -19,6 +19,7 @@ import InvoiceScanWindow from "./scan/InvoiceScanWindow.jsx";
 import { applyPurchaseScan } from "./scan/applyPurchaseScan.js";
 import { printPurchaseInvoice } from "./purchasePrint.js";
 import { piToday } from "./purchaseShared.js";
+import { withFree } from "../shared/freeLine.js";
 import { runDesktopBillShortcuts } from "../utils/desktopFormShortcuts.js";
 import DateField from "../components/DateField.jsx";
 import PartyAdvanceApply, { advanceUseAmount } from "../components/PartyAdvanceApply.jsx";
@@ -562,14 +563,14 @@ export default function PurchaseInvoiceDesktopForm({
           </div>
           <div>
             <div style={lbl}>Unit Cost{foreign ? ` (${billCur})` : ""}</div>
-            <input ref={costRef} style={inp({ textAlign: "right" })} inputMode="decimal"value={current.unitCost}
+            <input ref={costRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true} value={current.free === true ? "0" : current.unitCost}
               onChange={(e) => setCurrent((p) => ({ ...p, unitCost: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, discRef)} />
           </div>
           <div>
             <div style={lbl}>Dis %</div>
-            <input ref={discRef} style={inp({ textAlign: "right" })} inputMode="decimal"value={current.discountPerc}
+            <input ref={discRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true} value={current.discountPerc}
               onChange={(e) => setCurrent((p) => ({ ...p, discountPerc: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, discAmtRef)} />
@@ -577,14 +578,14 @@ export default function PurchaseInvoiceDesktopForm({
           <div>
             <div style={lbl}>Dis Amt</div>
             <input ref={discAmtRef} style={inp({ textAlign: "right" })} inputMode="decimal"value={current.discountFlat || ""}
-              disabled={piN2(current.discountPerc) > 0} title={piN2(current.discountPerc) > 0 ? (bn ? "Dis % দেওয়া আছে — টাকায় ছাড় দিতে Dis % ০ করুন" : "Dis % is set; make it 0 to give a flat discount") : ""}
+              disabled={piN2(current.discountPerc) > 0 || current.free === true} title={piN2(current.discountPerc) > 0 ? (bn ? "Dis % দেওয়া আছে — টাকায় ছাড় দিতে Dis % ০ করুন" : "Dis % is set; make it 0 to give a flat discount") : ""}
               onChange={(e) => setCurrent((p) => ({ ...p, discountFlat: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, vatRef)} />
           </div>
           <div>
             <div style={lbl}>VAT %</div>
-            <input ref={vatRef} style={inp({ textAlign: "right" })} inputMode="decimal"value={current.taxPerc}
+            <input ref={vatRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true} value={current.taxPerc}
               onChange={(e) => setCurrent((p) => ({ ...p, taxPerc: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, saleRef)} />
@@ -596,7 +597,13 @@ export default function PurchaseInvoiceDesktopForm({
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, null)} />
           </div>
-          <div style={{ display: "flex", gap: 4 }}>
+          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+            {/* Free item: received at no charge - stock comes in at cost 0 (shared/freeLine.js) */}
+            <label title={bn ? "ফ্রি আইটেম: দাম ০, স্টক বাড়ে, প্রোডাক্টের শেষ কেনা দাম বদলায় না" : "Free item: cost 0, stock comes in, the product's last purchase cost is not changed"}
+              style={{ display: "flex", alignItems: "center", gap: 2, fontSize: 11.5, fontWeight: 700, color: C.label, whiteSpace: "nowrap", cursor: "pointer" }}>
+              <input type="checkbox"checked={current.free === true} onChange={(e) => { const on = e.target.checked; setCurrent((p) => withFree(p, on, "purchase")); }} />
+              {bn ? "ফ্রি" : "Free"}
+            </label>
             <button type="button"onClick={addOrUpdate} style={btn("#2c5aa0", "#fff", { height: 26 })}>{editingLineId ? (bn ? "আপডেট" : "Update") : (bn ? "যোগ" : "Add")}</button>
             {editingLineId && <button type="button"onClick={resetEntry} style={btn("#e7eef9", C.label, { height: 26, padding: "0 8px" })}>✕</button>}
           </div>
@@ -662,6 +669,7 @@ export default function PurchaseInvoiceDesktopForm({
                   <td style={{ ...td, textAlign: "center" }}>{i + 1}</td>
                   <td style={{ ...td, textAlign: "left", whiteSpace: "normal", fontWeight: 600 }}>
                     {it.name}
+                    {it.free === true && <span style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: "#15803d" }}>{bn ? "[ফ্রি]" : "[FREE]"}</span>}
                     {it.batchNo && <span title={bn ? "আলাদা stock (ব্যাচ)" : "Separate stock (batch)"} style={{ marginLeft: 6, fontSize: 10.5, fontWeight: 800, color: "#fff", background: "#7c3aed", borderRadius: 8, padding: "0 6px" }}> {it.batchNo}</span>}
                     {purchaseOptions.batchExpiry && it.batchNo && (
                       <label onClick={(e) => e.stopPropagation()} style={{ marginLeft: 6, fontSize: 10.5, color: "#5b21b6", whiteSpace: "nowrap" }} title={bn ? "এই ব্যাচ শেষ যেদিন বিক্রি করা যাবে (ঐচ্ছিক)" : "Last day this batch may be sold (optional)"}>

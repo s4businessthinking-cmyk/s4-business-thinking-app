@@ -25,6 +25,7 @@ import { creditControlCheck, creditIncrease, outstandingOf, overdueBills } from 
 import { localIsoDate } from "../utils/localIsoDate.js";
 import { belowCostAction, belowCostLines, stampSaleCosts } from "../reports/saleCost.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
+import { freeLinePriced, isFreeLine } from "../shared/freeLine.js";
 
 export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billReturns, bumpShopSiSerial, canDiscount, canOverrideCredit = false, canSellBelowCost = false, canSeeCost = false, customers, editInvId, invoices, isDN, isOwner = false, isQuote, isSO, kind, lang, products, profile, receipts, reserveSiInvoiceNo, setInvoices, setSelInv, setSiPrintModal, setSiSaving, setSiView, setSourceQuote, shopId, siAutoDisc, siCurrent, siFindProduct, siForm, siInvoiceNo, siLines, siLoadedPaidRef, siOpenNew, siPrint, siSaveLockRef, sourceQuote, t, toast, user }) {
   const siBuild=async (status, invoiceNoOverride, extras={})=>{
@@ -32,7 +33,8 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
       toast(lang==="bn"?"উপরের ঘরে একটা আইটেম আছে যা বিলে যোগ হয়নি — Add চাপুন বা ঘরটা খালি করুন":"An item in the entry row is not added to the bill yet — press Add or clear it","err");
       return null;
     }
-    const valid=siLines.filter(it=>it.name.trim());
+    // a free line saves at price 0 with no discount or VAT (shared/freeLine.js)
+    const valid=siLines.filter(it=>it.name.trim()).map((it)=>freeLinePriced(it));
     if (!valid.length){ toast(t.si_errItems,"err"); return null; }
     const badLine = valid.find(it => siN2(it.discountPerc)<0 || siN2(it.discountPerc)>100 || siN2(it.discountFlat)<0 || siN2(it.vatPerc)<0 || siN2(it.unitPrice)<0);
     if (badLine) { toast(lang==="bn"?` "${badLine.name}": ছাড় ০–১০০% আর দাম/VAT মাইনাস হতে পারে না`:` "${badLine.name}": discount must be 0–100% and price/VAT cannot be negative`,"err"); return null; }
@@ -51,7 +53,7 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
     const builtLines=valid.map(it=>{
       const item = isDelivery ? siDeliveryLines([it])[0] : it;
       const { disc, vat, total }=siCalcLine(item, effectiveIsTax);
-      return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:siN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(siFindProduct(it.productId), it.unit), unitPrice:siN2(it.unitPrice), discountPerc:isDelivery?0:siN2(it.discountPerc), discountFlat:isDelivery||siN2(it.discountPerc)>0?0:siN2(it.discountFlat), discountAmt:parseFloat(siFmt2(disc)), vatPerc:effectiveIsTax?siN2(it.vatPerc):0, vatAmt:parseFloat(siFmt2(vat)), lineTotal:parseFloat(siFmt2(total)), ...(it.batchNo?{ batchNo:it.batchNo }:{}), ...(splitSerials(it.serialNo).length?{ serialNo:splitSerials(it.serialNo).join(", ") }:{}), ...(it.isService&&!it.productId?{ isService:true }:{}), ...(String(siFindProduct(it.productId)?.arabicName||"").trim()?{ nameAr:String(siFindProduct(it.productId).arabicName).trim() }:{}) };
+      return { productId:it.productId||null, name:it.name.trim(), code:it.code.trim(), brand:it.brand.trim(), qty:siN2(it.qty), unit:it.unit, unitFactor:unitFactorFor(siFindProduct(it.productId), it.unit), unitPrice:siN2(it.unitPrice), ...(isFreeLine(it)?{ free:true }:{}), discountPerc:isDelivery?0:siN2(it.discountPerc), discountFlat:isDelivery||siN2(it.discountPerc)>0?0:siN2(it.discountFlat), discountAmt:parseFloat(siFmt2(disc)), vatPerc:effectiveIsTax?siN2(it.vatPerc):0, vatAmt:parseFloat(siFmt2(vat)), lineTotal:parseFloat(siFmt2(total)), ...(it.batchNo?{ batchNo:it.batchNo }:{}), ...(splitSerials(it.serialNo).length?{ serialNo:splitSerials(it.serialNo).join(", ") }:{}), ...(it.isService&&!it.productId?{ isService:true }:{}), ...(String(siFindProduct(it.productId)?.arabicName||"").trim()?{ nameAr:String(siFindProduct(it.productId).arabicName).trim() }:{}) };
     });
     // invoices and delivery notes keep the cost the goods were sold at (reports/saleCost.js); an edit keeps the saved cost
     const priorForCost = editInvId ? invoices.find(inv=>inv.id===editInvId) : null;
@@ -147,6 +149,8 @@ export function createSiSaveActions({ shop = null, onInvoiceSaved, COL, billRetu
         return floor > 0 && siN2(it.unitPrice) < floor - 0.005;
       });
       if (underPriced) {
+        // a free item is a give-away, so it needs the discount permission too
+        if (isFreeLine(underPriced)) { toast(lang==="bn"?` "${underPriced.name}" ফ্রি দেওয়ার অনুমতি নেই (ডিসকাউন্টের পারমিশন লাগে) — মালিকের কাছে পারমিশন নিন`:`You are not allowed to give "${underPriced.name}" free (it needs the discount permission) — ask the owner`,"err"); return null; }
         toast(lang==="bn"?` "${underPriced.name}"-এর দাম কমানোর অনুমতি নেই — মালিকের কাছে পারমিশন নিন`:`You are not allowed to lower the price of "${underPriced.name}" — ask the owner for permission`,"err"); return null;
       }
     }

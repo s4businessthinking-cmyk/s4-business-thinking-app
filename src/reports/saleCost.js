@@ -7,6 +7,7 @@
 // day the report is run and mark them as estimated (lineCostOf).
 import { n } from "./reportFilters.js";
 import { itemBaseQty } from "../inventory/unitConversion.js";
+import { isFreeLine } from "../shared/freeLine.js";
 
 const r4 = (v) => Math.round((Number(v) + Number.EPSILON) * 10000) / 10000;
 
@@ -52,7 +53,8 @@ const r2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
  * -> [{ productId, name, code, price, cost }] (per base unit, shop currency)
  */
 export function belowCostLines(lines, productOf, { billNet = null, priorItems = [] } = {}) {
-  const list = (lines || []).filter((it) => it?.productId && !it.isService);
+  // a free line is given away on purpose, not sold below cost
+  const list = (lines || []).filter((it) => it?.productId && !it.isService && !isFreeLine(it));
   const lineNet = (it) => Math.max(0, n(it.lineTotal) - n(it.vatAmt));
   const weight = (lines || []).reduce((t, it) => t + lineNet(it), 0);
   const accepted = new Map();

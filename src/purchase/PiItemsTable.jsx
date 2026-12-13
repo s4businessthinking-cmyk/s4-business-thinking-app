@@ -61,7 +61,7 @@ export function PiItemsTable({ items, lang, onEdit, onDelete, editId }) {
               <tr key={it.id||i} className={editId&&editId===it.id?"is-editing":undefined}>
                 <td className="si-center si-strong">{i+1}</td>
                 <td className="si-wrap">
-                  <div className="si-strong">{it.name}</div>
+                  <div className="si-strong">{it.name}{it.free===true&&<span style={{ marginLeft:6, fontSize:11, fontWeight:800, color:"#15803d" }}>{lang==="bn"?"[ফ্রি]":"[FREE]"}</span>}</div>
                   {(it.code||it.brand)&&<div className="si-muted">{[it.code,it.brand].filter(Boolean).join(" · ")}</div>}
                   {it.batchNo&&<div style={{ color:"#7c3aed", fontWeight:700 }}> {bn?"আলাদা ব্যাচ":"Batch"} {it.batchNo}</div>}
                   {(disc>0||piN2(it.taxPerc)>0||piN2(it.salePrice)>0)&&(

@@ -40,6 +40,7 @@ import { returnsAsLedgerVouchers } from "../returns/ReturnsTab.jsx";
 import DateField from "../components/DateField.jsx";
 import { invoiceStatusLabel } from "../invoices/invoiceSettleKind.js";
 import { loadPiSuspended } from "./piSuspendedDraft.js";
+import { withFree } from "../shared/freeLine.js";
 
 function PiSuspendedNotice({ t, bnL, onDiscard, onContinue, show, list }) {
   if (!show) return null;
@@ -792,7 +793,7 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                   {siUnitOptionsFor(products.find(pr=>pr.id===piCurrent.productId), piCurrent.unit).map(u=><option key={u} value={u}>{u}</option>)}
                 </select>
               ))}
-              {fField(t.pi_unitCost, <input className="pm-input"style={{ fontWeight:700 }} inputMode="decimal"placeholder="0.00"value={piCurrent.unitCost}
+              {fField(t.pi_unitCost, <input className="pm-input"style={{ fontWeight:700 }} inputMode="decimal"placeholder="0.00"disabled={piCurrent.free===true} value={piCurrent.free===true?"0":piCurrent.unitCost}
                 onChange={e=>setPiCurrent(p=>({...p,unitCost:e.target.value}))} onKeyDown={enterAdd} />)}
             </div>
             <div className="si-grid3"style={{ gridTemplateColumns:"62px 74px 56px minmax(0,1fr)" }}>
@@ -803,6 +804,10 @@ export function renderPiScreens({ listFilter = null, onStartReturn, onProductPat
                 onChange={e=>setPiCurrent(p=>({...p,salePrice:e.target.value}))} onKeyDown={enterAdd} />)}
             </div>
             <div style={{ display:"flex", gap:4, alignItems:"center" }}>
+              <label className="pm-label"style={{ display:"flex", alignItems:"center", gap:3, whiteSpace:"nowrap" }} title={bnL?"ফ্রি আইটেম: দাম ০, স্টক বাড়ে, প্রোডাক্টের শেষ কেনা দাম বদলায় না":"Free item: cost 0, stock comes in, the product's last purchase cost is not changed"}>
+                <input type="checkbox"checked={piCurrent.free===true} onChange={(e)=>{ const on=e.target.checked; setPiCurrent(p=>withFree(p, on, "purchase")); }} />
+                {bnL?"ফ্রি":"Free"}
+              </label>
               <button type="button"className="pm-btn pm-btn--primary"style={{ flex:1, minHeight:piMobile?38:24 }} onClick={piAddCurrentItem}>
                 {piEditLineId ? (bnL?"আপডেট করুন":"Update Item") : (bnL?"পণ্য যোগ করুন":"Add Item")}
               </button>
