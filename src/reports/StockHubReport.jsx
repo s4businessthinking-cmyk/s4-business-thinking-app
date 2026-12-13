@@ -21,6 +21,7 @@ import { stockDocsUpTo } from "./balanceSheet.js";
 import { batchStockByProduct } from "../inventory/batchStock.js";
 import { r2 } from "./reportFilters.js";
 import { openingStockRegister } from "./openingStock.js";
+import { batchRegister } from "./batchRegister.js";
 import { branchStock, itemLedger, movementByProduct, movingItems, MOVING_FAST_DAYS, MOVING_SLOW_DAYS, onHandAt, productMatches, stockMovements, valuation } from "./stockHub.js";
 import DateField from "../components/DateField.jsx";
 
@@ -43,11 +44,12 @@ const TABS = [
   { id: "opening", bn: "ওপেনিং স্টক", en: "Opening stock" },
   { id: "locations", bn: "র‍্যাক / ব্রাঞ্চ", en: "Rack / branch" },
   { id: "godowns", bn: "ওয়্যারহাউস / গোডাউন", en: "Warehouse / godown" },
+  { id: "batches", bn: "ব্যাচ অনুযায়ী স্টক", en: "Batch wise stock" },
   // only when a batch has an expiry date (inventory/batchExpiry.js)
   { id: "expiry", bn: "ব্যাচের মেয়াদ", en: "Batch expiry" },
 ];
 // Staff lack full purchase/sales history, so rack/branch/godown/batch splits from local bills are wrong (NEW-08).
-const OWNER_ONLY_TABS = new Set(["locations", "godowns", "expiry"]);
+const OWNER_ONLY_TABS = new Set(["locations", "godowns", "batches", "expiry"]);
 const KIND_LABEL = {
   purchase: ["ক্রয়", "Purchase"], goodsReceipt: ["মাল রিসিভ (GRN)", "Goods received"], sale: ["বিক্রয়", "Sale"],
   delivery: ["ডেলিভারি নোট", "Delivery note"], salesReturn: ["সেলস রিটার্ন", "Sales return"], purchaseReturn: ["পারচেজ রিটার্ন", "Purchase return"],
@@ -73,6 +75,8 @@ const TAB_HELP = {
   locations: ["ব্রাঞ্চে কত মাল আছে, পথে থাকা ট্রান্সফার, আর র‍্যাক অনুযায়ী মালের জায়গা।",
     "Stock at branches, transfers still on the way, and where goods sit by rack."],
   godowns: ["প্রতিটি গোডাউনে কত মাল আছে এবং গোডাউন থেকে গোডাউনে মাল সরানো।", "Stock in each godown, and moving goods from one godown to another."],
+  batches: ["প্রতিটি ব্যাচ - কোন বিলে এসেছে, কত ঢুকেছে, কত বেরিয়েছে, কত বাকি। ব্যাচ ছাড়া রাখা মাল 'মূল স্টক' সারিতে, তাই একটা প্রোডাক্টের সব সারি যোগ করলে তার হাতে স্টক হয়।",
+    "Every batch - the bill it came on, how much came in, went out and is left. Stock kept without a batch is the 'Main stock' row, so a product's rows add up to its stock on hand."],
   expiry: ["ব্যাচ অনুযায়ী মেয়াদ - কোন ব্যাচের মেয়াদ শেষ বা শেষ হতে চলেছে।", "Batches by expiry date - which are expired or about to expire."],
 };
 const TAB_HEAD = {
@@ -84,6 +88,7 @@ const TAB_HEAD = {
   opening: ["ওপেনিং স্টক রেজিস্টার", "Opening Stock Register"],
   locations: ["র‍্যাক / ব্রাঞ্চ - মাল কোথায় আছে", "Rack / branch - where the stock sits"],
   godowns: ["ওয়্যারহাউস / গোডাউন - গোডাউন অনুযায়ী স্টক", "Warehouse / godown - stock in each godown"],
+  batches: ["স্টক রেজিস্টার - ব্যাচ অনুযায়ী", "Stock Register - batch wise"],
   expiry: ["ব্যাচের মেয়াদ", "Batch expiry"],
 };
 const MOVING_STATUS = {
@@ -133,6 +138,7 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const [category, setCategory] = useState("");
   const [onlyNegative, setOnlyNegative] = useState(false);
   const [showZero, setShowZero] = useState(false);
+  const [batchInStock, setBatchInStock] = useState(false);
   const [moveDetail, setMoveDetail] = useState(false);
   const [kind, setKind] = useState("");
   const [ledgerId, setLedgerId] = useState("");
@@ -262,6 +268,12 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   // Opening stock register (openingStock.js): the listed products that started with a quantity
   const opening = useMemo(() => openingStockRegister(listed), [listed]);
 
+  // Stock register batch wise (batchRegister.js): every batch as at the date, with the stock of that date for the main stock
+  const batchReg = useMemo(() => {
+    if (tab !== "batches" || !data || !qtyAt) return null;
+    return batchRegister(batchStockByProduct(products, stockDocsUpTo(data.rows, day), shopId, qtyAt), listed, { inStockOnly: batchInStock, today: day });
+  }, [tab, data, qtyAt, products, shopId, day, listed, batchInStock]);
+
   // Locations
   const branch = useMemo(() => {
     if (!data || !qtyNow) return null;
@@ -307,6 +319,17 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
       const rows = [["", "", "", L("ওপেনিং", "Opening"), "", "", qf(ledger.opening)], ...ledger.lines.map((m) => [fmtDay(m.date), kindName(m.kind), m.no, m.party, m.qtyIn ? qf(m.qtyIn) : "", m.qtyOut ? qf(m.qtyOut) : "", qf(m.balance)])];
       return { title: `${L("আইটেম লেজার", "ITEM LEDGER")} — ${fmtDay(from)} - ${fmtDay(to)}`, party: `${ledgerProduct.code || ""} ${ledgerProduct.name} (${ledgerProduct.unit || "Pcs"})`.trim(), cols, rows, num: [4, 5, 6], foot: ["", "", "", L("সমাপনী", "Closing"), qf(ledger.qtyIn), qf(ledger.qtyOut), qf(ledger.closing)] };
     }
+    if (tab === "batches") {
+      const list = batchReg?.rows || [];
+      const t = batchReg?.totals;
+      const cols = [codeCol, prodCol, L("ব্যাচ নং", "Batch No"), L("ক্রয়ের তারিখ", "Purchase date"), L("বিল নং", "Bill No"), L("সাপ্লায়ার", "Supplier"), L("মেয়াদ", "Expiry"),
+        L("ঢুকেছে", "In"), L("বেরিয়েছে", "Out"), L("বাকি", "Stock"), ...(canSeeCost ? [`${L("ব্যাচের খরচ", "Batch cost")} (${cur})`, `${L("মূল্য", "Value")} (${cur})`] : [])];
+      const rows = list.map((r) => (r.kind === "main"
+        ? [r.code, r.name, L("মূল স্টক (ব্যাচ ছাড়া)", "Main stock (no batch)"), "", "", "", "", "", "", qf(r.stock), ...(canSeeCost ? ["", ""] : [])]
+        : [r.code, r.name, r.batchNo, fmtDay(r.date), r.invoiceNo, r.vendor, fmtDay(r.expiry), qf(r.qtyIn), qf(r.qtyOut), qf(r.stock), ...(canSeeCost ? [r.cost ? money(r.cost) : "", r.stock > 0 ? money(r.value) : ""] : [])]));
+      return { title: `${L("স্টক রেজিস্টার - ব্যাচ অনুযায়ী", "STOCK REGISTER - BATCH WISE")} — ${fmtDay(day)}`, cols, rows, num: [7, 8, 9, 10, 11],
+        foot: t ? ["", `${t.products} ${L("টি প্রোডাক্ট", "products")}`, `${t.batches} ${L("টি ব্যাচ", "batches")}`, "", "", "", "", qf(t.qtyIn), qf(t.qtyOut), qf(t.stock), ...(canSeeCost ? ["", money(t.value)] : [])] : null };
+    }
     if (tab === "opening") {
       const cols = [codeCol, prodCol, L("ব্র্যান্ড", "Brand"), L("ক্যাটাগরি", "Category"), L("ইউনিট", "Unit"), L("ওয়্যারহাউস", "Warehouse"), L("র‍্যাক", "Rack"), L("ওপেনিং পরিমাণ", "Opening qty"),
         ...(canSeeCost ? [`${L("ওপেনিং রেট", "Opening rate")} (${cur})`, `${L("মূল্য", "Value")} (${cur})`] : [])];
@@ -336,14 +359,14 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const exportCsv = async () => {
     const s = sheet();
     const text = "\uFEFF" + [s.cols, ...s.rows, ...(s.foot ? [s.foot] : [])].map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
-    try { await saveTextFile(tab === "opening" ? "opening-stock-register.csv" : `stock-${tab}-${tab === "onhand" || tab === "valuation" ? day : `${from || "start"}_${to || "today"}`}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+    try { await saveTextFile(tab === "opening" ? "opening-stock-register.csv" : `stock-${tab}-${tab === "onhand" || tab === "valuation" || tab === "batches" ? day : `${from || "start"}_${to || "today"}`}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
   };
 
   const openLedger = (id) => { setLedgerId(id); setTab("ledger"); };
   const kpi = (label, value, color, onClick = null, active = false) => (
     <div className={`si-kpi${onClick ? " is-click" : ""}${active ? " is-on" : ""}`} title={`${label}: ${value}`} onClick={onClick || undefined}><span>{label}</span><b style={{ color }}>{value}</b></div>
   );
-  const usesAsOf = tab === "onhand" || tab === "valuation" || tab === "godowns" || tab === "expiry";
+  const usesAsOf = tab === "onhand" || tab === "valuation" || tab === "godowns" || tab === "batches" || tab === "expiry";
   const usesRange = tab === "movement" || tab === "ledger" || tab === "moving";
   const tabTitle = (() => { const x = TABS.find((t) => t.id === tab); return x ? (bn ? x.bn : x.en) : ""; })();
   const showMethod = canSeeCost && (tab === "onhand" || tab === "moving" || tab === "valuation" || tab === "godowns");
@@ -404,6 +427,11 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
             <option value="">{L("সব অবস্থা", "All kinds")}</option>
             {Object.keys(MOVING_STATUS).map((k) => <option key={k} value={k}>{L(MOVING_STATUS[k][0], MOVING_STATUS[k][1])}</option>)}
           </select>
+        )}
+        {tab === "batches" && (
+          <label className="pm-btn-secondary" style={{ display: "inline-flex", alignItems: "center", gap: 4, cursor: "pointer" }}>
+            <input type="checkbox" checked={batchInStock} onChange={(e) => setBatchInStock(e.target.checked)} /> {L("শুধু যেগুলোতে মাল আছে", "In stock only")}
+          </label>
         )}
         {tab === "onhand" && (
           <>
@@ -486,6 +514,14 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
             {kpi(L("বেরিয়েছে", "Out"), qf(ledger.qtyOut), "#b91c1c")}
             {kpi(L("সমাপনী", "Closing"), qf(ledger.closing), ledger.closing < 0 ? "#b91c1c" : undefined)}
             {kpi(L("এখন হাতে", "On hand now"), qf(qtyNow?.get(ledgerProduct.id) || 0))}
+          </>}
+          {tab === "batches" && batchReg && <>
+            {kpi(L("ব্যাচ", "Batches"), `${batchReg.totals.batches} (${L("মাল আছে", "in stock")} ${batchReg.totals.inStock})`)}
+            {kpi(L("প্রোডাক্ট", "Products"), String(batchReg.totals.products))}
+            {kpi(L("ঢুকেছে / বেরিয়েছে", "In / Out"), `${qf(batchReg.totals.qtyIn)} / ${qf(batchReg.totals.qtyOut)}`)}
+            {kpi(L("বাকি (মূল স্টক সহ)", "Stock (with main stock)"), qf(batchReg.totals.stock))}
+            {canSeeCost && kpi(L("ব্যাচের মূল্য", "Batch value"), `${cur} ${money(batchReg.totals.value)}`, "#15803d")}
+            {kpi(L("মেয়াদ শেষ, মাল আছে", "Expired, in stock"), String(batchReg.totals.expired), batchReg.totals.expired ? "#b91c1c" : undefined)}
           </>}
           {tab === "opening" && <>
             {kpi(L("প্রোডাক্ট", "Products"), String(opening.totals.count))}
@@ -671,6 +707,46 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
                   <tfoot><tr><td colSpan={mobile ? 3 : 4}>{L("সমাপনী", "Closing")}</td><td className="num">{qf(ledger.qtyIn)}</td><td className="num">{qf(ledger.qtyOut)}</td><td className="num">{qf(ledger.closing)}</td></tr></tfoot>
                 </table>
               )}
+            </div>
+          </fieldset>
+        )}
+
+        {ready && tab === "batches" && batchReg && (
+          <fieldset className="pm-panel" style={{ margin: 0 }}>
+            <legend className="pm-panel-legend">{L(`ব্যাচ (${batchReg.totals.batches})`, `Batches (${batchReg.totals.batches})`)} — {fmtDay(day)}</legend>
+            <div className="si-panel-body" style={tableBox}>
+              {!batchReg.rows.length ? <div className="si-empty">{L("কোনো ব্যাচ নেই - পারচেজ বিলের লাইনে ব্যাচ নং দিলে এখানে আসবে", "No batches - a purchase line with a batch no shows here")}</div> : (
+                <table className="sh-table">
+                  <thead><tr>
+                    <th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th><th>{L("ব্যাচ নং", "Batch No")}</th><th>{L("ক্রয়ের তারিখ", "Purchase date")}</th><th>{L("বিল নং", "Bill No")}</th>
+                    <th>{L("সাপ্লায়ার", "Supplier")}</th><th>{L("মেয়াদ", "Expiry")}</th><th className="num">{L("ঢুকেছে", "In")}</th><th className="num">{L("বেরিয়েছে", "Out")}</th><th className="num">{L("বাকি", "Stock")}</th>
+                    {canSeeCost && <th className="num">{L("ব্যাচের খরচ", "Batch cost")}</th>}{canSeeCost && <th className="num">{L("মূল্য", "Value")}</th>}
+                  </tr></thead>
+                  <tbody>
+                    {batchReg.rows.map((r) => (r.kind === "main" ? (
+                      <tr key={r.key} className="is-link" onClick={() => openLedger(r.productId)}>
+                        <td>{r.code}</td><td>{r.name}</td><td colSpan={7} style={{ fontStyle: "italic", color: "#475569" }}>{L("মূল স্টক (ব্যাচ ছাড়া)", "Main stock (no batch)")}</td>
+                        <td className="num" style={{ color: r.stock < 0 ? "#b91c1c" : undefined }}>{qf(r.stock)}</td>{canSeeCost && <td />}{canSeeCost && <td />}
+                      </tr>
+                    ) : (
+                      <tr key={r.key} className={`is-link${r.stock < 0 ? " is-neg" : ""}`} onClick={() => openLedger(r.productId)}>
+                        <td>{r.code}</td><td>{r.name}</td><td style={{ fontWeight: 700 }}>{r.batchNo}</td><td>{fmtDay(r.date)}</td><td>{r.invoiceNo}</td><td>{r.vendor}</td>
+                        <td style={{ color: r.expired ? "#b91c1c" : undefined, fontWeight: r.expired ? 700 : undefined }}>{fmtDay(r.expiry)}{r.expired ? ` (${L("শেষ", "expired")})` : ""}</td>
+                        <td className="num">{qf(r.qtyIn)}</td><td className="num">{qf(r.qtyOut)}</td><td className="num" style={{ fontWeight: 700 }}>{qf(r.stock)}</td>
+                        {canSeeCost && <td className="num">{r.cost ? money(r.cost) : ""}</td>}{canSeeCost && <td className="num">{r.stock > 0 ? money(r.value) : ""}</td>}
+                      </tr>
+                    )))}
+                  </tbody>
+                  <tfoot><tr>
+                    <td colSpan={7}>{L("মোট", "Total")}</td><td className="num">{qf(batchReg.totals.qtyIn)}</td><td className="num">{qf(batchReg.totals.qtyOut)}</td><td className="num">{qf(batchReg.totals.stock)}</td>
+                    {canSeeCost && <td />}{canSeeCost && <td className="num">{cur} {money(batchReg.totals.value)}</td>}
+                  </tr></tfoot>
+                </table>
+              )}
+              <div className="si-muted" style={{ marginTop: 4 }}>
+                {L("ব্যাচ = পারচেজ বিলের যে লাইনে ব্যাচ নং দেওয়া। বিক্রয় / রিটার্ন ব্যাচ কমায়-বাড়ায় শুধু তখনই, যখন তার লাইনে সেই ব্যাচ নং থাকে; নইলে মূল স্টক থেকে যায়। মূল্য = বাকি x ওই ব্যাচের নিজের ক্রয়মূল্য (VAT ছাড়া); মূল স্টকের মূল্য এখানে নেই - 'স্টকের দাম' ট্যাবে দেখুন। মেয়াদ থাকলে দেখায়, না থাকলে ঘর খালি। সারিতে ক্লিক করলে প্রোডাক্টের স্টক খাতা।",
+                  "A batch is a purchase line that carries a batch no. A sale / return moves a batch only when its line names that batch; otherwise it comes off the main stock. Value = stock x the batch's own purchase cost (before VAT); the main stock is not valued here - see the 'Stock value' tab. Expiry is shown when the batch has one. Click a row for the product's stock ledger.")}
+              </div>
             </div>
           </fieldset>
         )}
