@@ -20,6 +20,7 @@ import BatchExpiryPanel from "../inventory/BatchExpiryPanel.jsx";
 import { stockDocsUpTo } from "./balanceSheet.js";
 import { batchStockByProduct } from "../inventory/batchStock.js";
 import { r2 } from "./reportFilters.js";
+import { openingStockRegister } from "./openingStock.js";
 import { branchStock, itemLedger, movementByProduct, movingItems, MOVING_FAST_DAYS, MOVING_SLOW_DAYS, onHandAt, productMatches, stockMovements, valuation } from "./stockHub.js";
 import DateField from "../components/DateField.jsx";
 
@@ -39,6 +40,7 @@ const TABS = [
   { id: "movement", bn: "স্টক ইন-আউট", en: "Stock in-out" },
   { id: "ledger", bn: "পণ্যের স্টক খাতা", en: "Item stock ledger" },
   { id: "valuation", bn: "স্টকের দাম", en: "Stock value" },
+  { id: "opening", bn: "ওপেনিং স্টক", en: "Opening stock" },
   { id: "locations", bn: "র‍্যাক / ব্রাঞ্চ", en: "Rack / branch" },
   { id: "godowns", bn: "ওয়্যারহাউস / গোডাউন", en: "Warehouse / godown" },
   // only when a batch has an expiry date (inventory/batchExpiry.js)
@@ -66,6 +68,8 @@ const TAB_HELP = {
     "Every movement of one product with a running balance. Choose a product, or click a row on another tab."],
   valuation: ["হাতে থাকা মালের টাকার মূল্য = পরিমাণ × খরচ দাম। মাইনাস স্টকের মূল্য ধরা হয় না।",
     "Money value of the stock on hand = quantity x cost price. Negative stock is not valued."],
+  opening: ["প্রতিটি প্রোডাক্ট কত মাল নিয়ে শুরু করেছিল - প্রোডাক্ট মাস্টারের Opening Stock Entry বা ইমপোর্ট থেকে। এর উপরেই ক্রয়-বিক্রয় যোগ-বিয়োগ হয়ে হাতে স্টক হয়।",
+    "The stock each product started with - from Opening Stock Entry on the product master, or an import. Purchases and sales are added on top of it to give the stock on hand."],
   locations: ["ব্রাঞ্চে কত মাল আছে, পথে থাকা ট্রান্সফার, আর র‍্যাক অনুযায়ী মালের জায়গা।",
     "Stock at branches, transfers still on the way, and where goods sit by rack."],
   godowns: ["প্রতিটি গোডাউনে কত মাল আছে এবং গোডাউন থেকে গোডাউনে মাল সরানো।", "Stock in each godown, and moving goods from one godown to another."],
@@ -77,6 +81,7 @@ const TAB_HEAD = {
   movement: ["স্টক ইন-আউট - কী ঢুকেছে, কী বেরিয়েছে", "Stock in-out - what came in and what went out"],
   ledger: ["পণ্যের স্টক খাতা - একটি প্রোডাক্ট, বিল ধরে ধরে", "Item stock ledger - one product, bill by bill"],
   valuation: ["স্টকের দাম - মালে আটকে থাকা টাকা", "Stock value - money tied up in stock"],
+  opening: ["ওপেনিং স্টক রেজিস্টার", "Opening Stock Register"],
   locations: ["র‍্যাক / ব্রাঞ্চ - মাল কোথায় আছে", "Rack / branch - where the stock sits"],
   godowns: ["ওয়্যারহাউস / গোডাউন - গোডাউন অনুযায়ী স্টক", "Warehouse / godown - stock in each godown"],
   expiry: ["ব্যাচের মেয়াদ", "Batch expiry"],
@@ -254,6 +259,9 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   // Valuation
   const val = useMemo(() => (qtyAt ? valuation(listed, qtyAt, avgCost) : null), [qtyAt, listed, avgCost]);
 
+  // Opening stock register (openingStock.js): the listed products that started with a quantity
+  const opening = useMemo(() => openingStockRegister(listed), [listed]);
+
   // Locations
   const branch = useMemo(() => {
     if (!data || !qtyNow) return null;
@@ -299,6 +307,14 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
       const rows = [["", "", "", L("ওপেনিং", "Opening"), "", "", qf(ledger.opening)], ...ledger.lines.map((m) => [fmtDay(m.date), kindName(m.kind), m.no, m.party, m.qtyIn ? qf(m.qtyIn) : "", m.qtyOut ? qf(m.qtyOut) : "", qf(m.balance)])];
       return { title: `${L("আইটেম লেজার", "ITEM LEDGER")} — ${fmtDay(from)} - ${fmtDay(to)}`, party: `${ledgerProduct.code || ""} ${ledgerProduct.name} (${ledgerProduct.unit || "Pcs"})`.trim(), cols, rows, num: [4, 5, 6], foot: ["", "", "", L("সমাপনী", "Closing"), qf(ledger.qtyIn), qf(ledger.qtyOut), qf(ledger.closing)] };
     }
+    if (tab === "opening") {
+      const cols = [codeCol, prodCol, L("ব্র্যান্ড", "Brand"), L("ক্যাটাগরি", "Category"), L("ইউনিট", "Unit"), L("ওয়্যারহাউস", "Warehouse"), L("র‍্যাক", "Rack"), L("ওপেনিং পরিমাণ", "Opening qty"),
+        ...(canSeeCost ? [`${L("ওপেনিং রেট", "Opening rate")} (${cur})`, `${L("মূল্য", "Value")} (${cur})`] : [])];
+      const rows = opening.rows.map((r) => [r.code, r.name, r.brand, r.category, r.unit, r.warehouse, r.rack, qf(r.qty),
+        ...(canSeeCost ? [r.rate ? money(r.rate) : "", r.qty > 0 ? money(r.value) : L("মাইনাস", "negative")] : [])]);
+      return { title: L("ওপেনিং স্টক রেজিস্টার", "OPENING STOCK REGISTER"), cols, rows, num: [7, 8, 9],
+        foot: ["", `${opening.totals.count} ${L("টি প্রোডাক্ট", "products")}`, "", "", "", "", "", qf(opening.totals.qty), ...(canSeeCost ? ["", money(opening.totals.value)] : [])] };
+    }
     if (tab === "valuation") {
       const cols = [codeCol, prodCol, L("ক্যাটাগরি", "Category"), qtyCol, `${L("গড় খরচ", "Avg cost")} (${cur})`, `${L("মূল্য", "Value")} (${cur})`];
       const rows = (val?.rows || []).map((r) => [r.code, r.name, r.category, qf(r.qty), r.qty > 0 ? money(r.cost) : "", r.qty > 0 ? money(r.value) : L("মাইনাস", "negative")]);
@@ -320,7 +336,7 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
   const exportCsv = async () => {
     const s = sheet();
     const text = "\uFEFF" + [s.cols, ...s.rows, ...(s.foot ? [s.foot] : [])].map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
-    try { await saveTextFile(`stock-${tab}-${tab === "onhand" || tab === "valuation" ? day : `${from || "start"}_${to || "today"}`}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
+    try { await saveTextFile(tab === "opening" ? "opening-stock-register.csv" : `stock-${tab}-${tab === "onhand" || tab === "valuation" ? day : `${from || "start"}_${to || "today"}`}.csv`, text); } catch (e) { toast?.(e.message || String(e), "err"); }
   };
 
   const openLedger = (id) => { setLedgerId(id); setTab("ledger"); };
@@ -470,6 +486,13 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
             {kpi(L("বেরিয়েছে", "Out"), qf(ledger.qtyOut), "#b91c1c")}
             {kpi(L("সমাপনী", "Closing"), qf(ledger.closing), ledger.closing < 0 ? "#b91c1c" : undefined)}
             {kpi(L("এখন হাতে", "On hand now"), qf(qtyNow?.get(ledgerProduct.id) || 0))}
+          </>}
+          {tab === "opening" && <>
+            {kpi(L("প্রোডাক্ট", "Products"), String(opening.totals.count))}
+            {kpi(L("মোট ওপেনিং পরিমাণ", "Total opening qty"), qf(opening.totals.qty))}
+            {canSeeCost && kpi(L("ওপেনিং স্টকের মূল্য", "Opening stock value"), `${cur} ${money(opening.totals.value)}`, "#15803d")}
+            {canSeeCost && kpi(L("রেট নেই", "No rate"), String(opening.totals.unpriced), opening.totals.unpriced ? "#b45309" : undefined)}
+            {kpi(L("মাইনাস ওপেনিং", "Negative opening"), String(opening.totals.negative), opening.totals.negative ? "#b91c1c" : undefined)}
           </>}
           {tab === "valuation" && val && <>
             {canSeeCost && kpi(L("মোট মূল্য (গড় খরচে)", "Total value (average cost)"), `${cur} ${money(val.total)}`, "#15803d")}
@@ -648,6 +671,39 @@ export default function StockHubReport({ lang = "en", shopId, products = [], sho
                   <tfoot><tr><td colSpan={mobile ? 3 : 4}>{L("সমাপনী", "Closing")}</td><td className="num">{qf(ledger.qtyIn)}</td><td className="num">{qf(ledger.qtyOut)}</td><td className="num">{qf(ledger.closing)}</td></tr></tfoot>
                 </table>
               )}
+            </div>
+          </fieldset>
+        )}
+
+        {ready && tab === "opening" && (
+          <fieldset className="pm-panel" style={{ margin: 0 }}>
+            <legend className="pm-panel-legend">{L(`ওপেনিং স্টক (${opening.totals.count})`, `Opening stock (${opening.totals.count})`)}</legend>
+            <div className="si-panel-body" style={tableBox}>
+              {!opening.rows.length ? <div className="si-empty">{L("কোনো প্রোডাক্টে ওপেনিং স্টক দেওয়া হয়নি", "No product has an opening stock")}</div> : (
+                <table className="sh-table">
+                  <thead><tr>
+                    <th>{L("কোড", "Code")}</th><th>{L("প্রোডাক্ট", "Product")}</th><th>{L("ক্যাটাগরি", "Category")}</th><th>{L("ইউনিট", "Unit")}</th>
+                    <th>{L("ওয়্যারহাউস", "Warehouse")}</th><th>{L("র‍্যাক", "Rack")}</th><th className="num">{L("ওপেনিং পরিমাণ", "Opening qty")}</th>
+                    {canSeeCost && <th className="num">{L("ওপেনিং রেট", "Opening rate")}</th>}{canSeeCost && <th className="num">{L("মূল্য", "Value")}</th>}
+                  </tr></thead>
+                  <tbody>
+                    {opening.rows.map((r) => (
+                      <tr key={r.id} className={`is-link${r.qty < 0 ? " is-neg" : ""}`} onClick={() => openLedger(r.id)}>
+                        <td>{r.code}</td><td>{r.name}</td><td>{r.category}</td><td>{r.unit}</td><td>{r.warehouse}</td><td>{r.rack}</td>
+                        <td className="num">{qf(r.qty)}</td>
+                        {canSeeCost && <td className="num" style={{ color: r.qty > 0 && !r.rate ? "#b45309" : undefined }} title={r.rateFrom === "landing" ? L("ওপেনিং রেট দেওয়া নেই - ল্যান্ডিং কস্ট ধরা", "No opening rate - the landing cost is used") : undefined}>
+                          {r.rate ? `${money(r.rate)}${r.rateFrom === "landing" ? " *" : ""}` : L("নেই", "none")}</td>}
+                        {canSeeCost && <td className="num" style={{ fontWeight: 700 }}>{r.qty > 0 ? money(r.value) : L("মাইনাস", "negative")}</td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot><tr><td colSpan={6}>{L("মোট", "Total")}</td><td className="num">{qf(opening.totals.qty)}</td>{canSeeCost && <td />}{canSeeCost && <td className="num">{cur} {money(opening.totals.value)}</td>}</tr></tfoot>
+                </table>
+              )}
+              <div className="si-muted" style={{ marginTop: 4 }}>
+                {L("মূল্য = পরিমাণ x ওপেনিং রেট; রেট না থাকলে ল্যান্ডিং কস্ট (* চিহ্ন)। এই মোটই ব্যালেন্স শিটের ওপেনিং স্টক। মাইনাস ওপেনিংয়ের মূল্য ধরা হয় না। ওপেনিং স্টকের কোনো তারিখ নেই - এটা সব লেনদেনের আগের শুরু। বদলাতে প্রোডাক্ট মাস্টারে Opening Stock Entry। সারিতে ক্লিক করলে সেই প্রোডাক্টের স্টক খাতা।",
+                  "Value = quantity x opening rate; with no opening rate the landing cost is used (marked *). This total is the Balance Sheet's opening stock. A negative opening has no value. Opening stock has no date - it is the start before every entry. Change it with Opening Stock Entry on the product master. Click a row for that product's stock ledger.")}
+              </div>
             </div>
           </fieldset>
         )}
