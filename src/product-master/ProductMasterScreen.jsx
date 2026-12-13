@@ -438,6 +438,7 @@ export default function ProductMasterScreen({
         <div className="pm-reference-left">
           <fieldset className="pm-readonly-wrap" disabled={!canEdit}>
           <ProductDetailsForm
+            selectedId={selectedId || ""}
             form={form}
             upd={upd}
             products={products}

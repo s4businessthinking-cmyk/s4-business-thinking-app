@@ -285,11 +285,10 @@ textarea.pm-input { resize: vertical; }
 }
 
 .pm-suggest {
-  position: absolute; z-index: 30; left: 0; right: 0; top: 100%;
-  margin-left: 81px;
-  background: #fff; border: 1px solid #5f789b; max-height: 190px; overflow: auto;
-  box-shadow: 0 6px 16px rgba(15,23,42,.22);
+  margin: 0 0 3px 81px;
+  background: #fff; border: 1px solid #5f789b; max-height: 120px; overflow: auto;
 }
+.pm-suggest-head { padding: 3px 8px; font-size: 10px; font-weight: 700; color: #92400e; background: #fef3c7; border-bottom: 1px solid #e6c65c; }
 .pm-suggest button {
   display: block; width: 100%; text-align: left; padding: 4px 8px;
   font-size: 10px; font-family: inherit; background: none; border: none; cursor: pointer; color: ${PM_COLORS.text};

@@ -1,3 +1,4 @@
+import { nameSuggestions } from "./nameSuggestions.js";
 import React, { useMemo, useState } from "react";
 import { specsInline } from "./productSpecs";
 
@@ -12,6 +13,7 @@ export default function ProductDetailsForm({
   onOpenMoreBarcodes,
   onOpenNewUnit,
   onPickSuggestion,
+  selectedId = "",
   onValidateIdentityCode,
   onOpenSpecification,
   onOpenPhoto,
@@ -36,11 +38,8 @@ export default function ProductDetailsForm({
     [masterUnits, form.customUnits]
   );
 
-  const suggestions = useMemo(() => {
-    const query = String(form.name || "").trim().toLowerCase();
-    if (!query) return [];
-    return products.filter((p) => String(p.name || "").toLowerCase().includes(query)).slice(0, 8);
-  }, [products, form.name]);
+  // Products already in the list with this text in their name (nameSuggestions.js) - never the one open in the form
+  const suggestions = useMemo(() => nameSuggestions(products, form.name, selectedId), [products, form.name, selectedId]);
 
   const selectOptions = (id, values) => (
     <datalist id={id}>{values.map((v) => <option key={v} value={v} />)}</datalist>
@@ -60,16 +59,20 @@ export default function ProductDetailsForm({
             onFocus={() => setShowSuggestions(true)}
             onBlur={() => setTimeout(() => setShowSuggestions(false), 150)}
           />
-          {showSuggestions && suggestions.length > 0 && (
-            <div className="pm-suggest">
-              {suggestions.map((p) => (
-                <button key={p.id} type="button" onMouseDown={() => { onPickSuggestion(p); setShowSuggestions(false); }}>
-                  {p.name}
-                </button>
-              ))}
-            </div>
-          )}
         </div>
+        {/* A strip under the name, in the flow of the form: it never lies over the Code box, so a click meant for
+            Code cannot open another product by accident. */}
+        {showSuggestions && suggestions.length > 0 && (
+          <div className="pm-suggest" role="listbox" aria-label="Products already in the list">
+            <div className="pm-suggest-head">Already in the list - click one to open it, or keep typing for a new product:</div>
+            {suggestions.map((p) => (
+              <button key={p.id} type="button" role="option" aria-selected="false" title={`Open ${p.name}`}
+                onMouseDown={() => { onPickSuggestion(p); setShowSuggestions(false); }}>
+                {p.name}{p.code ? ` (${p.code})` : ""}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="pm-form-row">
           <label className="pm-label">Code / Model</label>
