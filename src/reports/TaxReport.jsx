@@ -98,8 +98,9 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
   const allEntries201 = shop?.taxSettings?.vat201Entries;
   // the same builder as the month-end pack (vat201ForPeriod), so both show the same boxes for the same period
   const ret201 = useMemo(() => (isUae && vat && !badRange ? vat201ForPeriod(vat, { shop, customers, from, to, noVatBox }) : null), [isUae, vat, customers, shop, from, to, noVatBox, badRange]);
-  // the same figures split by the products' commodity (HS) codes, and checked against the VAT201 boxes (vatByCommodity.js)
-  const byCode = useMemo(() => (vat && tab === "commodity" ? vatByCommodity(vat, data, { shopId, products }) : null), [vat, data, shopId, products, tab]);
+  // the same figures split by the products' commodity (HS) codes or categories, and checked against the VAT201 boxes (vatByCommodity.js)
+  const splitTab = tab === "commodity" || tab === "category";
+  const byCode = useMemo(() => (vat && splitTab ? vatByCommodity(vat, data, { shopId, products, by: tab === "category" ? "category" : "commodity" }) : null), [vat, data, shopId, products, tab, splitTab]);
   const codeCheck = useMemo(() => (byCode && ret201 ? commodityVat201Check(byCode, ret201, noVatBox) : null), [byCode, ret201, noVatBox]);
   const [saving201, setSaving201] = useState(false);
   const lockDate201 = periodLockOf(shop).lockDate;
@@ -199,14 +200,17 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
         rows: vat.vendorRows.map((x) => [x.vendor, x.trn || "", x.bills, money(x.taxable), money(x.vat)]),
         foot: [L("মোট", "Total"), "", vat.vendorRows.reduce((t, x) => t + x.bills, 0), money(vat.vendorRows.reduce((t, x) => t + x.taxable, 0)), money(vat.vendorRows.reduce((t, x) => t + x.vat, 0))],
       },
-      commodity: (() => {
+      // the commodity (HS) code and category tabs: the split of the open tab (byCode)
+      ...(splitTab ? { [tab]: (() => {
+        const cat = tab === "category";
         const list = byCode?.rows || [];
         const tt = byCode?.totals || {};
-        const codeName = (r) => (r.key === EXPENSE_KEY ? L("(খরচ ও সম্পদের বিল — মাল নয়)", "(expense and asset bills — no goods)") : r.key === NO_CODE_KEY ? L("(কমোডিটি কোড নেই)", "(no commodity code)") : r.code);
+        const codeName = (r) => (r.key === EXPENSE_KEY ? L("(খরচ ও সম্পদের বিল — মাল নয়)", "(expense and asset bills — no goods)")
+          : r.key === NO_CODE_KEY ? (cat ? L("(ক্যাটাগরি নেই)", "(no category)") : L("(কমোডিটি কোড নেই)", "(no commodity code)")) : r.code);
         const m = (k) => money(tt[k] || 0);
         return {
-          title: L(`কমোডিটি (HS) কোড অনুযায়ী ${tn}`, `${tn} by commodity (HS) code`),
-          cols: [{ label: L("কমোডিটি (HS) কোড", "Commodity (HS) code"), w: 150 }, { label: L("প্রোডাক্ট", "Products") },
+          title: cat ? L(`ক্যাটাগরি অনুযায়ী ${tn}`, `${tn} by category`) : L(`কমোডিটি (HS) কোড অনুযায়ী ${tn}`, `${tn} by commodity (HS) code`),
+          cols: [{ label: cat ? L("ক্যাটাগরি", "Category") : L("কমোডিটি (HS) কোড", "Commodity (HS) code"), w: 150 }, { label: L("প্রোডাক্ট", "Products") },
             { label: `${L("বিক্রি — স্ট্যান্ডার্ড (VAT ছাড়া)", "Sales — standard (taxable)")} (${cur})`, align: "right", w: 120 }, { label: L(`বিক্রির ${tn}`, `Output ${tn}`), align: "right", w: 90 },
             { label: L("VAT ছাড়া বিক্রি (জিরো / মুক্ত)", "Sales without VAT (zero / exempt)"), align: "right", w: 110 },
             { label: `${L("ক্রয় — স্ট্যান্ডার্ড (VAT ছাড়া)", "Purchases — standard (taxable)")} (${cur})`, align: "right", w: 120 }, { label: L(`ফেরতযোগ্য ${tn}`, `Recoverable ${tn}`), align: "right", w: 100 },
@@ -214,7 +218,7 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
           rows: list.map((r) => [codeName(r), r.products ? `${r.products} · ${r.names.join(", ")}${r.products > r.names.length ? " …" : ""}` : "", money(r.salesStd), money(r.outputVat), money(r.salesNoVat), money(r.purchStd), money(r.inputVat), money(r.noTrnVat)]),
           foot: [L("মোট", "Total"), `${list.filter((r) => r.key !== EXPENSE_KEY).length}`, m("salesStd"), m("outputVat"), m("salesNoVat"), m("purchStd"), m("inputVat"), m("noTrnVat")],
         };
-      })(),
+      })() } : {}),
       customers: {
         title: L(`কাস্টমার অনুযায়ী বিক্রি`, `Sales by customer`),
         cols: [{ label: L("কাস্টমার", "Customer") }, { label: "TRN", w: 130 }, { label: L("বিল", "Bills"), align: "right", w: 70 }, { label: `${L("VAT ছাড়া বিক্রি", "Taxable sales")} (${cur})`, align: "right", w: 140 }, { label: `${tn} (${cur})`, align: "right", w: 110 }, { label: `${L("মোট", "Total")} (${cur})`, align: "right", w: 120 }],
@@ -559,6 +563,7 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
     ["customers", L("কাস্টমার অনুযায়ী", "By customer")],
     ["products", L("পণ্য অনুযায়ী", "By product")],
     ["commodity", L("কমোডিটি (HS) কোড অনুযায়ী", "By commodity (HS) code")],
+    ["category", L("ক্যাটাগরি অনুযায়ী", "By category")],
     ["regions", isUae ? L("Emirate অনুযায়ী", "By Emirate") : L("এলাকা অনুযায়ী", "By region")],
     // UAE e-invoicing (Peppol PINT AE) - UAE shops only
     ...(isUae ? [["einvoice", L("ই-ইনভয়েস (PINT AE)", "e-Invoice (PINT AE)")]] : []),
@@ -833,11 +838,11 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
         ) : vat && tables[tab] ? (
           <>
             {tableView(tables[tab])}
-            {tab === "commodity" && (
+            {splitTab && (
               <div className="si-note">
                 {L(
-                  `প্রতিটা বিলের ${tn} ছাড়া মূল্য আর ${tn} (বিলের ডিসকাউন্ট, অ্যাডজাস্টমেন্ট, রাউন্ড অফ সহ) তার লাইনগুলোতে ভাগ — মূল্য লাইনের নিট অনুযায়ী, ${tn} লাইনের নিজের ${tn} অনুযায়ী (০% লাইনে ${tn} পড়ে না) — তারপর প্রোডাক্টের কমোডিটি কোড (Product Master → Commodity Code) অনুযায়ী যোগ। রিটার্ন তার কোড থেকে বাদ যায়। ${tn} রিটার্নের মতো একই বিল, তাই মোটগুলো রিটার্নের বক্সের সাথে মেলে। কোড না থাকা প্রোডাক্ট এক সারিতে; খরচ ও সম্পদের বিল আলাদা সারিতে।`,
-                  `Each bill's taxable value and ${tn} (bill discount, adjustment and round off included) are shared over its lines — value by the lines' net, ${tn} by the lines' own ${tn} (a 0% line takes none) — then added up by the product's commodity code (Product Master → Commodity Code). Returns come off their code. These are the same bills as the ${tn} return, so the totals match its boxes. Products without a code are on one row; expense and asset bills on their own row.`
+                  `প্রতিটা বিলের ${tn} ছাড়া মূল্য আর ${tn} (বিলের ডিসকাউন্ট, অ্যাডজাস্টমেন্ট, রাউন্ড অফ সহ) তার লাইনগুলোতে ভাগ — মূল্য লাইনের নিট অনুযায়ী, ${tn} লাইনের নিজের ${tn} অনুযায়ী (০% লাইনে ${tn} পড়ে না) — তারপর প্রোডাক্টের ${tab === "category" ? "ক্যাটাগরি (Product Master → Category)" : "কমোডিটি কোড (Product Master → Commodity Code)"} অনুযায়ী যোগ। রিটার্ন তার নিজের সারি থেকে বাদ যায়। ${tn} রিটার্নের মতো একই বিল, তাই মোটগুলো রিটার্নের বক্সের সাথে মেলে। ${tab === "category" ? "ক্যাটাগরি" : "কোড"} না থাকা প্রোডাক্ট এক সারিতে; খরচ ও সম্পদের বিল আলাদা সারিতে।`,
+                  `Each bill's taxable value and ${tn} (bill discount, adjustment and round off included) are shared over its lines — value by the lines' net, ${tn} by the lines' own ${tn} (a 0% line takes none) — then added up by the product's ${tab === "category" ? "category (Product Master → Category)" : "commodity code (Product Master → Commodity Code)"}. Returns come off their own row. These are the same bills as the ${tn} return, so the totals match its boxes. Products without a ${tab === "category" ? "category" : "code"} are on one row; expense and asset bills on their own row.`
                 )}
                 {codeCheck && (
                   <div style={{ marginTop: 4, fontWeight: 700, color: codeCheck.every((c) => c.ok) ? "#15803d" : "#b91c1c" }}>

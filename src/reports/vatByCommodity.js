@@ -1,5 +1,5 @@
-// VAT by Commodity (HS) code: the period's VAT figures of the Tax page split by the commodity code on each product
-// (Product Master > Commodity Code). Built from computeVat's own rows - the same bills, returns, expense and asset
+// VAT by Commodity (HS) code / by Category: the period's VAT figures of the Tax page split by the commodity code or the
+// category on each product (Product Master > Commodity Code / Category - the category the analytics screens group by). Built from computeVat's own rows - the same bills, returns, expense and asset
 // bills, with the same standard-rated / no-VAT / no-TRN split - so the code rows add up to the VAT201 boxes:
 //   sales standard taxable  = boxes 1a-1g + sales not allocated to an Emirate   output VAT = box 8 VAT (bill part)
 //   sales without VAT       = box 4 (or box 5, as the shop files them)
@@ -10,7 +10,7 @@
 
 import { n, r2, liveSalesOf, livePurchasesOf, liveReturnsOf } from "./reportFilters.js";
 
-/** Lines whose product has no commodity code. */
+/** Lines whose product has no commodity code (or no category). */
 export const NO_CODE_KEY = "-";
 /** Expense and fixed-asset bills (input VAT with no goods lines). */
 export const EXPENSE_KEY = "expense";
@@ -36,15 +36,17 @@ export function share(total, weights) {
 
 /**
  * vat: computeVat result. data: the same rows computeVat was given ({ salesInvoices, purchaseInvoices, extras }).
- * opts: { shopId, products }.
+ * opts: { shopId, products, by: "commodity" (default) | "category" }.
  * -> { rows: [{ key, code, products, names, salesStd, outputVat, salesNoVat, purchStd, inputVat, purchNoTrn, noTrnVat, purchNoVat }], totals }
- * Signed: returns take amounts off their code.
+ * `code` is the commodity code or the category name. Signed: returns take amounts off their code.
  */
-export function vatByCommodity(vat, data, { shopId, products = [] } = {}) {
+export function vatByCommodity(vat, data, { shopId, products = [], by = "commodity" } = {}) {
   const empty = { salesStd: 0, outputVat: 0, salesNoVat: 0, purchStd: 0, inputVat: 0, purchNoTrn: 0, noTrnVat: 0, purchNoVat: 0 };
   if (!vat) return { rows: [], totals: { ...empty } };
   const productById = new Map((products || []).map((p) => [p.id, p]));
-  const codeOf = (it) => String(it?.commodityCode || productById.get(it?.productId)?.commodityCode || "").trim() || NO_CODE_KEY;
+  const codeOf = by === "category"
+    ? (it) => String(productById.get(it?.productId)?.category || "").trim() || NO_CODE_KEY
+    : (it) => String(it?.commodityCode || productById.get(it?.productId)?.commodityCode || "").trim() || NO_CODE_KEY;
   const byId = (list) => new Map(list.map((d) => [d.id, d]));
   const salesDoc = byId(liveSalesOf(data?.salesInvoices, shopId));
   const salesRetDoc = byId(liveReturnsOf(data?.extras?.salesReturns, shopId));
@@ -107,8 +109,11 @@ export function vatByCommodity(vat, data, { shopId, products = [] } = {}) {
   return { rows, totals };
 }
 
+/** The same split by the product's category (G2: category wise tax). */
+export const vatByCategory = (vat, data, opts = {}) => vatByCommodity(vat, data, { ...opts, by: "category" });
+
 /**
- * The commodity totals against the VAT201 return (buildVat201 / vat201ForPeriod): each pair must be equal.
+ * The commodity (or category) totals against the VAT201 return (buildVat201 / vat201ForPeriod): each pair must be equal.
  * ret: VAT201 result; noVatBox: "4" or "5". -> [{ key, label, commodity, box, ok }], all ok when the split is complete.
  */
 export function commodityVat201Check(split, ret, noVatBox = "4") {

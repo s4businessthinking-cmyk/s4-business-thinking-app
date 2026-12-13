@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { commodityVat201Check, EXPENSE_KEY, NO_CODE_KEY, share, vatByCommodity } from "./vatByCommodity.js";
+import { commodityVat201Check, EXPENSE_KEY, NO_CODE_KEY, share, vatByCategory, vatByCommodity } from "./vatByCommodity.js";
 import { computeVat } from "./taxDomain.js";
 import { buildVat201 } from "./vat201.js";
 
@@ -100,4 +100,19 @@ test("shares add up to the cent and round the closest way, also for returns", ()
   assert.deepEqual(share(0.1, [1, 1, 1]), [0.04, 0.03, 0.03]);
   assert.deepEqual(share(1, [0, 0]), [0.5, 0.5]);
   assert.deepEqual(share(5, []), []);
+});
+
+test("G2: the same split by category reconciles with the VAT201 too", () => {
+  const withCat = products.map((p) => ({ ...p, category: { p1: "Filters", p2: "Brakes" }[p.id] || "" }));
+  const vat = computeVat(data, DEC);
+  const split = vatByCategory(vat, data, { shopId: S, products: withCat });
+  const row = (key) => split.rows.find((r) => r.key === key);
+  assert.deepEqual([row("Filters").salesStd, row("Filters").outputVat, row("Filters").purchStd, row("Filters").inputVat], [44, 2.2, 80, 4]);
+  assert.deepEqual([row("Brakes").salesStd, row("Brakes").outputVat, row("Brakes").purchStd, row("Brakes").inputVat], [86, 4.3, 81, 4.05]);
+  assert.deepEqual([row(NO_CODE_KEY).salesStd, row(NO_CODE_KEY).salesNoVat, row(NO_CODE_KEY).noTrnVat], [15, 14, 1]);
+  const ret = buildVat201(vat, { customers, shopEmirate: "Dubai", noVatBox: "4", entries: [{ id: "m1", box: "6", date: "2026-12-07", ref: "BOE-1", amount: 500, vat: 25 }] });
+  commodityVat201Check(split, ret, "4").forEach((c) => assert.equal(c.ok, true, c.label));
+  // the commodity and category splits are the same money, cut two ways
+  const byCode = vatByCommodity(vat, data, { shopId: S, products: withCat });
+  assert.deepEqual(split.totals, byCode.totals);
 });
