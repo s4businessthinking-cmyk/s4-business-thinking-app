@@ -115,6 +115,8 @@ export function buildSalesAnalytics(data, filters = {}) {
   const salesmanRow = (key) => () => ({ key, count: 0, amount: 0, net: 0, vat: 0, discount: 0, paid: 0, credit: 0, balance: 0, returns: 0, returnsVat: 0, returnsCount: 0, netSales: 0, avgBill: 0,
     salesCost: 0, returnsCost: 0, estimated: false, unknown: false });
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byGroup = new Map(), byCustomer = new Map(), byMethod = new Map(), bySalesman = new Map(), byPeriod = new Map();
+  // always by day, whatever the period unit: the calendar view
+  const byDay = new Map();
   // customer x product: the same line shares as the product view, so a customer's cells add up to their net
   const byCustomerProduct = new Map();
   // employee (salesman) x product: the same line shares, so a salesman's cells add up to their net
@@ -164,6 +166,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     });
     const d = dayOf(inv.invoiceDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { count(row); row.vat = r2(row.vat + tax); });
+    bump(byDay, d, periodRow(d), (row) => { count(row); row.vat = r2(row.vat + tax); });
 
     let lineQty = 0, billCost = 0, billEstimated = false, billUnknown = false;
     const billLines = [];
@@ -252,6 +255,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     });
     const d = dayOf(ret.returnDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); });
+    bump(byDay, d, periodRow(d), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); });
   });
   // each employee's net sales the P&L way, so their rows add up to the KPI; money on the bill is not shown under a product filter
   bySalesman.forEach((row) => {
@@ -263,7 +267,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     if (lineFilter) { row.discount = null; row.paid = null; row.credit = null; row.balance = null; }
   });
   // net sales of each period, the P&L way (the period rows then add up to the KPI)
-  byPeriod.forEach((row) => { row.netSales = r2(row.net - (row.returns - row.returnsVat)); });
+  [byPeriod, byDay].forEach((m) => m.forEach((row) => { row.netSales = r2(row.net - (row.returns - row.returnsVat)); }));
 
   const kpi = {
     count: invoices.length, gross: r2(gross), vat: r2(vat), net: r2(gross - vat), discount: lineFilter ? null : r2(discount),
@@ -285,6 +289,7 @@ export function buildSalesAnalytics(data, filters = {}) {
     invoices: invoices.sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true })),
     lines: lines.sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true })),
     byPeriod: [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period)),
+    byDay: [...byDay.values()].sort((a, b) => a.period.localeCompare(b.period)),
     byCustomer: [...byCustomer.values()].sort(byAmount),
     byProduct: [...byProduct.values()].sort(byNet),
     byBrand: [...byBrand.values()].sort(byNet),

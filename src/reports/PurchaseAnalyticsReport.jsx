@@ -15,6 +15,8 @@ import { TOP_SIZES, topItems } from "./topItems.js";
 import { buildAbstract, OTHERS_KEY } from "./abstract.js";
 import { chartSeries } from "./chartData.js";
 import AnalyticsCharts from "./AnalyticsCharts.jsx";
+import { calendarMonths, monthGrid, nextMonth, prevMonth } from "./calendar.js";
+import AnalyticsCalendar from "./AnalyticsCalendar.jsx";
 import { buildPurchaseAnalytics } from "./purchaseAnalytics.js";
 import DateField from "../components/DateField.jsx";
 import { payMethodLabel } from "./payLabels.js";
@@ -36,6 +38,7 @@ const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"
 const VIEWS = [
   { id: "abstract", bn: "অ্যাবস্ট্র্যাক্ট (এক পাতা)", en: "Abstract (one page)" },
   { id: "graph", bn: "গ্রাফ", en: "Graph" },
+  { id: "calendar", bn: "ক্যালেন্ডার", en: "Calendar" },
   { id: "period", bn: "সময় অনুযায়ী", en: "By period" },
   { id: "vendor", bn: "সাপ্লায়ার", en: "Suppliers" },
   { id: "product", bn: "প্রোডাক্ট", en: "Products" },
@@ -57,6 +60,9 @@ const RETURN_GROUPS = [["list", "রিটার্ন ধরে", "By return"],
 // rate analysis: months shown as columns on the screen and the print (the newest); the export has every month
 const RATE_MONTHS = 6;
 const RATE_PRINT_MONTHS = 3;
+// calendar weekday heads, Monday first (calendar.js WEEK_START); WEEKDAY_OF maps Date.getDay() to them
+const WEEKDAYS = [["সোম", "Mon"], ["মঙ্গল", "Tue"], ["বুধ", "Wed"], ["বৃহঃ", "Thu"], ["শুক্র", "Fri"], ["শনি", "Sat"], ["রবি", "Sun"]];
+const WEEKDAY_OF = [6, 0, 1, 2, 3, 4, 5];
 const STATUS_LABEL = { paid: ["পরিশোধিত", "Paid"], partial: ["আংশিক", "Partial"], unpaid: ["বাকি", "Unpaid"] };
 // Summary tiles are wide enough for an amount on one line; a long label wraps, the figure never breaks.
 const PA_CSS = `
@@ -96,6 +102,9 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const [topBy, setTopBy] = useState("value");
   const [topN, setTopN] = useState(10);
   const [graphMode, setGraphMode] = useState("chart");
+  const [calMonth, setCalMonth] = useState("");
+  const [calDay, setCalDay] = useState("");
+  const dayListRef = useRef(null);
   const periodLabel = (k) => (k.length === 4 ? k : fmtPeriod(k));
   const areaLabel = (key, name) => (key === NO_AREA_KEY ? L("(এলাকা নেই)", "(no area)") : name || key);
   const locs = useMemo(() => normalizeLocations(stockLocations), [stockLocations]);
@@ -130,6 +139,13 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const filters = { shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status, location, area };
   const a = useMemo(() => (rows && !badRange ? buildPurchaseAnalytics({ purchaseInvoices: rows.purchaseInvoices, purchaseReturns: rows.extras?.purchaseReturns || [], products, vendors }, filters) : null),
     [rows, products, vendors, badRange, shopId, from, to, today, vendor, item, brand, category, productGroup, method, user, status, location, area]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Calendar: the months the dates cover; the picked one, else the month of the end date
+  const calMonths = useMemo(() => (a ? calendarMonths(from, to, a.byDay, today) : []), [a, from, to, today]);
+  const curMonth = calMonths.includes(calMonth) ? calMonth : calMonths[calMonths.length - 1] || today.slice(0, 7);
+  const cal = useMemo(() => (a && view === "calendar" ? monthGrid(curMonth, a.byDay, { from, to, today }) : null), [a, view, curMonth, from, to, today]);
+  const dayBills = cal && calDay.startsWith(curMonth) ? a.invoices.filter((r) => r.date === calDay) : [];
+  // a picked day brings its bill list into sight (it sits under the grid)
+  useEffect(() => { if (calDay && view === "calendar") dayListRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [calDay, view]);
   // Supplier history: the supplier picked here (or none, to see one product across suppliers), the product text filter
   // and the dates; landing cost is a cost figure, so only users who may see cost get this view
   const views = VIEWS.filter((v) => !v.cost || canSeeCost);
@@ -169,7 +185,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
   const pct = (v, total) => (total > 0 ? `${((v / total) * 100).toFixed(1)}%` : "");
 
   // rows of the open view in the order shown
-  const viewList = () => (view === "abstract" || view === "graph" ? [] : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
+  const viewList = () => (view === "abstract" || view === "graph" || view === "calendar" ? [] : view === "top" ? topItems(a.byProduct, { by: topBy, n: topN }).rows : view === "area" ? a.byArea : view === "location" ? (locGroup === "product" ? a.byLocationProduct : a.byLocation) : view === "register" ? a.lines : view === "cancelled" ? cancelList() : view === "returns" ? retList() : view === "rateAnalysis" ? rates?.rows || [] : view === "vendorHistory" ? hist?.rows || [] : view === "period" ? a.byPeriod : view === "vendor" ? a.byVendor : view === "product" ? a.byProduct : view === "invoices" ? a.invoices : []);
 
   // The table of the open view, shared by screen, print and CSV: { title, cols, num, rows, foot, extra? }
   // extra: a second table (supplier history: last and average landing cost)
@@ -275,6 +291,21 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
           blank, ...sec(L("সেরা ১০ প্রোডাক্ট (নিট)", "Top 10 products (net)"), c.products, (r) => r.label, (r) => qf(r.qty)),
           blank, ...sec(L("সেরা ১০ সাপ্লায়ার (নিট)", "Top 10 suppliers (net)"), c.parties, (r) => r.label, (r) => String(r.count)),
         ], foot: null };
+    }
+    if (view === "calendar") {
+      const g = cal || monthGrid(curMonth, a.byDay, { from, to, today });
+      const tt = g.totals;
+      const list = g.days.filter((d) => d.inRange && (d.count || d.returns));
+      const picked = dayBills.length ? {
+        title: `${L("এই দিনের বিল", "BILLS OF THE DAY")} — ${fmtDay(calDay)}`,
+        cols: [L("বিল নং", "Bill No"), L("সাপ্লায়ারের বিল নং", "Supplier bill no"), L("সাপ্লায়ার", "Supplier"), L("এন্ট্রি করেছেন", "Entered by"), L("পেমেন্ট", "Payment"), L("অবস্থা", "Status"), amountCol, "VAT", netCol], num: [6, 7, 8],
+        rows: dayBills.map((r) => [r.no, r.supplierNo || "-", r.vendor, r.user || "-", methodName(r.method), statusName(r.status), money(r.amount), money(r.vat), money(r.net)]),
+      } : null;
+      return { title: `${L("পারচেজ ক্যালেন্ডার", "PURCHASE CALENDAR")} — ${fmtPeriod(curMonth)}`,
+        cols: [L("তারিখ", "Date"), L("বার", "Day"), L("বিল", "Bills"), amountCol, "VAT", netCol, `${L("রিটার্ন (VAT সহ)", "Returns (incl. VAT)")} (${cur})`, `${L("নিট ক্রয় (রিটার্নের পরে)", "Net purchases (after returns)")} (${cur})`], num: [2, 3, 4, 5, 6, 7],
+        rows: list.map((d) => [fmtDay(d.day), L(...WEEKDAYS[WEEKDAY_OF[d.weekday]]), String(d.count), money(d.amount), money(d.vat), money(d.net), d.returns ? money(-d.returns) : "", money(d.after)]),
+        foot: [L("মোট", "Total"), L(`${tt.activeDays} দিন`, `${tt.activeDays} day${tt.activeDays === 1 ? "" : "s"}`), String(tt.count), money(tt.amount), money(tt.vat), money(tt.net), tt.returns ? money(-tt.returns) : "", money(tt.after)],
+        ...(picked ? { extra: picked } : {}) };
     }
     if (view === "cancelled") {
       const tt = cb?.totals || { count: 0, total: 0, vat: 0, net: 0, paid: 0, withoutAudit: 0 };
@@ -401,6 +432,11 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
     const k = a.kpi;
     // the abstract carries its own totals block
     if (view === "abstract" || view === "graph") return [];
+    if (view === "calendar") {
+      const tt = (cal || monthGrid(curMonth, a.byDay, { from, to, today })).totals;
+      return [[L("মাস", "Month"), fmtPeriod(curMonth)], [L("বিল", "Bills"), String(tt.count)], [L("মোট ক্রয় (VAT সহ)", "Gross purchases (incl. VAT)"), money(tt.amount)], ["VAT", money(tt.vat)],
+        [L("পারচেজ রিটার্ন (VAT সহ)", "Purchase returns (incl. VAT)"), money(tt.returns)], [L("নিট ক্রয় (রিটার্নের পরে)", "Net purchases (after returns)"), money(tt.after)], [L("ক্রয়ের দিন", "Days with purchases"), String(tt.activeDays)]];
+    }
     if (view === "register") {
       const ls = a.lines;
       const bills = new Set(ls.map((l) => l.invoiceId)).size;
@@ -495,6 +531,36 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
         parties={{ title: L("সেরা ১০ সাপ্লায়ার (নিট)", "Top 10 suppliers (net)"), sub: cur, fmt: fmtAxis, empty,
           rows: c.parties.map((r) => ({ key: r.key, label: r.label, value: r.value, lines: [L(`${r.count}টি বিল`, `${r.count} bill${r.count === 1 ? "" : "s"}`), ...(r.share == null ? [] : [`${L("ভাগ", "Share")}: ${r.share.toFixed(1)}%`])] })) }}
       />
+    );
+  };
+
+  // the Calendar view: the month grid, then the picked day's bills (a row opens its bill)
+  const calendarBody = () => {
+    const x = table().extra;
+    const billsText = (c) => L(`${c}টি বিল`, `${c} bill${c === 1 ? "" : "s"}`);
+    return (
+      <>
+        <AnalyticsCalendar grid={cal} weekdays={WEEKDAYS.map((w) => L(...w))} picked={calDay} onPick={setCalDay} fmt={money} billsText={billsText}
+          returnsText={(v) => `${L("রিটার্ন", "Ret.")} ${money(v)}`}
+          cellLabel={(c) => (!c.inRange ? `${fmtDay(c.day)}: ${L("তারিখের বাইরে", "outside the dates")}` : `${fmtDay(c.day)}: ${billsText(c.count)}, ${money(c.amount)} ${cur}${c.returns ? `, ${L("রিটার্ন", "returns")} ${money(c.returns)}` : ""}`)} />
+        <div ref={dayListRef} style={{ marginTop: 8 }}>
+          {!calDay || !calDay.startsWith(curMonth) ? <div className="si-empty">{L("একটা দিনে ক্লিক করলে সেই দিনের বিল এখানে আসবে", "Click a day to list its bills here")}</div> : (
+            <>
+              <div className="ac-title" style={{ fontSize: 12, fontWeight: 700, margin: "2px 0 3px" }}>{`${L("এই দিনের বিল", "Bills of the day")} — ${fmtDay(calDay)}`}</div>
+              {x ? (
+                <table className="pa-table">
+                  <thead><tr>{x.cols.map((c, i) => <th key={c} className={x.num.includes(i) ? "num" : undefined}>{c}</th>)}</tr></thead>
+                  <tbody>{x.rows.map((r, ri) => (
+                    <tr key={dayBills[ri].id} className={onOpenInvoice ? "is-link" : undefined} onClick={onOpenInvoice ? () => onOpenInvoice(dayBills[ri].id) : undefined} title={onOpenInvoice ? L("বিল খুলুন", "Open bill") : undefined}>
+                      {r.map((c, i) => <td key={i} className={x.num.includes(i) ? "num" : undefined}>{c}</td>)}
+                    </tr>
+                  ))}</tbody>
+                </table>
+              ) : <div className="si-empty">{L("এই দিনে কোনো বিল নেই (এই ফিল্টারে)", "No bills on this day (with these filters)")}</div>}
+            </>
+          )}
+        </div>
+      </>
     );
   };
 
@@ -615,6 +681,15 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                   <option value="table">{L("দেখান: টেবিল", "Show: Table")}</option>
                 </select>
               )}
+              {view === "calendar" && (
+                <span style={{ display: "inline-flex", gap: 3, width: mobile ? "100%" : undefined }}>
+                  <button type="button" className="pm-btn-secondary" disabled={curMonth <= calMonths[0]} onClick={() => setCalMonth(prevMonth(curMonth))} aria-label={L("আগের মাস", "Previous month")}>{"<"}</button>
+                  <select className="pm-input" style={{ width: mobile ? "100%" : 130 }} value={curMonth} onChange={(e) => setCalMonth(e.target.value)} aria-label={L("মাস", "Month")}>
+                    {calMonths.map((m) => <option key={m} value={m}>{fmtPeriod(m)}</option>)}
+                  </select>
+                  <button type="button" className="pm-btn-secondary" disabled={curMonth >= calMonths[calMonths.length - 1]} onClick={() => setCalMonth(nextMonth(curMonth))} aria-label={L("পরের মাস", "Next month")}>{">"}</button>
+                </span>
+              )}
               {view === "location" && (
                 <select className="pm-input" style={{ width: mobile ? "100%" : 210 }} value={locGroup} onChange={(e) => setLocGroup(e.target.value)} aria-label={L("দেখান", "Show")}>
                   <option value="location">{L("দেখান: লোকেশন ধরে", "Show: By location")}</option>
@@ -635,7 +710,7 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
             </div>
             <fieldset className="pm-panel" style={{ margin: 0 }}>
               <legend className="pm-panel-legend">{table().title}</legend>
-              <div className="si-panel-body" style={tableBox}>{view === "graph" && graphMode === "chart" ? graphCharts() : renderTable()}</div>
+              <div className="si-panel-body" style={tableBox}>{view === "graph" && graphMode === "chart" ? graphCharts() : view === "calendar" ? calendarBody() : renderTable()}</div>
             </fieldset>
             {view === "vendorHistory" && hist && hist.summary.length > 0 && (() => {
               const x = table().extra;
@@ -664,6 +739,14 @@ export default function PurchaseAnalyticsReport({ lang = "en", shopId, products 
                 {L(
                   "এই সময়ে বাতিল হওয়া সব পারচেজ বিল (ব্রাঞ্চ ট্রান্সফার আর ওপেনিং ব্যালেন্স বাদ)। কে আর কখন বাতিল করেছে তা অডিট লগ থেকে (বিলের সর্বশেষ 'বাতিল' এন্ট্রি); অডিট লগে না থাকলে বিলে যা লেখা আছে, সেটা 'বিল থেকে' দেখায়। সময়সীমা = যেদিন বাতিল হয়েছে। বাতিল বিল টাকা বা স্টক নাড়ায় না, তাই এই অঙ্ক বিলটা যা হতো তা — হিসাবে ধরা নেই। সাপ্লায়ার ঘরে নাম, মোবাইল, বিল নং বা সাপ্লায়ারের বিল নং লেখা যায়; 'কে বাতিল করেছে' আলাদা বাছা যায়। প্রোডাক্ট, পেমেন্ট, ইউজার আর অবস্থা ফিল্টার এখানে খাটে না। বিলের সারিতে ক্লিক করলে বিল খোলে।",
                   "Every purchase bill cancelled in the period (branch-transfer and opening-balance bills left out). Who cancelled it and when come from the audit log (the bill's latest 'cancel' entry); a bill missing from the log shows what the bill itself carries, marked 'From the bill'. The period is the day it was cancelled. A cancelled bill moves no money or stock, so these figures are what the bill would have been — they are not in the books. The supplier box takes a name, mobile, bill no or the supplier's bill no; 'Cancelled by' picks one person. The product, payment, user and status filters do not apply here. Click a bill row to open it."
+                )}
+              </div>
+            )}
+            {view === "calendar" && (
+              <div className="si-note">
+                {L(
+                  "বাছা মাসের প্রতিটা দিন: ঘরে সেই দিনের ক্রয় (VAT সহ), বিলের সংখ্যা, আর রিটার্ন থাকলে লাল লেখায়; যত বেশি ক্রয়, ঘর তত গাঢ়। উপরের তারিখের বাইরের দিন হালকা, বাছা যায় না। দিনে ক্লিক করলে নিচে সেই দিনের বিল আসে; বিলের সারিতে ক্লিক করলে বিল খোলে। উপরের সব ফিল্টার কাজ করে। মাসের মোট এই মাসের যে দিনগুলো উপরের তারিখের ভেতরে সেগুলোর; তারিখ পুরো মাস হলে নিট ক্রয় উপরের KPI-এর সমান। Print / Excel-এ ক্রয় বা রিটার্ন থাকা দিনগুলো, আর একটা দিন বাছা থাকলে সেই দিনের বিল।",
+                  "Each day of the picked month: the day's purchases (incl. VAT), the bill count, and returns in red when there are any; the more bought, the darker the cell. Days outside the dates above are dimmed and cannot be picked. Click a day to list its bills below; click a bill to open it. All filters above apply. The month totals cover the days of this month inside the dates above; when the dates are the whole month, net purchases equal the KPI above. Print / Excel list the days with purchases or returns, and the picked day's bills when a day is picked."
                 )}
               </div>
             )}

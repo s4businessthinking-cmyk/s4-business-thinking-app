@@ -62,6 +62,8 @@ export function buildPurchaseAnalytics(data, filters = {}) {
 
   const periodRow = (period) => () => ({ period, count: 0, amount: 0, net: 0, vat: 0, returns: 0, returnsVat: 0, netPurchases: 0 });
   const byProduct = new Map(), byBrand = new Map(), byCategory = new Map(), byGroup = new Map(), byVendor = new Map(), byMethod = new Map(), byUser = new Map(), byPeriod = new Map();
+  // always by day, whatever the period unit: the calendar view
+  const byDay = new Map();
   // location (godown) rows: the bills' net and the returns made against them; location x product: the same line shares
   const locationRow = (key) => () => ({ key, savedName: "", count: 0, amount: 0, net: 0, qty: 0, returns: 0, returnsVat: 0, returnsCount: 0, netPurchases: 0 });
   const byLocation = new Map(), byLocationProduct = new Map();
@@ -100,6 +102,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     bump(byUser, who, () => ({ key: who, count: 0, amount: 0, net: 0 }), count);
     const d = dayOf(inv.invoiceDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { count(row); row.vat = r2(row.vat + tax); });
+    bump(byDay, d, periodRow(d), (row) => { count(row); row.vat = r2(row.vat + tax); });
 
     let lineQty = 0;
     const billLines = [];
@@ -159,9 +162,10 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     bump(byArea, rar.key, areaRow(rar.key, rar.name), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); row.returnsCount += 1; });
     const d = dayOf(ret.returnDate), period = unit === "day" ? d : d.slice(0, 7);
     bump(byPeriod, period, periodRow(period), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); });
+    bump(byDay, d, periodRow(d), (row) => { row.returns = r2(row.returns + total); row.returnsVat = r2(row.returnsVat + tax); });
   });
   // net purchases of each period, the P&L way (the period rows then add up to the KPI)
-  byPeriod.forEach((row) => { row.netPurchases = r2(row.net - (row.returns - row.returnsVat)); });
+  [byPeriod, byDay].forEach((m) => m.forEach((row) => { row.netPurchases = r2(row.net - (row.returns - row.returnsVat)); }));
   byLocation.forEach((row) => { row.netPurchases = r2(row.net - (row.returns - row.returnsVat)); });
   byArea.forEach((row) => { row.netPurchases = r2(row.net - (row.returns - row.returnsVat)); row.suppliers = row.suppliers.size; });
 
@@ -177,6 +181,7 @@ export function buildPurchaseAnalytics(data, filters = {}) {
     invoices: invoices.sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true })),
     lines: lines.sort((a, b) => b.date.localeCompare(a.date) || String(b.no).localeCompare(String(a.no), undefined, { numeric: true })),
     byPeriod: [...byPeriod.values()].sort((a, b) => a.period.localeCompare(b.period)),
+    byDay: [...byDay.values()].sort((a, b) => a.period.localeCompare(b.period)),
     byVendor: [...byVendor.values()].sort(byAmount),
     byProduct: [...byProduct.values()].sort(byNet),
     byBrand: [...byBrand.values()].sort(byNet),
