@@ -1,6 +1,7 @@
 // Statistics report: counts of the shop's masters (customers, suppliers, products, employees) and of the documents
 // entered in a period (bills, orders, returns, vouchers, expenses ...) - numbers of records only, no money.
 // Rules in statistics.js. Print and Excel.
+import { defaultReportRange } from "../settings/reportSettings.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -19,11 +20,12 @@ const csvCell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"
 // the document lists read from this device (masters come from the app shell, employees are read here too)
 const LISTS = [...new Set(STAT_DOCS.map((d) => d.list)), "employees"];
 
-export default function StatisticsReport({ lang = "en", shopId, customers = [], vendors = [], products = [], shopName = "", toast, canPrint = false, isOwner = false }) {
+export default function StatisticsReport({ lang = "en", shopId, customers = [], vendors = [], products = [], shopName = "", toast, canPrint = false, isOwner = false, shop = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
-  const [from, setFrom] = useState(monthStart);
-  const [to, setTo] = useState(() => localDay());
+  // the shop's default report period (Settings -> Report settings); month to date unless the owner chose another
+  const [from, setFrom] = useState(() => defaultReportRange(shop).from);
+  const [to, setTo] = useState(() => defaultReportRange(shop).to);
   const [lists, setLists] = useState(null);
   const [error, setError] = useState("");
   const [tick, setTick] = useState(0);

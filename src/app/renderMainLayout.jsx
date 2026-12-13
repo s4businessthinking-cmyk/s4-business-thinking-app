@@ -1,3 +1,4 @@
+import { loadWallpaper, wallpaperStyle } from "../settings/wallpaper.js";
 import AppGlobalSearch from "../dashboard/AppGlobalSearch.jsx";
 import { ERP_MOBILE_CSS, TAB_SHORTCUT_KEYS, designPreviewHtml, saveSiColor, saveSiShowCode } from "./mainAppHelpers.js";
 import { Header } from "../components/AppHeader.jsx";
@@ -190,7 +191,7 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
             </div>
             <button style={s.sideLogout} onClick={handleLogout}> {t.logout}</button>
           </div>}
-          <div style={s.desktopContent}>
+          <div style={wallpaperStyle(s.desktopContent, { url: loadWallpaper(shopId), dark: theme === "dark", on: tab === "dashboard" })}>
             {tab!=="dashboard"&&(
               <div onDoubleClick={()=>setPageMax(m=>!m)}
                 style={{ ...docModalTitleChrome, position:"sticky", top:0, zIndex:8 }}>

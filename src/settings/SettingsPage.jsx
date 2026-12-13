@@ -1,3 +1,5 @@
+import { offlinePatch } from "../offline/offlineRepository";
+import { ChangeTaxPanel, HelpShortcutsPanel, ReportSettingsPanel, WallpaperCard } from "./SettingsExtras.jsx";
 import { branchTransferSettingsCopy, BranchTransferSettingsPanel } from "../branch-transfer/BranchTransferNative.jsx";
 import { APP_VERSION } from "../update/githubUpdateService";
 import { Fragment } from "react";
@@ -27,10 +29,10 @@ const SETTING_ACCENTS = {
   profile: "#2563eb", period: "#b45309", pin: "#7c3aed", shop: "#0284c7", invite: "#ea580c",
   team: "#0d9488", groups: "#4f46e5", orderModule: "#0891b2", branchTransfer: "#059669", branchSession: "#c2410c", wastyle: "#16a34a",
   theme: "#475569", language: "#db2777", print: "#1d4ed8", sync: "#0ea5e9", backup: "#c2410c",
-  license: "#9333ea", update: "#2563eb", help: "#64748b",
+  license: "#9333ea", update: "#2563eb", help: "#64748b", shortcuts: "#0f766e", reportSettings: "#7c2d12", changeTax: "#be123c",
 };
 
-export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMember, branchAdminShopId = "", branchTransferSettings, canUseBranchTransfer = false, closeTeamMember, cloudPullBusy, cloudUploadBusy, createBranchCounterLogin, createMainCounterLogin, createStaffMember, customers = [], vendors = [], deleteInviteCode, generateNewCode, handleLogout, inviteCodes, isDesktop, isOwner, lang, lastCloudPullAt, localShop, mergeShopRecord, onSwitchBranch, orderModuleEnabled, orderSettingsSaving, periodLock, products, profile, refreshSyncDashboard, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, setBranchTransferSettings, setLang, setLocalShop, setPinModal, setPrintSettingsOpen, setSettingsPage, setStaffForm, setStaffPwReset, setTheme, setWaStyle, settingsPage, shopId, stPage, staffForm, staffPwReset, staffSaving, syncDashboard, syncState, t, team, teamEmployees, th, theme, toast, user, userGroups, waStyle }) {
+export function SettingsPage({ setTab = null, patchProductInList = null, WA_STYLES, activeBranch = null, applyGroupToMember, branchAdminShopId = "", branchTransferSettings, canUseBranchTransfer = false, closeTeamMember, cloudPullBusy, cloudUploadBusy, createBranchCounterLogin, createMainCounterLogin, createStaffMember, customers = [], vendors = [], deleteInviteCode, generateNewCode, handleLogout, inviteCodes, isDesktop, isOwner, lang, lastCloudPullAt, localShop, mergeShopRecord, onSwitchBranch, orderModuleEnabled, orderSettingsSaving, periodLock, products, profile, refreshSyncDashboard, resetStaffPassword, runCloudDownload, runCloudUpload, s, saveMemberDefaults, saveMemberPosition, saveOrderModuleEnabled, savePermissions, saveUserGroups, setBranchTransferSettings, setLang, setLocalShop, setPinModal, setPrintSettingsOpen, setSettingsPage, setStaffForm, setStaffPwReset, setTheme, setWaStyle, settingsPage, shopId, stPage, staffForm, staffPwReset, staffSaving, syncDashboard, syncState, t, team, teamEmployees, th, theme, toast, user, userGroups, waStyle }) {
         const cloudLicensed = isCloudAccessAllowedSync();
         const bnS = lang==="bn";
         const plain = (v)=>String(v||"").replace(/^[^\p{L}\p{N}]+/u,"");
@@ -63,6 +65,9 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
           itemOf("license", { label:bnS?"লাইসেন্স স্ট্যাটাস":"License status", sub:bnS?"ঐচ্ছিক লাইসেন্স অ্যাক্টিভেশন":"Optional license activation" }),
           itemOf("update", { label:plain(t.updateTitle), sub:`v${APP_VERSION} · ${t.updateSub}` }),
           itemOf("help", { label:plain(t.helpTitle), sub:t.helpMenuSub }),
+          itemOf("shortcuts", { label:bnS?"শর্টকাট কী ও সাহায্যের বিষয়":"Shortcut keys & help topics", sub:bnS?"সব শর্টকাট এক পাতায়, কাজের ধাপ":"Every shortcut on one page, how-to steps" }),
+          itemOf("reportSettings", { label:bnS?"রিপোর্ট সেটিংস":"Report settings", sub:bnS?"সব রিপোর্ট হাব, ডিফল্ট সময়, প্রিন্ট / Excel":"Every report hub, default period, print / Excel" }),
+          isOwner && itemOf("changeTax", { label:bnS?"ট্যাক্স বদলান":"Change tax", sub:bnS?"সব প্রোডাক্টের VAT % এক ধাপে":"VAT % of all products in one step" }),
         ].filter(Boolean);
         const openItem = (it)=>{ if (it.action) it.action(); else setSettingsPage(it.id); };
         const current = items.find(it=>it.id===stPage);
@@ -82,12 +87,12 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
         const settingGroups = [
           { key:"company", label:bnS?"অ্যাকাউন্ট ও দোকান":"Account & Company", ids:["profile","shop","pin","period","license"] },
           { key:"team", label:bnS?"টিম":"Team", ids:["team","groups","invite"] },
-          { key:"features", label:bnS?"ফিচার":"Features", ids:["options","orderModule","branchTransfer","wastyle"] },
-          { key:"display", label:bnS?"দেখা ও প্রিন্ট":"Display & Print", ids:["print","theme","language"] },
+          { key:"features", label:bnS?"ফিচার":"Features", ids:["options","changeTax","orderModule","branchTransfer","wastyle"] },
+          { key:"display", label:bnS?"দেখা ও প্রিন্ট":"Display & Print", ids:["print","reportSettings","theme","language"] },
           { key:"data", label:bnS?"ডেটা ও সিস্টেম":"Data & System", ids:["backup","sync","update"] },
-          { key:"help", label:bnS?"সাহায্য":"Help", ids:["help"] },
+          { key:"help", label:bnS?"সাহায্য":"Help", ids:["help","shortcuts"] },
         ].map(g=>({ ...g, items:g.ids.map(id=>items.find(it=>it.id===id)).filter(Boolean) }))
-          .concat([{ key:"other", label:"", items:items.filter(it=>!["profile","shop","pin","period","license","team","groups","invite","positions","options","orderModule","branchTransfer","wastyle","print","theme","language","backup","sync","update","help"].includes(it.id)) }])
+          .concat([{ key:"other", label:"", items:items.filter(it=>!["profile","shop","pin","period","license","team","groups","invite","positions","options","orderModule","branchTransfer","wastyle","print","theme","language","backup","sync","update","help","shortcuts","reportSettings","changeTax"].includes(it.id)) }])
           .filter(g=>g.items.length);
         const groupHead = (label, first) => label && (
           <div style={{ fontSize:11, fontWeight:900, letterSpacing:0.4, textTransform:"uppercase", color:th.txtMuted, padding:isDesktop?"10px 10px 4px":"4px 4px 6px", marginTop:first?0:(isDesktop?4:14), borderTop:!first&&isDesktop?`1px solid ${th.border}`:"none" }}>{label}</div>
@@ -270,6 +275,32 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
 
           {stPage==="help"&&(
             <HelpSettingsPanel t={t} lang={lang} th={th} s={s} />
+          )}
+          {stPage==="shortcuts"&&(
+            <HelpShortcutsPanel lang={lang} th={th} s={s} onOpenTab={setTab} />
+          )}
+          {stPage==="reportSettings"&&(
+            <ReportSettingsPanel lang={lang} th={th} s={s} shop={localShop} isOwner={!!isOwner} toast={toast} onOpenTab={setTab}
+              onOpenPrintSettings={()=>setPrintSettingsOpen(true)}
+              onSavePeriod={async (next)=>{
+                const updated = await saveShopRecord(shopId, { reportDefaultPeriod: next }, { ownerUid: user?.uid, profile, user });
+                setLocalShop(prev=>mergeShopRecord(prev, updated || { reportDefaultPeriod: next }));
+              }} />
+          )}
+          {stPage==="changeTax"&&isOwner&&(
+            <ChangeTaxPanel lang={lang} th={th} s={s} products={products} toast={toast}
+              onApply={async (changes, info)=>{
+                let done = 0;
+                for (const ch of changes) {
+                  const prod = products.find((p)=>p.id===ch.id);
+                  const patch = { ...ch.patch, updatedAt: new Date().toISOString() };
+                  await offlinePatch("products", ch.id, patch, prod);
+                  patchProductInList?.(ch.id, patch);
+                  done += 1;
+                }
+                logAudit({ shopId, user, profile, action: "edit", collection: "products", docId: shopId, docNo: "Change tax", note: `VAT ${info.side} -> ${info.to}%${info.from !== "" ? ` (from ${info.from}%)` : ""}: ${done} product(s)` });
+                return done;
+              }} />
           )}
 
           {stPage==="invite"&&isOwner&&(
@@ -569,6 +600,10 @@ export function SettingsPage({ WA_STYLES, activeBranch = null, applyGroupToMembe
                 </button>
               </div>
             </div>
+          )}
+
+          {stPage==="theme"&&shopId&&(
+            <WallpaperCard lang={lang} th={th} s={s} shopId={shopId} isOwner={!!isOwner} toast={toast} onChanged={()=>setLocalShop(prev=>({ ...prev }))} />
           )}
 
           {stPage==="backup"&&(isOwner||may("manageBackup"))&&shopId&&(

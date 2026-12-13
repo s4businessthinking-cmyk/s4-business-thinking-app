@@ -1,6 +1,7 @@
 // Sales Analytics: one screen over the live sales bills and returns for a period, with filters and export,
 // broken down by period, customer, product, brand / category / product group, payment method and salesman, plus the money each
 // employee collected (bills and receipts) and each employee's performance (sales, margin, collection).
+import { defaultReportRange } from "../settings/reportSettings.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PM_CSS } from "../product-master/pmStyles";
 import { SI_CSS, usePmFitHeight, usePmMobile } from "../sales-invoice/siSkin";
@@ -105,11 +106,12 @@ const SA_CSS = `
 .sa-bar { display: inline-block; height: 6px; background: #93b4e8; border-radius: 2px; vertical-align: middle; }
 `;
 
-export default function SalesAnalyticsReport({ lang = "en", shopId, products = [], shopName = "", cur = "AED", toast, canPrint = false, canSeeCost = false, onOpenInvoice, stockLocations, customers = [] }) {
+export default function SalesAnalyticsReport({ lang = "en", shopId, products = [], shopName = "", cur = "AED", toast, canPrint = false, canSeeCost = false, onOpenInvoice, stockLocations, customers = [] , shop = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
-  const [from, setFrom] = useState(monthStart);
-  const [to, setTo] = useState(() => localDay());
+  // the shop's default report period (Settings -> Report settings); month to date unless the owner chose another
+  const [from, setFrom] = useState(() => defaultReportRange(shop).from);
+  const [to, setTo] = useState(() => defaultReportRange(shop).to);
   const [view, setView] = useState("period");
   const [marginSort, setMarginSort] = useState("");
   const [histCustomer, setHistCustomer] = useState("");
