@@ -53,17 +53,19 @@ describe("printDesign applyDesign footer + logo clearance", () => {
   });
 });
 
-it("custom layout: the bill-number barcode sits under the bill-number field, once per copy, only when asked", async () => {
-  const { renderLayoutDocument: render, defaultLayout: layoutOf, SAMPLE_DATA: sample } = await import("./printDesign.js");
+it("custom layout: the bill-number barcode takes the first free place, once per copy, only when asked", async () => {
+  const { renderLayoutDocument: render, defaultLayout: layoutOf, SAMPLE_DATA: sample, barcodeBoxFor } = await import("./printDesign.js");
   const layout = layoutOf("invoice");
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="5"><rect width="1" height="5"/></svg>';
-  const plain = render(layout, "invoice", sample.invoice, { copies: 1 });
-  assert.equal(plain.includes('class="el bc"'), false);
+  assert.equal(render(layout, "invoice", sample.invoice, { copies: 1 }).includes('class="el bc"'), false);
   const withCode = render(layout, "invoice", sample.invoice, { copies: 2, barcodeSvg: svg });
   assert.equal(withCode.split('class="el bc"').length - 1, 2);
-  const no = layout.elements.find((e) => e.type === "field" && e.field === "invoiceNo");
-  assert.ok(withCode.includes(`left:${no.x}mm;top:${no.y + no.h}mm;width:${no.w}mm;height:8mm`));
-  // a layout without the field: top right corner
-  const bare = { ...layout, elements: layout.elements.filter((e) => e !== no) };
-  assert.ok(render(bare, "invoice", sample.invoice, { barcodeSvg: svg }).includes(`left:${(parseFloat(layout.width) || 210) - 70}mm;top:4mm`));
+  // the place lies over no other element of the layout
+  const box = barcodeBoxFor(layout);
+  const over = layout.elements.filter((e) => e.type !== "line").some((e) => e.x < box.x + box.w && e.x + e.w > box.x && e.y < box.y + 8 && e.y + e.h > box.y);
+  assert.equal(over, false);
+  assert.ok(withCode.includes(`left:${box.x}mm;top:${box.y}mm;width:${box.w}mm;height:8mm`));
+  // a bill-number field with free room under it: the barcode goes there
+  const roomy = { width: 210, height: 297, elements: [{ type: "field", field: "invoiceNo", x: 20, y: 50, w: 60, h: 5, align: "left" }] };
+  assert.deepEqual(barcodeBoxFor(roomy), { x: 20, y: 55, w: 60, align: "left" });
 });
