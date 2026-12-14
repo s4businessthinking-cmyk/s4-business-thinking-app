@@ -214,19 +214,27 @@ export async function submitEInvoiceXml({ config, xml, transport = defaultAspTra
 }
 
 /**
- * doc.eInvoice after a send. Success -> status submitted / accepted with the ASP's reference; anything else keeps the
- * document's ready / queued status and records the error. The XML digest is kept so a later bill change shows.
+ * doc.eInvoice after a send.
+ * - accepted / submitted (HTTP 2xx): that status with the ASP's reference, and the XML that went out (sentXml) - the
+ *   shop keeps what it issued for the retention period, whatever happens to the bill later.
+ * - rejected (HTTP 2xx and the ASP's status says so): status "rejected" with the ASP's words; the bill is corrected,
+ *   checked again (that makes it ready) and sent again.
+ * - failed (no answer / not 2xx): the document keeps its ready / queued status and the error is recorded for a retry.
  */
 export function submissionRecord(saved, state, result, { aspName = "", by = "", uid = "", now = new Date() } = {}) {
   const at = new Date(now).toISOString();
   const prev = saved && typeof saved === "object" ? saved : {};
   const attempt = { lastAttemptAt: at, httpStatus: result.httpStatus || 0, aspOutcome: result.outcome, aspName };
+  if (result.outcome === "rejected") {
+    return { ...prev, ...attempt, status: "rejected", digest: state.digest, errors: [], lastError: result.message || result.aspStatus || "rejected", aspStatus: result.aspStatus || "", aspRef: result.aspRef || prev.aspRef || "", rejectedAt: at };
+  }
   if (!result.ok) {
     return { ...prev, status: ["ready", "queued"].includes(prev.status) ? prev.status : "ready", digest: prev.digest || state.digest, ...attempt, lastError: result.message || result.outcome, aspStatus: result.aspStatus || "" };
   }
   return {
     ...prev, ...attempt, status: result.outcome === "accepted" ? "accepted" : "submitted", digest: state.digest, errors: [],
     submittedAt: at, submittedBy: by, submittedUid: uid, aspRef: result.aspRef || "", aspStatus: result.aspStatus || "", lastError: "",
+    uuid: state.edoc?.uuid || prev.uuid || "", sentXml: state.xml || "",
     format: prev.format || "PINT AE (UBL 2.1)",
   };
 }

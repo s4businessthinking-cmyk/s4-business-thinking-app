@@ -107,7 +107,10 @@ test("the document record: submitted keeps the reference; a failure keeps Ready 
   assert.deepEqual([ok.status, ok.aspRef, ok.submittedAt, ok.submittedBy, ok.digest, ok.queuedAt], ["submitted", "A-1", "2026-11-25T09:00:00.000Z", "Owner", "abc123", saved.queuedAt]);
   assert.equal(submissionRecord(saved, state, { ok: true, outcome: "accepted", httpStatus: 200 }).status, "accepted");
   const bad = submissionRecord(saved, state, { ok: false, outcome: "rejected", httpStatus: 200, message: "Buyer TRN invalid", aspStatus: "REJECTED" }, { now });
-  assert.deepEqual([bad.status, bad.lastError, bad.aspOutcome, bad.submittedAt], ["queued", "Buyer TRN invalid", "rejected", undefined]);
+  assert.deepEqual([bad.status, bad.lastError, bad.aspOutcome, bad.submittedAt, bad.sentXml], ["rejected", "Buyer TRN invalid", "rejected", undefined, undefined]);
+  // the XML that went out is kept with the reference
+  const kept = submissionRecord(saved, { ...state, xml: "<Invoice/>", edoc: { uuid: "u-1" } }, { ok: true, outcome: "submitted", httpStatus: 202, aspRef: "A-2" }, { now });
+  assert.deepEqual([kept.sentXml, kept.uuid, kept.aspRef], ["<Invoice/>", "u-1", "A-2"]);
   assert.equal(submissionRecord({ status: "ready", digest: "abc123" }, state, { ok: false, outcome: "failed", httpStatus: 0, message: "Failed to fetch" }).status, "ready");
   // no credential ever lands on the document
   assert.ok(!JSON.stringify([ok, bad]).includes("tok-123"));
