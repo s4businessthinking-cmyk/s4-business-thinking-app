@@ -1,12 +1,6 @@
-import crypto from "node:crypto";
 import { fail } from "./errors.js";
-
-const CODE_TTL_MS = 10 * 60 * 1000;
-const RESEND_GAP_MS = 60 * 1000;
-const MAX_SENDS_PER_HOUR = 5;
-const MAX_TRIES = 5;
-
-const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
+import { codeMail } from "./mailer.js";
+import { CODE_TTL_MS, createMailCodes } from "./mailCodes.js";
 
 export const maskEmail = (email) => {
   const [name, domain] = String(email || "").split("@");
@@ -15,9 +9,10 @@ export const maskEmail = (email) => {
   return `${keep}${"*".repeat(Math.max(2, name.length - keep.length))}@${domain}`;
 };
 
-/** Owner PIN recovery: a 6-digit code mailed to the owner's login email. Codes live in memory only. */
+/** Owner PIN recovery: a 6-digit code mailed to the owner's login email. */
 export function createPinResetService({ db, store, sendMail }) {
-  const pending = new Map();
+  const mailCodes = createMailCodes(db);
+  const pinKey = (uid) => `pin:${uid}`;
 
   const ownerAccount = async (uid) => {
     const account = await db.findAccountByUid(uid);
@@ -31,33 +26,37 @@ export function createPinResetService({ db, store, sendMail }) {
     async requestCode(uid) {
       if (!sendMail) fail("unavailable", "Email is not set up on the server yet.");
       const account = await ownerAccount(uid);
-      const now = Date.now();
-      const prev = pending.get(uid);
-      if (prev && now - prev.sentAt < RESEND_GAP_MS) fail("resource-exhausted", "Wait a minute before asking for another code.");
-      const sends = (prev?.sends || []).filter((t) => now - t < 60 * 60 * 1000);
-      if (sends.length >= MAX_SENDS_PER_HOUR) fail("resource-exhausted", "Too many codes requested. Try again later.");
+      const block = await mailCodes.sendBlock(pinKey(uid));
+      if (block === "too-soon") fail("resource-exhausted", "Wait a minute before asking for another code.");
+      if (block === "too-many") fail("resource-exhausted", "Too many codes requested. Try again later.");
 
-      const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
-      await sendMail({
-        to: account.email,
-        subject: `S4 Business Thinking — owner PIN reset code ${code}`,
-        text: `Your owner PIN reset code is ${code}\n\nIt expires in 10 minutes. If you did not ask for this, someone may know your login password — change it.\n\nআপনার মালিকের পিন রিসেট কোড: ${code}\n১০ মিনিটের মধ্যে ব্যবহার করুন। আপনি না চাইলে কেউ আপনার লগইন পাসওয়ার্ড জানে — পাসওয়ার্ড বদলান।`,
-      });
-      pending.set(uid, { hash: sha256(`${uid}:${code}`), expiresAt: now + CODE_TTL_MS, sentAt: now, sends: [...sends, now], tries: 0 });
+      const code = mailCodes.newCode();
+      try {
+        await sendMail({
+          to: account.email,
+          ...codeMail({
+            code,
+            what: { subject: "owner PIN reset code", en: "Your owner PIN reset code", bn: "আপনার মালিকের পিন রিসেট কোড" },
+            lines: {
+              en: ["It expires in 10 minutes.", "If you did not ask for this, someone may know your login password - change it."],
+              bn: ["১০ মিনিটের মধ্যে ব্যবহার করুন।", "আপনি না চাইলে কেউ আপনার লগইন পাসওয়ার্ড জানে - পাসওয়ার্ড বদলান।"],
+            },
+          }),
+        });
+      } catch (error) {
+        console.error("[S4 ERP] PIN reset mail failed", error?.code || "", error?.message || error);
+        fail("unavailable", "The code email could not be sent. Try again in a few minutes.");
+      }
+      await mailCodes.remember(pinKey(uid), code);
       return { ok: true, email: maskEmail(account.email), expiresInSec: CODE_TTL_MS / 1000 };
     },
 
     async verifyCode(uid, { code }) {
       await ownerAccount(uid);
-      const entry = pending.get(uid);
-      if (!entry || entry.expiresAt < Date.now()) fail("not-found", "The code has expired. Ask for a new one.");
-      entry.tries += 1;
-      const given = Buffer.from(sha256(`${uid}:${String(code || "").trim()}`));
-      if (!crypto.timingSafeEqual(given, Buffer.from(entry.hash))) {
-        if (entry.tries >= MAX_TRIES) entry.expiresAt = 0;
-        fail("invalid-argument", entry.tries >= MAX_TRIES ? "Too many wrong codes. Ask for a new one." : "Wrong code.");
-      }
-      pending.delete(uid);
+      const result = await mailCodes.take(pinKey(uid), code);
+      if (result === "expired") fail("not-found", "The code has expired. Ask for a new one.");
+      if (result === "locked") fail("invalid-argument", "Too many wrong codes. Ask for a new one.");
+      if (result === "wrong") fail("invalid-argument", "Wrong code.");
       return { ok: true };
     },
   };

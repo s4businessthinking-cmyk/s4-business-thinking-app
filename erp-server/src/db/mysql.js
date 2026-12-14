@@ -80,6 +80,14 @@ const SCHEMA = [
     updated_by VARCHAR(128) NULL,
     updated_at VARCHAR(32) NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
+  `CREATE TABLE IF NOT EXISTS mail_codes (
+    code_key VARCHAR(191) NOT NULL PRIMARY KEY,
+    hash VARCHAR(64) NOT NULL,
+    expires_at BIGINT NOT NULL,
+    sent_at BIGINT NOT NULL,
+    tries INT NOT NULL,
+    sends_json TEXT NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin`,
   `CREATE TABLE IF NOT EXISTS vendor_leads (
     id VARCHAR(64) NOT NULL PRIMARY KEY,
     company_name VARCHAR(200) NOT NULL,
@@ -487,6 +495,30 @@ export async function createMysqlDb(options) {
         [licenseId, status, reason ?? null, updatedBy ?? null, updatedAt]
       );
       return toLicenseStatus(await one("SELECT * FROM license_status WHERE license_id = ?", [licenseId]));
+    },
+    async getMailCode(key) {
+      const row = await one("SELECT * FROM mail_codes WHERE code_key = ?", [key]);
+      if (!row) return null;
+      return {
+        key: row.code_key,
+        hash: row.hash,
+        expiresAt: Number(row.expires_at),
+        sentAt: Number(row.sent_at),
+        tries: Number(row.tries),
+        sends: JSON.parse(row.sends_json || "[]"),
+      };
+    },
+    async putMailCode({ key, hash, expiresAt, sentAt, tries, sends }) {
+      await pool.query(
+        `INSERT INTO mail_codes (code_key, hash, expires_at, sent_at, tries, sends_json)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE hash = VALUES(hash), expires_at = VALUES(expires_at), sent_at = VALUES(sent_at),
+           tries = VALUES(tries), sends_json = VALUES(sends_json)`,
+        [key, hash, expiresAt, sentAt, tries, JSON.stringify(sends || [])]
+      );
+    },
+    async deleteMailCodesBefore(sentBefore) {
+      await pool.query("DELETE FROM mail_codes WHERE sent_at < ?", [sentBefore]);
     },
     async getVendorLead(id) {
       const [rows] = await pool.query("SELECT * FROM vendor_leads WHERE id = ? LIMIT 1", [id]);

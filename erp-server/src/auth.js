@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { promisify } from "node:util";
 import { fail } from "./errors.js";
+import { codeMail } from "./mailer.js";
+import { CODE_TTL_MS, createMailCodes } from "./mailCodes.js";
 
 const scrypt = promisify(crypto.scrypt);
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 64 };
@@ -64,26 +66,19 @@ function acceptablePassword(password) {
   const s = String(password || "");
   return s.length >= 8 && /[A-Za-z]/.test(s) && /\d/.test(s);
 }
-const SIGNUP_CODE_TTL_MS = 10 * 60 * 1000;
-const SIGNUP_RESEND_GAP_MS = 60 * 1000;
 
 export function createAuthService({ db, cfg, sendMail = null }) {
   const tokens = createTokens(cfg.jwtSecret);
   const attempts = new Map();
-  const signupCodes = new Map();
+  const mailCodes = createMailCodes(db);
+  const signupKey = (email) => `signup:${email}`;
   // Username-only accounts get a placeholder address that cannot receive mail.
   const needsSignupCode = (email) => !!sendMail && !email.endsWith(LOCAL_EMAIL_DOMAIN);
 
-  const takeSignupCode = (email, code) => {
-    const entry = signupCodes.get(email);
-    if (!entry || entry.expiresAt < Date.now()) fail("invalid-argument", "auth/email-code-expired");
-    entry.tries += 1;
-    const given = Buffer.from(sha256(`${email}:${String(code || "").trim()}`));
-    if (!crypto.timingSafeEqual(given, Buffer.from(entry.hash))) {
-      if (entry.tries >= 5) signupCodes.delete(email);
-      fail("invalid-argument", "auth/invalid-email-code");
-    }
-    signupCodes.delete(email);
+  const takeSignupCode = async (email, code) => {
+    const result = await mailCodes.take(signupKey(email), code);
+    if (result === "expired") fail("invalid-argument", "auth/email-code-expired");
+    if (result !== "ok") fail("invalid-argument", "auth/invalid-email-code");
   };
 
   const throttle = (key) => {
@@ -129,16 +124,30 @@ export function createAuthService({ db, cfg, sendMail = null }) {
       if (!sendMail) fail("failed-precondition", "auth/email-not-configured");
       throttle(`signup-code:${ip}`);
       if (await db.findAccountByEmail(e)) fail("already-exists", "auth/email-already-in-use");
-      const prev = signupCodes.get(e);
-      if (prev && Date.now() - prev.sentAt < SIGNUP_RESEND_GAP_MS) fail("resource-exhausted", "auth/code-resend-too-soon");
-      const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
-      await sendMail({
-        to: e,
-        subject: `S4 Business Thinking — email verification code ${code}`,
-        text: `Your verification code is ${code}\n\nIt expires in 10 minutes. If you did not create an S4 Business Thinking account, ignore this email.\n\nআপনার যাচাই কোড: ${code}\n১০ মিনিটের মধ্যে ব্যবহার করুন। আপনি অ্যাকাউন্ট না খুললে এই ইমেইল উপেক্ষা করুন।`,
-      });
-      signupCodes.set(e, { hash: sha256(`${e}:${code}`), expiresAt: Date.now() + SIGNUP_CODE_TTL_MS, sentAt: Date.now(), tries: 0 });
-      return { ok: true, required: true, expiresInSec: SIGNUP_CODE_TTL_MS / 1000 };
+      const block = await mailCodes.sendBlock(signupKey(e));
+      if (block === "too-soon") fail("resource-exhausted", "auth/code-resend-too-soon");
+      if (block === "too-many") fail("resource-exhausted", "auth/too-many-codes");
+      const code = mailCodes.newCode();
+      try {
+        await sendMail({
+          to: e,
+          ...codeMail({
+            code,
+            what: { subject: "verification code", en: "Your verification code", bn: "আপনার যাচাই কোড" },
+            lines: {
+              en: ["It expires in 10 minutes.", "If you did not create an S4 Business Thinking account, ignore this email."],
+              bn: ["১০ মিনিটের মধ্যে ব্যবহার করুন।", "আপনি অ্যাকাউন্ট না খুললে এই ইমেইল উপেক্ষা করুন।"],
+            },
+          }),
+        });
+      } catch (error) {
+        // The mail server refused or could not be reached: say so instead of a bare 500.
+        console.error("[S4 ERP] signup code mail failed", error?.code || "", error?.message || error);
+        fail("unavailable", "auth/email-send-failed");
+      }
+      await mailCodes.remember(signupKey(e), code);
+      mailCodes.prune().catch(() => {});
+      return { ok: true, required: true, expiresInSec: CODE_TTL_MS / 1000 };
     },
 
     /** `byShopOwner`: a signed-in owner is adding staff, so the address needs no code. */
@@ -148,7 +157,7 @@ export function createAuthService({ db, cfg, sendMail = null }) {
       if (!acceptablePassword(password)) fail("invalid-argument", "auth/weak-password");
       throttle(`signup:${ip}`);
       if (await db.findAccountByEmail(e)) fail("already-exists", "auth/email-already-in-use");
-      if (needsSignupCode(e) && !byShopOwner) takeSignupCode(e, code);
+      if (needsSignupCode(e) && !byShopOwner) await takeSignupCode(e, code);
       const now = new Date().toISOString();
       const account = { uid: newUid(), email: e, passwordHash: await hashPassword(password), createdAt: now, updatedAt: now };
       await db.insertAccount(account);

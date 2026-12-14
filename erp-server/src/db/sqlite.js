@@ -84,6 +84,14 @@ const SCHEMA = `
     updated_by TEXT,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS mail_codes (
+    code_key TEXT PRIMARY KEY,
+    hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    sent_at INTEGER NOT NULL,
+    tries INTEGER NOT NULL,
+    sends_json TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS vendor_leads (
     id TEXT PRIMARY KEY,
     company_name TEXT NOT NULL,
@@ -255,6 +263,15 @@ export function createSqliteDb(file) {
         updated_by = excluded.updated_by, updated_at = excluded.updated_at
     `),
     deleteLicenseStatus: db.prepare("DELETE FROM license_status WHERE license_id = ?"),
+    getMailCode: db.prepare("SELECT * FROM mail_codes WHERE code_key = ?"),
+    upsertMailCode: db.prepare(`
+      INSERT INTO mail_codes (code_key, hash, expires_at, sent_at, tries, sends_json)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(code_key) DO UPDATE SET
+        hash = excluded.hash, expires_at = excluded.expires_at, sent_at = excluded.sent_at,
+        tries = excluded.tries, sends_json = excluded.sends_json
+    `),
+    deleteMailCodesBefore: db.prepare("DELETE FROM mail_codes WHERE sent_at < ?"),
     getVendorLead: db.prepare("SELECT * FROM vendor_leads WHERE id = ?"),
     getVendorLeadByFingerprint: db.prepare(
       "SELECT * FROM vendor_leads WHERE lower(device_fingerprint) = lower(?) ORDER BY updated_at DESC LIMIT 1"
@@ -298,6 +315,18 @@ export function createSqliteDb(file) {
       uid: row.uid,
       detail: row.detail_json ? JSON.parse(row.detail_json) : null,
       createdAt: row.created_at,
+    };
+  }
+
+  function toMailCode(row) {
+    if (!row) return null;
+    return {
+      key: row.code_key,
+      hash: row.hash,
+      expiresAt: Number(row.expires_at),
+      sentAt: Number(row.sent_at),
+      tries: Number(row.tries),
+      sends: JSON.parse(row.sends_json || "[]"),
     };
   }
 
@@ -508,6 +537,15 @@ export function createSqliteDb(file) {
       }
       st.upsertLicenseStatus.run(licenseId, status, reason ?? null, updatedBy ?? null, updatedAt);
       return toLicenseStatus(st.getLicenseStatus.get(licenseId));
+    },
+    async getMailCode(key) {
+      return toMailCode(st.getMailCode.get(key));
+    },
+    async putMailCode({ key, hash, expiresAt, sentAt, tries, sends }) {
+      st.upsertMailCode.run(key, hash, expiresAt, sentAt, tries, JSON.stringify(sends || []));
+    },
+    async deleteMailCodesBefore(sentBefore) {
+      st.deleteMailCodesBefore.run(sentBefore);
     },
     async getVendorLead(id) {
       return toVendorLead(st.getVendorLead.get(id));
