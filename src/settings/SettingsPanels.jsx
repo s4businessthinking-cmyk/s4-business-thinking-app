@@ -14,7 +14,7 @@ import {
 export const SUPPORT_CONTACTS = {
   whatsapp: "8801860531723",
   whatsappDisplay: "+8801860531723",
-  facebook: "https://www.facebook.com/share/18rxnEiW3b/",
+  facebook: "https://www.facebook.com/p/S4-business-thinking-61596807405144/",
   email: "s4businessthinking@gmail.com",
   website: "https://s4businessthinking.com",
   websiteDisplay: "s4businessthinking.com",
