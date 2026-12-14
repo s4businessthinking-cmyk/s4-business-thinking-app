@@ -91,8 +91,15 @@ export function savePrintSettings(settings) {
 
 /** Pull disk copy over localStorage once on desktop (printers/due must survive app close). */
 export async function hydratePrintSettingsFromDisk() {
-  if (hydratePromise) return hydratePromise;
-  hydratePromise = (async () => {
+  if (!hydratePromise) hydratePromise = readDiskSettingsOnce();
+  await hydratePromise;
+  // The disk is read once per run. A later caller gets the settings as they are now: handing back the first answer
+  // made the Print Settings window open with the values from before the last Apply, and saving again undid them.
+  return loadPrintSettings();
+}
+
+function readDiskSettingsOnce() {
+  return (async () => {
     const api = typeof window !== "undefined" ? window.S4Desktop?.printing?.loadSettings : null;
     if (typeof api !== "function") {
       memorySettings = loadPrintSettings();
@@ -117,7 +124,6 @@ export async function hydratePrintSettingsFromDisk() {
       return memorySettings;
     }
   })();
-  return hydratePromise;
 }
 
 export function docSettingsFor(settings, invoice) {

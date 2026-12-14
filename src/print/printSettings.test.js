@@ -11,3 +11,16 @@ describe("print settings", () => {
     assert.equal(DEFAULT_PRINT_SETTINGS.retail.printRoundOff, true);
   });
 });
+
+describe("print settings window reload", () => {
+  it("gives the settings as they are now, not the answer of the first read", async () => {
+    const { hydratePrintSettingsFromDisk, loadPrintSettings, savePrintSettings } = await import("./printSettings.js");
+    const first = await hydratePrintSettingsFromDisk();
+    assert.equal(first.printTime, false);
+    savePrintSettings({ ...loadPrintSettings(), printTime: true, tax: { ...loadPrintSettings().tax, copies: 3 } });
+    const second = await hydratePrintSettingsFromDisk();
+    assert.equal(second.printTime, true);
+    assert.equal(second.tax.copies, 3);
+    savePrintSettings({ ...loadPrintSettings(), printTime: false, tax: { ...loadPrintSettings().tax, copies: 1 } });
+  });
+});
