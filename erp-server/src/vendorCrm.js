@@ -567,6 +567,14 @@ export function createVendorCrmService({ license, db, cfg }) {
         String(patch.licenseKey).trim() !== String(existing.licenseKey || "").trim();
       if (activatedFromKey) {
         merged = await applySavedLicenseKey(db, cfg, merged, { eventType: "vendor_desk_save_key" });
+        // The key that was on this lead is no longer what the customer has: without this it stays live in the
+        // ledger and the device can pull it again when it ends later than the pasted one.
+        await retireReplacedActivation(db, {
+          licenseId: existing.licenseId,
+          deviceId: existing.deviceId,
+          replacedBy: merged.licenseId,
+          reason: "another key was saved on the desk lead",
+        });
       } else if (
         isSignedLicenseKey(existing.licenseKey) &&
         (String(merged.deviceId || "") !== String(existing.deviceId || "") ||

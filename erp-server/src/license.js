@@ -268,7 +268,17 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
       // Never hand out a key the operator has suspended or revoked.
       const pulledStatus = await adminStatusOf(licenseId);
       if (licenseId && (revoked.has(licenseId) || pulledStatus === "suspended" || pulledStatus === "revoked")) {
-        return { ok: true, found: false, blocked: true, deviceId: id, deviceFingerprint: fp };
+        // The device may have no server login (it started while offline), so the status call is closed to it.
+        // Naming the held licence here lets that device lock as well.
+        return {
+          ok: true,
+          found: false,
+          blocked: true,
+          blockedLicenseId: licenseId,
+          blockedStatus: pulledStatus === "suspended" ? "suspended" : "revoked",
+          deviceId: id,
+          deviceFingerprint: fp,
+        };
       }
 
       return {

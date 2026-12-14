@@ -258,8 +258,15 @@ test("suspended and revoked show on the desk; suspended cannot be renewed, revok
   assert.equal((await s.write()).status, 403);
   assert.equal((await adm("/v1/admin/vendor-leads/issue-license", { id: created.lead.id, extend: true, validDays: 30, reason: "x" })).status, 412);
   assert.equal((await adm("/v1/admin/vendor-leads/issue-license", { id: created.lead.id, plan: "YEARLY", validDays: 365 })).status, 412);
+  // A device without a server login learns of the hold from the pull.
+  const heldPull = await api("/v1/license/pull", { deviceId: s.deviceId, deviceFingerprint: s.fp });
+  assert.equal(heldPull.found, false);
+  assert.equal(heldPull.blocked, true);
+  assert.equal(heldPull.blockedLicenseId, licenseId);
+  assert.equal(heldPull.blockedStatus, "suspended");
 
   assert.equal((await adm("/v1/admin/license-status", { licenseId, action: "reactivate", reason: "paid" })).status, 200);
+  assert.equal((await api("/v1/license/pull", { deviceId: s.deviceId, deviceFingerprint: s.fp })).licenseId, licenseId);
   assert.equal((await leadOf(created.lead.id)).licenseStatus, "active");
   assert.equal((await s.write()).status, 200);
 
@@ -267,6 +274,7 @@ test("suspended and revoked show on the desk; suspended cannot be renewed, revok
   assert.equal((await leadOf(created.lead.id)).licenseStatus, "revoked");
   assert.equal((await s.write()).status, 403);
   assert.equal((await adm("/v1/admin/license-status", { licenseId, action: "reactivate", reason: "x" })).status, 412);
+  assert.equal((await api("/v1/license/pull", { deviceId: s.deviceId, deviceFingerprint: s.fp })).blockedStatus, "revoked");
   assert.equal((await adm("/v1/admin/vendor-leads/issue-license", { id: created.lead.id, extend: true, validDays: 30, reason: "x" })).status, 412);
 
   const fresh = await adm("/v1/admin/vendor-leads/issue-license", { id: created.lead.id, plan: "YEARLY", validDays: 365, reason: "new contract" });
@@ -274,4 +282,58 @@ test("suspended and revoked show on the desk; suspended cannot be renewed, revok
   assert.notEqual(fresh.payload.licenseId, licenseId);
   assert.equal((await leadOf(created.lead.id)).licenseStatus, "active");
   assert.equal((await s.write()).status, 200);
+});
+
+test("a key saved by hand on a lead retires the desk key that was there", async () => {
+  const s = await makeShop("hand");
+  const created = await adm("/v1/admin/vendor-leads", { companyName: s.name, phone: "0501112233", shopId: s.shopId, deviceId: s.deviceId, deviceFingerprint: s.fp });
+  const desk = await adm("/v1/admin/vendor-leads/issue-license", { id: created.lead.id, plan: "YEARLY", validDays: 365 });
+  assert.equal(desk.status, 200);
+
+  // Shorter than the desk key: the device must get this one, not the longer key it replaced.
+  const manual = signKey({ deviceId: s.deviceId, deviceFingerprint: s.fp, shopName: s.name, phone: "0501112233", expiresInMs: 30 * DAY });
+  const saved = await adm("/v1/admin/vendor-leads/update", { id: created.lead.id, licenseKey: manual.key });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.activatedFromKey, true);
+  assert.equal(saved.lead.licenseId, manual.payload.licenseId);
+
+  const live = (await adm("/v1/admin/license-activations?limit=100")).activations.filter((a) => a.deviceId === s.deviceId && a.status === "active");
+  assert.deepEqual(live.map((a) => a.licenseId), [manual.payload.licenseId]);
+  assert.ok((await eventsOf(desk.payload.licenseId)).includes("vendor_desk_replaced"));
+  assert.equal((await api("/v1/license/pull", { deviceId: s.deviceId, deviceFingerprint: s.fp })).licenseKey, manual.key);
+
+  // Saving the same key again changes nothing.
+  const again = await adm("/v1/admin/vendor-leads/update", { id: created.lead.id, licenseKey: manual.key });
+  assert.equal(again.activatedFromKey, false);
+  assert.equal((await s.write()).status, 200);
+});
+
+test("invite sign-up as the app does it: code first, shop record only after joining, app default permissions", async () => {
+  const s = await makeShop("join");
+  const commit = (token, writes) => api("/v1/db/commit", { writes }, token);
+  const set = (collection, id, data) => ({ op: "set", collection, id, data, merge: true });
+  const email = "joiner@shop.test";
+  await api("/v1/auth/signup-code", { email });
+  const joiner = await api("/v1/auth/signup", { email, password: "secret55", code: sentMail.at(-1).text.match(/\b(\d{6})\b/)[1] });
+  assert.equal(joiner.status, 200);
+  assert.equal((await commit(s.owner.idToken, [set("inviteCodes", "JOIN2", { shopId: s.shopId, used: false })])).status, 200);
+
+  // Before the account has joined: the code can be looked up, the shop cannot.
+  assert.equal((await api("/v1/db/get", { collection: "inviteCodes", id: "JOIN2" }, joiner.idToken)).doc.data.shopId, s.shopId);
+  assert.equal((await api("/v1/db/get", { collection: "shops", id: s.shopId }, joiner.idToken)).status, 403);
+
+  assert.equal((await commit(joiner.idToken, [set("inviteCodes", "JOIN2", { shopId: s.shopId, used: true, usedBy: joiner.uid })])).status, 200);
+  // What the app sends at sign-up (DEFAULT_PERMISSIONS).
+  const appDefaults = {
+    sendOrder: true, viewProducts: true, manageSales: true, manageCustomers: true,
+    editDraftSales: true, editConfirmedSales: true, editDraftPurchase: true, editConfirmedPurchase: true,
+    printCustomers: true, printSales: true, manageProducts: false, managePurchase: false,
+  };
+  const profile = { shopId: s.shopId, role: "salesman", inviteCode: "JOIN2" };
+  const tooMuch = await commit(joiner.idToken, [set("users", joiner.uid, { ...profile, permissions: { ...appDefaults, managePurchase: true } })]);
+  assert.equal(tooMuch.status, 403);
+  assert.equal((await commit(joiner.idToken, [set("users", joiner.uid, { ...profile, permissions: appDefaults })])).status, 200);
+
+  assert.equal((await api("/v1/db/get", { collection: "shops", id: s.shopId }, joiner.idToken)).doc.data.companyName, s.name);
+  assert.equal((await commit(joiner.idToken, [set("users", joiner.uid, { joinedShopName: s.name })])).status, 200);
 });
