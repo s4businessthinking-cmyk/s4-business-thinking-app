@@ -117,3 +117,34 @@ purchase invoice, returns, stock, sync between two devices, the Windows / Androi
 - B, acceptable in a supervised pilot: section 4, risks 6 - 9, the PARTIAL rows of the partners and print notes.
 - C, later: payment gateway, code signing, page numbers on vouchers and statements, Excel gaps, half-page paper,
   capacity test, click-through test suite.
+
+## 10. Release v1.0.112 - done 14-Dec-2026 (owner's go)
+
+| Step | Result |
+|---|---|
+| Facebook page link | committed `34c3b9c` |
+| Version | 1.0.112 in `package.json` and `android/app/build.gradle`, commit `4ff2602`, tag `v1.0.112` |
+| Production backup before the deploy | `s4erp-20261214-1909.sql.gz.enc` on the VPS (`/www/backup/s4erp/`), made with the server's `backup.sh`; copy on the office PC in `S4-SERVER-BACKUP\backups\` |
+| Restore proof | that dump restored into a disposable local MySQL: 34,975 documents, 10 accounts, 5 shops - equal to production at that time. Production was not written |
+| New server code on MySQL | run against the restored copy before the deploy: `mail_codes` table created; sign-up code, one-minute rule, wrong code, sign-up and login all worked |
+| Tests | app 1,150 pass, server 92 pass (this PC) |
+| Push | `main` `d812c9f..4ff2602`, 142 commits |
+| GitHub "Publish Release" | success: Windows installer, APK, web bundle, `latest.yml` published as v1.0.112 |
+| GitHub "Deploy VPS" | success: VPS repository at `4ff2602`, API container restarted |
+| After the deploy | `/health` ok; `/ready` ok on the server itself; `mail_codes` table present; 34,975 documents and 10 accounts as before; live web bundle carries 1.0.112 and today's changes |
+| Sign-up code from production | sent to the owner's test address; arrived in the Gmail Inbox with the new subject; a second request inside a minute was refused (429) |
+
+Open after the release:
+
+- A full sign-up and a staff invite sign-up on production were not done by the assistant (they need a password
+  typed on the live site); the owner does them once.
+- The real expired shop is not renewed yet: it needs the Vendor Desk login and the shop's device ID.
+- GitHub "CI" fails on `main`, as it did before v1.0.111: two server tests need
+  `erp-server/scripts/assert-backup-encrypt-key.js`, which exists on the office PC but is not in the repository
+  (that folder is excluded in this PC's `.git/info/exclude`). The same tests pass on the office PC.
+- The public address `/ready` returns the web page, not the API answer; the API's own `/ready` works on the server.
+- Windows and Android builds were produced by the pipeline; nobody has opened them yet.
+
+Rollback: web and API - check out tag `v1.0.111` on the VPS repository and run `erp-server/install.sh` and
+`deploy-website.sh`; data - `restore.sh` with the dump named above (it takes its own safety dump first). The new
+`mail_codes` table is harmless to the old code.
