@@ -9,6 +9,8 @@ import { MAX_RECEIVED_XML, addressedToShop, inboxProblemText, matchReceived, par
 
 const money = (v) => (Math.round(((Number(v) || 0) + Number.EPSILON) * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
+// a purchase return also carries the number of the bill it was made against: show its own number
+const docNo = (d) => (d?.returnNo || d?.invoiceNo || "");
 const MATCH = {
   matched: ["বিলের সাথে মিলেছে", "Matches the bill", "#15803d"],
   amountDiffers: ["বিল পাওয়া গেছে, মোট মেলে না", "Bill found, total differs", "#b45309"],
@@ -46,8 +48,8 @@ export default function ReceivedEInvoicesPanel({ lang = "en", shopId, shop, rows
     setBusy(true);
     try {
       await offlineUpdate(m.collection, m.target.id, { receivedEInvoice: receivedRecord(f.doc, f.raw, { by: who, uid: user?.uid || "", fileName: f.name }) });
-      logAudit({ shopId, user, profile, action: "edit", collection: m.collection, docId: m.target.id, docNo: m.target.invoiceNo || m.target.returnNo || "", note: `Received e-invoice ${f.doc.id} (${f.doc.seller.name}) imported from file ${f.name}${m.state === "amountDiffers" ? `; total differs by ${m.difference}` : ""}` });
-      toast?.(L(`${f.doc.id} যুক্ত হয়েছে ${m.target.invoiceNo || m.target.returnNo || ""}-এর সাথে`, `${f.doc.id} linked to ${m.target.invoiceNo || m.target.returnNo || ""}`));
+      logAudit({ shopId, user, profile, action: "edit", collection: m.collection, docId: m.target.id, docNo: docNo(m.target), note: `Received e-invoice ${f.doc.id} (${f.doc.seller.name}) imported from file ${f.name}${m.state === "amountDiffers" ? `; total differs by ${m.difference}` : ""}` });
+      toast?.(L(`${f.doc.id} যুক্ত হয়েছে ${docNo(m.target)}-এর সাথে`, `${f.doc.id} linked to ${docNo(m.target)}`));
       setFiles((list) => list.filter((x) => x !== f));
       onChanged?.();
     } catch (e) { toast?.(e?.message || String(e), "err"); } finally { setBusy(false); }
@@ -71,7 +73,7 @@ export default function ReceivedEInvoicesPanel({ lang = "en", shopId, shop, rows
       </div>
       {files.length > 0 && (
         <div style={{ overflow: "auto" }}>
-          <table className="pm-table" style={{ minWidth: 860 }}>
+          <table className="pm-table" style={{ minWidth: 1040 }}>
             <thead><tr><th>{L("ফাইল", "File")}</th><th style={{ width: 96 }}>{L("ধরন", "Type")}</th><th>{L("নং", "No")}</th><th style={{ width: 84 }}>{L("তারিখ", "Date")}</th><th>{L("সাপ্লায়ার", "Supplier")}</th><th style={{ width: 128 }}>TRN</th><th className="si-num" style={{ width: 96 }}>{L("মোট", "Total")}</th><th style={{ width: 260 }}>{L("মিল", "Match")}</th><th style={{ width: 150 }} /></tr></thead>
             <tbody>
               {files.map((f, i) => {
@@ -88,7 +90,7 @@ export default function ReceivedEInvoicesPanel({ lang = "en", shopId, shop, rows
                     <td className="si-num">{money(f.doc.totals.taxInclusive)} {f.doc.currency !== "AED" ? f.doc.currency : ""}</td>
                     <td style={{ whiteSpace: "normal" }}>
                       {blocked ? <b style={{ color: "#b91c1c" }}>{inboxProblemText("notForShop", bn)}</b> : <b style={{ color: label[2] }}>{bn ? label[0] : label[1]}</b>}
-                      {m.target && !blocked && <div className="si-muted" style={{ fontSize: 11.5 }}>{m.target.invoiceNo || m.target.returnNo} · {money(m.collection === "purchaseReturns" ? m.target.total : m.target.grandTotal)}{m.state === "amountDiffers" ? ` · ${L("পার্থক্য", "difference")} ${money(m.difference)}` : ""}</div>}
+                      {m.target && !blocked && <div className="si-muted" style={{ fontSize: 11.5 }}>{docNo(m.target)} · {money(m.collection === "purchaseReturns" ? m.target.total : m.target.grandTotal)}{m.state === "amountDiffers" ? ` · ${L("পার্থক্য", "difference")} ${money(m.difference)}` : ""}</div>}
                       {m.state === "notEntered" && !blocked && <div className="si-muted" style={{ fontSize: 11.5 }}>{f.doc.kind === "credit" ? L(`মূল বিল ${f.doc.billingRef || "-"}-এর পারচেজ রিটার্ন আগে এন্ট্রি করুন, তারপর ফাইলটা আবার দিন`, `Enter the purchase return of bill ${f.doc.billingRef || "-"} first, then choose the file again`) : L(`সাপ্লায়ারের বিল নম্বর "${f.doc.id}" দিয়ে পারচেজ বিল এন্ট্রি করুন, তারপর ফাইলটা আবার দিন`, `Enter the purchase bill with supplier bill number "${f.doc.id}", then choose the file again`)}</div>}
                       {f.warnings.map((w) => <div key={w} style={{ fontSize: 11.5, color: "#b45309" }}>{inboxProblemText(w, bn)}</div>)}
                     </td>
@@ -107,7 +109,7 @@ export default function ReceivedEInvoicesPanel({ lang = "en", shopId, shop, rows
             <thead><tr><th>{L("আমাদের বিল", "Our bill")}</th><th>{L("সাপ্লায়ারের নং", "Supplier no")}</th><th>{L("তারিখ", "Date")}</th><th>{L("সাপ্লায়ার", "Supplier")}</th><th className="si-num">{L("মোট", "Total")}</th><th style={{ width: 250 }}>{L("আনা হয়েছে", "Imported")}</th><th style={{ width: 70 }} /></tr></thead>
             <tbody>
               {linked.map(({ d }) => { const r = d.receivedEInvoice; return (
-                <tr key={d.id}><td className="si-strong">{d.invoiceNo || d.returnNo}</td><td>{r.id}</td><td>{fmtDay(r.issueDate)}</td><td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{r.sellerName}</td><td className="si-num">{money(r.taxInclusive)}</td>
+                <tr key={d.id}><td className="si-strong">{docNo(d)}</td><td>{r.id}</td><td>{fmtDay(r.issueDate)}</td><td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{r.sellerName}</td><td className="si-num">{money(r.taxInclusive)}</td>
                   <td className="si-muted" style={{ whiteSpace: "normal" }}>{String(r.importedAt || "").slice(0, 16).replace("T", " ")} · {r.importedBy || ""} · {L("ফাইল থেকে", "from a file")}</td>
                   <td><button type="button" className="pm-btn-secondary" onClick={() => download(r)}>XML</button></td></tr>
               ); })}
