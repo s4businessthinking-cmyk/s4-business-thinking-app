@@ -57,7 +57,7 @@ All clients run the same `src/` code. Checked = clicked on the local test shop i
 
 | Client | Online | Offline | Evidence |
 |---|---|---|---|
-| Website (Vite build of the web app) | activate, renew, pull, lock, unlock: checked | not checked in this session | click-through below |
+| Website (Vite build of the web app) | activate, renew, pull, lock, unlock: checked | checked in the second run (section 7) | click-through below |
 | PWA (same web build, installed) | same code as the website; keeps its login between starts | not checked | code only |
 | Windows EXE (Electron) | same code; signs out on every start like the website | not checked | code only |
 | Android APK (Capacitor) | same code; keeps its login between starts | not checked | code only |
@@ -95,17 +95,47 @@ Differences that matter:
 | E. Revoke, check, reactivate, new key, check | locked "License revoked"; reactivate refused; new licence id; unlocked |
 | F. Manual key pasted in Settings -> License | activated; ledger event `activate`; desk lead follows; cloud sync off because the test key had no cloud feature |
 | G. Key for another device / wrong mobile / not a key | "This key is for another device - issue a key for this device ID" / "Mobile number does not match the key" / "Invalid license key format" |
-| H. Staff | not clicked. By code the License page is open to staff and the lock screen is the same for every user of the device. |
+| H. Staff | clicked in the second run (section 7): the License page opens, check and paste both work. |
 | I. Desk status after each action | trial_expired, active 30, suspended, active, active 120, revoked, active 365 - each matched the server |
 | J. Audit | `vendor_desk_issue`, `vendor_desk_renew`, `vendor_desk_replaced`, `admin_suspend`, `admin_reactivate`, `admin_revoke`, `activate` written with reasons |
 
-## 7. Not done
+## 7. Second run - 14-Dec-2026 (website path, local test shop, Bangla screen)
 
-- EXE, APK and installed PWA were not clicked. Offline behaviour was not clicked on any client.
-- Bangla lock-screen texts are covered by a unit test only, not looked at on screen.
-- Staff login was not clicked for the License page.
-- Suspend / revoke reach an open app within 30 minutes, not at once (or at once with "Check for my license").
+| Check | Result |
+|---|---|
+| Staff opens Settings -> License | opens; same panel as the owner |
+| Staff presses "Check for my license" on the lock screen after the desk issued a key | unlocked |
+| Staff pastes a key in Settings -> License | activated |
+| Bangla lock screen: trial ended / licence expired / suspended / revoked | each has its own title and note; read on screen |
+| Server stopped, "Check for my license" and paste + Activate | refused, stays locked: "Could not reach the server - check the internet and try again" (Bangla text shown) |
+| Browser reports offline (simulated with navigator.onLine = false, server also stopped) | refused: "Internet required to activate or renew" (Bangla text shown) |
+| Server stopped, log in with a running key | app opens, badge says offline |
+| Reload while locked, same tab | lock screen again, login kept; "Check for my license" works |
+| Reload while locked after the desk issued a new key | the app took the key at start and opened without a click |
+| New tab after a suspend was lifted | login screen, then the app opens |
+| Suspend, then "Check for my license" in Settings (logged in online) | locked about 10 seconds after the suspend, no waiting |
+| Development hot-reload with an active licence (2 page reloads, 3 module updates) | licence still there. The earlier loss was not reproduced: PARTIAL, cause unknown. |
+
+Found in this run, not fixed:
+
+- Staff sign-up with an invite code fails on the server: "Missing or insufficient permissions (get shops/...)".
+  The sign-up screen reads the shop record before the account exists and the server allows that read to shop
+  members only. The staff user for this run was added by the owner in Settings -> Team Members.
+- An open app does not lock by itself. Access is worked out when the app starts and when "Check for my license"
+  or Activate is pressed. A key that ended while the app was open kept the app open (watched for 45 seconds)
+  until the page was reloaded. The same holds for suspend / revoke.
+- A fresh online login does not look for a suspend at once; the app opened and locked only after "Check for my
+  license".
+- If the user logged in while the server was unreachable, "Check for my license" later shows "S4 has put this
+  licence on hold" but does not lock, because the status call needs a server login. Log out and log in online.
+- On the suspended and revoked lock screens the lower "Access status" box still shows trial wording and the old
+  trial end date.
+- A key saved by hand on a desk lead leaves the earlier desk key active in the ledger, so the device may pull the
+  longer one.
+
+## 8. Not done
+
+- EXE, APK and installed PWA were not clicked; they run the same `src/` code. Offline was clicked on the website
+  path only.
 - `S4_LICENSE_GRACE_MS=0` is read as "not set" and gives the 7-day default.
 - The Settings row still says "Optional license activation".
-- Once in the session the stored licence was missing after a development hot-reload of edited files; it did not
-  happen again on plain reloads after the code stopped changing. Cause not found.
