@@ -22,7 +22,8 @@ export const FREQUENCIES = [
 
 /**
  * Money between a partner and the business. Capital stays in the business; the current (profit) account holds
- * profit credited to the partner minus what they took out. A reinvest moves profit into capital without cash.
+ * profit credited to the partner minus what they took out. A reinvest moves profit into capital without cash; a
+ * set-off does the opposite and clears an overdrawn profit account out of the capital.
  */
 export const ENTRY_KINDS = {
   capitalIn: { cash: "in", bn: "মূলধন জমা", en: "Capital brought in", icon: "" },
@@ -30,6 +31,7 @@ export const ENTRY_KINDS = {
   drawing: { cash: "out", bn: "অগ্রিম তোলা (Drawing)", en: "Drawing (advance on profit)", icon: "" },
   payout: { cash: "out", bn: "পার্টনারকে টাকা দেওয়া (লাভ / খরচ ফেরত)", en: "Paid to partner (profit / expense refund)", icon: "" },
   reinvest: { cash: "", bn: "লাভ মূলধনে যোগ", en: "Profit added to capital", icon: "" },
+  setoff: { cash: "", bn: "বেশি তোলা টাকা মূলধন থেকে কাটা", en: "Overdrawn amount taken from capital", icon: "" },
 };
 export const PAY_METHODS = [["cash", "নগদ", "Cash"], ["bank_transfer", "ব্যাংক ট্রান্সফার", "Bank transfer"], ["cheque", "চেক", "Cheque"], ["card", "কার্ড", "Card"]];
 
@@ -173,7 +175,7 @@ export function capitalOf(partnerId, entries, before = "") {
   return r2(liveEntries(entries).reduce((t, e) => {
     if (e.partnerId !== partnerId || (before && day10(e.date) >= before)) return t;
     if (e.kind === "capitalIn" || e.kind === "reinvest") return t + num(e.amount);
-    if (e.kind === "capitalOut") return t - num(e.amount);
+    if (e.kind === "capitalOut" || e.kind === "setoff") return t - num(e.amount);
     return t;
   }, 0));
 }
@@ -197,8 +199,8 @@ export function partnerLedger(partnerId, entries, shopId, expenses = []) {
     }
     if (e.partnerId !== partnerId || !ENTRY_KINDS[e.kind]) return;
     const amt = r2(e.amount);
-    const capital = e.kind === "capitalIn" || e.kind === "reinvest" ? amt : e.kind === "capitalOut" ? -amt : 0;
-    const current = e.kind === "drawing" || e.kind === "payout" || e.kind === "reinvest" ? -amt : 0;
+    const capital = e.kind === "capitalIn" || e.kind === "reinvest" ? amt : e.kind === "capitalOut" || e.kind === "setoff" ? -amt : 0;
+    const current = e.kind === "drawing" || e.kind === "payout" || e.kind === "reinvest" ? -amt : e.kind === "setoff" ? amt : 0;
     rows.push({ id: e.id, date: day10(e.date), kind: e.kind, label: e.note || "", amount: amt, capital, current, method: e.method || "", ref: e.refNo || "" });
   });
   rows.sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "distribution") - (b.kind === "distribution"));
@@ -239,6 +241,25 @@ export function computeDistribution({ netProfit, partners = [], entries = [], fr
   const shared = r2(rows.reduce((t, x) => t + x.share, 0));
   const shareTotal = r2(active.filter((p) => p.status !== "inactive").reduce((t, p) => t + num(p.sharePercent), 0));
   return { netProfit: profit, reserve, salaries, interest, distributable, isLoss, unallocated: r2(distributable - shared), shareTotal, allocations: rows };
+}
+
+/**
+ * What a leaving partner is paid from a partnerLedger() result. An overdrawn profit account is first taken out of the
+ * capital (set-off); then the profit still due and the capital left are paid. owedByPartner is what stays against the
+ * partner when the capital does not cover the overdrawn amount: it is not written off here.
+ */
+export function partnerSettlement(ledger) {
+  const capital = r2(ledger?.capital), current = r2(ledger?.current);
+  const setoff = current < 0 ? r2(Math.min(-current, Math.max(0, capital))) : 0;
+  const capitalLeft = r2(capital - setoff), currentLeft = r2(current + setoff);
+  const profitPay = r2(Math.max(0, currentLeft)), capitalPay = r2(Math.max(0, capitalLeft));
+  return { capital, current, setoff, profitPay, capitalPay, total: r2(profitPay + capitalPay), owedByPartner: r2(Math.max(0, -currentLeft) + Math.max(0, -capitalLeft)) };
+}
+
+/** The entries that carry a settlement out, in order: set-off, profit paid, capital returned. */
+export function settlementEntries(settlement) {
+  return [["setoff", settlement.setoff], ["payout", settlement.profitPay], ["capitalOut", settlement.capitalPay]]
+    .filter(([, amount]) => amount > 0).map(([kind, amount]) => ({ kind, amount }));
 }
 
 const ALERT_ORDER = { danger: 0, warn: 1, info: 2 };

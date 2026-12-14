@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { periodOf, endedPeriods, periodLabel, computeDistribution, partnerLedger, partnerAlerts, partnerSettingsOf, capitalOf, partnerDirectoryFrom, matchPartnerName } from "./partners.js";
+import { periodOf, endedPeriods, periodLabel, computeDistribution, partnerLedger, partnerAlerts, partnerSettingsOf, capitalOf, partnerDirectoryFrom, matchPartnerName, partnerSettlement, settlementEntries,
+} from "./partners.js";
 
 const P = (o) => ({ shopId: "s", status: "active", joinDate: "2026-01-01", ...o });
 const E = (o) => ({ shopId: "s", ...o });
@@ -106,3 +107,30 @@ test("a shop expense paid from the partner's own pocket is owed to them", () => 
   assert.equal(led.capital, 0);
 });
 
+
+test("settlement: profit due and capital are paid; an overdrawn account comes out of the capital first", () => {
+  const due = partnerSettlement({ capital: 40000, current: 3650 });
+  assert.deepEqual([due.setoff, due.profitPay, due.capitalPay, due.total, due.owedByPartner], [0, 3650, 40000, 43650, 0]);
+  assert.deepEqual(settlementEntries(due), [{ kind: "payout", amount: 3650 }, { kind: "capitalOut", amount: 40000 }]);
+
+  const overdrawn = partnerSettlement({ capital: 60000, current: -5600 });
+  assert.deepEqual([overdrawn.setoff, overdrawn.profitPay, overdrawn.capitalPay, overdrawn.total, overdrawn.owedByPartner], [5600, 0, 54400, 54400, 0]);
+  assert.deepEqual(settlementEntries(overdrawn), [{ kind: "setoff", amount: 5600 }, { kind: "capitalOut", amount: 54400 }]);
+
+  // More overdrawn than the capital: nothing is paid and the rest stays against the partner.
+  const short = partnerSettlement({ capital: 1000, current: -2500 });
+  assert.deepEqual([short.setoff, short.total, short.owedByPartner], [1000, 0, 1500]);
+  assert.deepEqual(settlementEntries(short), [{ kind: "setoff", amount: 1000 }]);
+});
+
+test("settlement entries bring the statement to zero", () => {
+  const S = "s1";
+  const base = [
+    { id: "c", shopId: S, kind: "capitalIn", partnerId: "p1", amount: 60000, date: "2026-01-01" },
+    { id: "d", shopId: S, kind: "drawing", partnerId: "p1", amount: 5600, date: "2026-02-01" },
+  ];
+  const plan = settlementEntries(partnerSettlement(partnerLedger("p1", base, S)));
+  const after = partnerLedger("p1", [...base, ...plan.map((e, i) => ({ id: `s${i}`, shopId: S, partnerId: "p1", date: "2026-03-01", ...e }))], S);
+  assert.deepEqual([after.capital, after.current], [0, 0]);
+  assert.equal(capitalOf("p1", [...base, { id: "s0", shopId: S, partnerId: "p1", date: "2026-03-01", kind: "setoff", amount: 5600 }]), 54400);
+});

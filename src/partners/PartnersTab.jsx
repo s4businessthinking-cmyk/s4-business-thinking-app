@@ -13,11 +13,12 @@ import { logAudit } from "../utils/auditLog.js";
 import WhatsAppButton from "../share/WhatsAppButton.jsx";
 import { pdfFileName } from "../share/whatsappDocShare.js";
 import { saveShopRecord } from "../offline/shopService";
+import { saveTextFile } from "../utils/saveTextFile.js";
 import { computeAccounts } from "../reports/accountsCalc.js";
 import {
   r2, addDays, PARTNER_TYPES, FREQUENCIES, ENTRY_KINDS, PAY_METHODS, partnerSettingsOf, periodOf, endedPeriods, periodLabel,
   distributionsOf, liveEntries, partnerLedger, computeDistribution, partnerAlertText, partnerDirectoryFrom, partnerDirectoryOf,
-  PARTNER_FIELDS, PARTNER_SECTIONS, PARTNER_DOC_TYPES,
+  PARTNER_FIELDS, PARTNER_SECTIONS, PARTNER_DOC_TYPES, partnerSettlement, settlementEntries,
 } from "./partners.js";
 import DateField from "../components/DateField.jsx";
 
@@ -27,6 +28,8 @@ const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() +
 const fmtDay = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "");
 const emptyPartner = () => ({ ...Object.fromEntries(PARTNER_FIELDS.map((f) => [f.k, f.def ?? ""])), joinDate: localDay(), photo: "" });
 const PARTNER_KEYS = [...PARTNER_FIELDS.map((f) => f.k), "photo"];
+const csvCell = (v) => { const x = String(v ?? ""); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+const csvText = (rows) => "\uFEFF" + rows.map((r) => r.map((c) => csvCell(String(c ?? "").trim())).join(",")).join("\r\n");
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export default function PartnersTab({ lang = "en", shopId, user, profile, cur = "AED", toast, shopName = "", shop = null, onShopUpdated, products = [], customers = [], vendors = [], alerts = [], isOwner = false, canManage = false, canDelete = false, canPrint = false, leaveGuard = null }) {
@@ -60,6 +63,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
   const [range, setRange] = useState(() => endedPeriods(localDay(), partnerSettingsOf(shop), 1)[0]);
   const [profitOverride, setProfitOverride] = useState("");
   const [reservePct, setReservePct] = useState(String(settings.reservePct || ""));
+  const [settleForm, setSettleForm] = useState({ partnerId: "", date: "", method: "cash", refNo: "" });
   const mobile = usePmMobile();
   const rootRef = useRef(null);
   const fitH = usePmFitHeight(rootRef, mobile);
@@ -349,6 +353,90 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
     return { html: statementHtml(), fileName: pdfFileName("Partner-statement", stmtPartner.name), phone: stmtPartner.mobile || "", text };
   };
 
+  // ── Excel (CSV) and prints ──
+  const saveCsv = async (name, rows) => {
+    try { await saveTextFile(name, csvText(rows)); } catch (e) { toast?.(e?.message || String(e), "err"); }
+  };
+  const fileDay = today;
+  const statementRows = () => stmt.rows.map((r) => [fmtDay(r.date), `${ENTRY_KINDS[r.kind]?.en || (r.kind === "expensePaid" ? "Shop expense paid by partner" : "Profit / loss share")}${r.label ? ` · ${r.label}` : ""}`, r.capital ? money(r.capital) : "", r.current ? money(r.current) : "", money(r.capitalBal), money(r.currentBal)]);
+  const exportStatement = () => stmtPartner && stmt && saveCsv(`partner-statement-${stmtPartner.name}-${fileDay}.csv`, [
+    ["Date", "Details", `Capital (${cur})`, `Profit a/c (${cur})`, "Capital bal", "Profit bal"], ...statementRows(), ["", "BALANCE", "", "", money(stmt.capital), money(stmt.current)],
+  ]);
+  const moneyEntries = () => myEntries.filter((e) => e.kind !== "distribution").sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const entryCols = ["Date", "Partner", "Type", "Method", "Note / ref", `Amount (${cur})`];
+  const entryRows = () => moneyEntries().map((e) => [fmtDay(e.date), nameOf(e.partnerId), ENTRY_KINDS[e.kind]?.en || e.kind, (PAY_METHODS.find((m) => m[0] === e.method) || [])[2] || "", [e.note, e.refNo].filter(Boolean).join(" · "), money(e.amount)]);
+  const exportEntries = () => saveCsv(`partner-entries-${fileDay}.csv`, [entryCols, ...entryRows()]);
+  const printEntries = () => printWithSettings(generateStatementHTML({ shopName, title: "PARTNER ENTRIES", subtitle: `As at ${fmtDay(today)}`, cols: entryCols.map((label, i) => ({ label, align: i === 5 ? "right" : undefined })), rows: entryRows() }), { lang });
+  const shareCols = ["Partner", "%", "Part of period", `Salary (${cur})`, `Interest (${cur})`, `Share (${cur})`, `Total (${cur})`];
+  const shareRows = (d) => (d.allocations || []).map((a) => [a.name || nameOf(a.partnerId), n(a.sharePct), `${Math.round(n(a.frac ?? 1) * 100)}%`, a.salary ? money(a.salary) : "", a.interest ? money(a.interest) : "", money(a.share), money(a.total)]);
+  const shareSummary = (d) => [
+    ["Net profit", money(d.netProfit)], ...(n(d.reserve) ? [[`Reserve kept (${n(d.reservePct)}%)`, money(d.reserve)]] : []),
+    [d.isLoss ? "Loss to share" : "Profit to share", money(d.distributable)], ...(Math.abs(n(d.unallocated)) > 0.005 ? [["Not given to anyone (stays in the business)", money(d.unallocated)]] : []),
+    ["Payout due", fmtDay(d.dueDate)],
+  ];
+  const shareFoot = (d) => ["TOTAL", "", "", money(d.salaries), money(d.interest), money((d.allocations || []).reduce((t, a) => t + n(a.share), 0)), money((d.allocations || []).reduce((t, a) => t + n(a.total), 0))];
+  const printShare = (d) => printWithSettings(generateStatementHTML({
+    shopName, title: d.isLoss ? "LOSS SHARE" : "PROFIT SHARE", subtitle: `${d.label} · ${fmtDay(d.periodFrom)} - ${fmtDay(d.periodTo)}`,
+    partyLine: shareSummary(d).map(([k, v]) => `${k}: ${v}`).join(" | "),
+    cols: shareCols.map((label, i) => ({ label, align: i ? "right" : undefined })), rows: shareRows(d), foot: shareFoot(d),
+  }), { lang });
+  const exportShare = (d) => saveCsv(`profit-share-${d.periodFrom}-${d.periodTo}.csv`, [
+    [d.isLoss ? "Loss share" : "Profit share", d.label, `${fmtDay(d.periodFrom)} - ${fmtDay(d.periodTo)}`], ...shareSummary(d), [], shareCols, ...shareRows(d), shareFoot(d),
+  ]);
+
+  // ── Settlement of a partner who leaves ──
+  const settlePartnerRec = all.find((p) => p.id === settleForm.partnerId) || null;
+  const settleDate = settleForm.date || settlePartnerRec?.leftDate || today;
+  const settleLed = settlePartnerRec ? ledgers.get(settlePartnerRec.id) : null;
+  const settlement = settleLed ? partnerSettlement(settleLed) : null;
+  const settlePlan = settlement ? settlementEntries(settlement) : [];
+  // The share of the period the partner leaves in is part of what they are owed.
+  const settleUnshared = !!settlePartnerRec && !dists.some((d) => String(d.periodFrom) <= settleDate && String(d.periodTo) >= settleDate);
+  const settleLines = () => [
+    ["Capital", money(settlement.capital)],
+    [settlement.current >= 0 ? "Profit account (due to the partner)" : "Profit account (overdrawn)", money(settlement.current)],
+    ...(settlement.setoff ? [["Overdrawn amount taken from capital", money(-settlement.setoff)]] : []),
+    ["Profit to pay", money(settlement.profitPay)], ["Capital to return", money(settlement.capitalPay)], ["TOTAL TO PAY", money(settlement.total)],
+    ...(settlement.owedByPartner ? [["Still owed by the partner", money(settlement.owedByPartner)]] : []),
+  ];
+  const printSettlement = () => {
+    if (!settlePartnerRec || !settlement) return;
+    printWithSettings(generateStatementHTML({
+      shopName, title: "PARTNER FINAL SETTLEMENT", subtitle: `${settlePartnerRec.name} · Share ${n(settlePartnerRec.sharePercent)}% · Leaving ${fmtDay(settleDate)}`,
+      partyLine: [settlePartnerRec.mobile, settlePartnerRec.nationalId ? `ID ${settlePartnerRec.nationalId}` : ""].filter(Boolean).join(" | "),
+      cols: [{ label: "Particulars" }, { label: `Amount (${cur})`, align: "right" }], rows: settleLines(),
+      summaryLines: ["Partner signature: ____________________", "For the business: ____________________"],
+    }), { lang });
+  };
+  const exportSettlement = () => settlePartnerRec && settlement && saveCsv(`partner-settlement-${settlePartnerRec.name}-${settleDate}.csv`, [["Partner", settlePartnerRec.name], ["Leaving date", fmtDay(settleDate)], [], ["Particulars", `Amount (${cur})`], ...settleLines()]);
+  const settlePartner = async () => {
+    if (denyWrite()) return;
+    const p = settlePartnerRec;
+    if (!p || !settlement) return;
+    if (settleDate > today) { toast?.(L("ছাড়ার তারিখ আজকের পরে হতে পারবে না", "The leaving date cannot be after today"), "err"); return; }
+    if (settleUnshared && !window.confirm(L("যে সময়ে পার্টনার ছাড়ছেন সেই সময়ের লাভ এখনো ভাগ হয়নি। আগে \"লাভ ভাগ\" করলে তার শেষ ভাগটাও এখানে আসবে।\n\nতবুও এখনই নিষ্পত্তি করবেন?", "The profit of the period the partner leaves in is not shared yet. Share it first and the last share is included here.\n\nSettle now anyway?"))) return;
+    if (!window.confirm(L(`${p.name}-এর চূড়ান্ত নিষ্পত্তি: মোট ${cur} ${money(settlement.total)} দেওয়া হবে এবং পার্টনার "ছেড়ে গেছেন" হবে। ঠিক আছে?`, `Final settlement of ${p.name}: ${cur} ${money(settlement.total)} is paid and the partner is marked as left. Go ahead?`))) return;
+    setBusy(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const made = [];
+      for (const line of settlePlan) {
+        const payload = { shopId, kind: line.kind, partnerId: p.id, partnerName: p.name, amount: line.amount, date: settleDate, method: ENTRY_KINDS[line.kind].cash ? settleForm.method : "", refNo: settleForm.refNo.trim(), note: "Final settlement", settlement: true, status: "active", createdBy: user?.uid || "", createdByName: profile?.personName || "", createdAt: nowIso, ...stamp() };
+        const res = await offlineCreate("partnerEntries", payload);
+        made.push({ ...payload, id: res.documentId });
+        logAudit({ shopId, user, profile, action: "create", collection: "partnerEntries", docId: res.documentId, docNo: `Settlement · ${ENTRY_KINDS[line.kind].en}`, amount: line.amount, note: p.name });
+      }
+      if (made.length) setEntries((l) => [...l, ...made]);
+      const patch = { status: "inactive", leftDate: p.leftDate || settleDate, exitReason: p.exitReason || `Final settlement ${fmtDay(settleDate)} · ${cur} ${money(settlement.total)}`, settledAt: nowIso, ...stamp() };
+      await offlineUpdate("partners", p.id, { ...p, ...patch });
+      setPartners((l) => l.map((x) => (x.id === p.id ? { ...x, ...patch } : x)));
+      logAudit({ shopId, user, profile, action: "update", collection: "partners", docId: p.id, docNo: p.name, amount: settlement.total, note: "Final settlement" });
+      setShowLeft(true);
+      toast?.(L(`${p.name}-এর নিষ্পত্তি সেভ হয়েছে`, `${p.name}'s settlement is saved`));
+      syncSoon();
+    } catch (e) { toast?.(` ${e?.message || e}`, "err"); } finally { setBusy(false); }
+  };
+
   // ── UI ──
   const kpi = (label, value, color) => <div className="si-kpi"><span>{label}</span><b style={color ? { color } : undefined}>{value}</b></div>;
   const fField = (label, control, wide) => <div className="si-field"style={wide ? { gridColumn: "1 / -1" } : undefined}><span className="pm-label">{label}</span>{control}</div>;
@@ -478,6 +566,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
             </div>
             {entryLed && <div className="si-hint"style={{ marginLeft: 0 }}>{L("মূলধন", "Capital")} <b>{cur} {money(entryLed.capital)}</b> · {entryLed.current >= 0 ? L("পাওনা লাভ", "Profit due") : L("বেশি তোলা", "Overdrawn")} <b style={{ color: entryLed.current < 0 ? "#b91c1c" : "#15803d" }}>{cur} {money(Math.abs(entryLed.current))}</b></div>}
             <div className="si-hint"style={{ marginLeft: 0 }}>
+              {entryForm.kind === "setoff" && L("পার্টনার তার ভাগের চেয়ে বেশি তুলেছেন; সেই টাকা তার মূলধন থেকে কেটে নেওয়া হলো। নগদ টাকা নড়ে না।", "The partner drew more than their share; that amount is taken out of their capital. No cash moves.")}
               {entryForm.kind === "capitalIn" && L("পার্টনার ব্যবসায় টাকা দিলেন। এটা মূলধন, লাভ নয়; ব্যবসার কাছে তার পাওনা হিসেবে থাকে।", "The partner put money into the business. It's capital, not profit, and stays as what the business owes them.")}
               {entryForm.kind === "capitalOut" && L("পার্টনার তার মূলধন থেকে টাকা ফেরত নিলেন (যেমন পার্টনারশিপ ছাড়লে)।", "The partner took back part of their capital (e.g. on leaving).")}
               {entryForm.kind === "drawing" && L("লাভ ভাগের আগেই অগ্রিম টাকা নিলেন। পরের লাভের ভাগ থেকে কেটে যাবে।", "Money taken before profit is shared. It comes off the next profit share.")}
@@ -560,6 +649,12 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
 
   const entriesView = (
     <div className="si-box">
+      {canPrint && moneyEntries().length > 0 && (
+        <div className="si-filters"style={{ padding: 6 }}>
+          <button type="button"className="pm-btn-secondary"onClick={printEntries}>{L("প্রিন্ট", "Print")}</button>
+          <button type="button"className="pm-btn-secondary"onClick={exportEntries}>Excel</button>
+        </div>
+      )}
       {!myEntries.filter((e) => e.kind !== "distribution").length ? <div className="si-empty">{L("এখনো কোনো লেনদেন নেই", "No entries yet")}</div> : (
         <table className="pm-table">
           <thead><tr><th style={{ width: 84 }}>{L("তারিখ", "Date")}</th><th>{L("পার্টনার", "Partner")}</th><th style={{ width: 170 }}>{L("ধরন", "Type")}</th><th style={{ width: 96 }}>{L("মাধ্যম", "Method")}</th><th>{L("নোট / রেফ", "Note / ref")}</th><th style={{ width: 100 }} className="si-num">{L("টাকা", "Amount")}</th><th style={{ width: 40 }} /></tr></thead>
@@ -628,12 +723,13 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
         <div className="pm-label"style={{ padding: "8px 6px 2px" }}>{L("আগে ভাগ করা লাভ", "Profit shared before")}</div>
         {!dists.length ? <div className="si-empty">{L("এখনো কোনো লাভ ভাগ হয়নি", "No profit shared yet")}</div> : (
           <table className="pm-table">
-            <thead><tr><th>{L("সময়", "Period")}</th><th className="si-num">{L("নিট লাভ", "Net profit")}</th><th className="si-num">{L("ভাগ হয়েছে", "Shared")}</th><th>{L("দেওয়ার তারিখ", "Payout due")}</th><th>{L("করেছেন", "By")}</th><th style={{ width: 40 }} /></tr></thead>
+            <thead><tr><th>{L("সময়", "Period")}</th><th className="si-num">{L("নিট লাভ", "Net profit")}</th><th className="si-num">{L("ভাগ হয়েছে", "Shared")}</th><th>{L("দেওয়ার তারিখ", "Payout due")}</th><th>{L("করেছেন", "By")}</th>{canPrint && <th style={{ width: 120 }} />}<th style={{ width: 40 }} /></tr></thead>
             <tbody>
               {dists.map((d) => (
                 <tr key={d.id}>
                   <td className="si-strong">{d.label}</td><td className="si-num">{money(d.netProfit)}{d.profitSource === "manual" ? " " : ""}</td>
                   <td className="si-num">{money((d.allocations || []).reduce((t, a) => t + n(a.total), 0))}</td><td>{fmtDay(d.dueDate)}</td><td>{d.createdByName || ""}</td>
+                  {canPrint && <td style={{ whiteSpace: "nowrap" }}><button type="button"className="pm-btn-secondary"onClick={() => printShare(d)}>{L("প্রিন্ট", "Print")}</button> <button type="button"className="pm-btn-secondary"onClick={() => exportShare(d)}>Excel</button></td>}
                   <td><button type="button"title={L("বাতিল", "Cancel")} onClick={() => cancelEntry(d)} style={{ border: 0, background: "none", cursor: "pointer" }}></button></td>
                 </tr>
               ))}
@@ -649,6 +745,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
       <div className="si-filters"style={{ padding: 6 }}>
         <select className="pm-input"style={{ maxWidth: 260 }} value={stmtPartner?.id || ""} onChange={(e) => setStmtId(e.target.value)}>{all.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
         {canPrint && <button type="button"className="pm-btn-secondary"disabled={!stmt} onClick={printStatement}> {L("প্রিন্ট", "Print")}</button>}
+        {canPrint && <button type="button"className="pm-btn-secondary"disabled={!stmt} onClick={exportStatement}>Excel</button>}
         <WhatsAppButton lang={lang} toast={toast} className="pm-btn-secondary" disabled={!stmt} build={partnerWhatsApp} />
       </div>
       {stmt && (
@@ -681,6 +778,42 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
   );
 
   const G = (t, b) => <div style={{ marginBottom: 8 }}><div className="si-strong"style={{ marginBottom: 2 }}>{t}</div><div style={{ fontSize: 12, lineHeight: 1.55 }}>{b}</div></div>;
+  const settleView = (
+    <div className="si-box"style={{ minHeight: 0, overflow: "auto", padding: 8 }}>
+      <div className="si-grid2"style={{ maxWidth: 720 }}>
+        {fField(L("পার্টনার *", "Partner *"), <select className="pm-input"value={settleForm.partnerId} onChange={(e) => setSettleForm((f) => ({ ...f, partnerId: e.target.value, date: "" }))}><option value="">—</option>{all.map((p) => <option key={p.id} value={p.id}>{p.name}{p.status === "inactive" ? L(" (ছেড়ে গেছেন)", " (left)") : ""}</option>)}</select>)}
+        {fField(L("ছাড়ার / নিষ্পত্তির তারিখ *", "Leaving / settlement date *"), <DateField className="pm-input"value={settleDate} onChange={(e) => setSettleForm((f) => ({ ...f, date: e.target.value }))} />)}
+        {fField(L("টাকা দেওয়ার মাধ্যম", "Paid by"), <select className="pm-input"value={settleForm.method} onChange={(e) => setSettleForm((f) => ({ ...f, method: e.target.value }))}>{PAY_METHODS.map((m) => <option key={m[0]} value={m[0]}>{bn ? m[1] : m[2]}</option>)}</select>)}
+        {fField(L("রেফারেন্স / চেক নং", "Reference / cheque no"), <input className="pm-input"value={settleForm.refNo} onChange={(e) => setSettleForm((f) => ({ ...f, refNo: e.target.value }))} />)}
+      </div>
+      {!settlement ? <div className="si-empty">{L("যে পার্টনার ছাড়ছেন তাকে বাছুন", "Pick the partner who is leaving")}</div> : (
+        <div style={{ maxWidth: 720 }}>
+          <table className="pm-table"style={{ marginTop: 8 }}>
+            <tbody>
+              <tr><td>{L("মূলধন", "Capital")}</td><td className="si-num">{money(settlement.capital)}</td></tr>
+              <tr><td>{settlement.current >= 0 ? L("লাভের হিসাব (পার্টনারের পাওনা)", "Profit account (due to the partner)") : L("লাভের হিসাব (বেশি তোলা)", "Profit account (overdrawn)")}</td><td className="si-num"style={{ color: settlement.current < 0 ? "#b91c1c" : undefined }}>{money(settlement.current)}</td></tr>
+              {settlement.setoff > 0 && <tr><td>{L("বেশি তোলা টাকা মূলধন থেকে কাটা", "Overdrawn amount taken from capital")}</td><td className="si-num"style={{ color: "#b91c1c" }}>{money(-settlement.setoff)}</td></tr>}
+              <tr><td>{L("লাভের টাকা দিতে হবে", "Profit to pay")}</td><td className="si-num">{money(settlement.profitPay)}</td></tr>
+              <tr><td>{L("মূলধন ফেরত দিতে হবে", "Capital to return")}</td><td className="si-num">{money(settlement.capitalPay)}</td></tr>
+              <tr><td className="si-strong">{L("মোট দিতে হবে", "Total to pay")}</td><td className="si-num si-strong">{cur} {money(settlement.total)}</td></tr>
+              {settlement.owedByPartner > 0 && <tr><td className="si-strong"style={{ color: "#b91c1c" }}>{L("পার্টনারের কাছে এখনো পাওনা", "Still owed by the partner")}</td><td className="si-num si-strong"style={{ color: "#b91c1c" }}>{cur} {money(settlement.owedByPartner)}</td></tr>}
+            </tbody>
+          </table>
+          {settleUnshared && <div className="si-hint"style={{ marginLeft: 0, color: "#b45309" }}>{L("এই তারিখ যে সময়ে পড়ে তার লাভ এখনো ভাগ হয়নি। আগে \"লাভ ভাগ\" করুন, তাহলে শেষ ভাগটাও এই হিসাবে আসবে।", "The profit of the period this date falls in is not shared yet. Share it first so the last share is in this figure.")}</div>}
+          {settlement.owedByPartner > 0 && <div className="si-hint"style={{ marginLeft: 0, color: "#b91c1c" }}>{L("মূলধন দিয়ে বেশি তোলা টাকা পুরো মেটে না। বাকিটা পার্টনারের কাছ থেকে নিন (\"মূলধন জমা\" লিখুন) — এখানে মাফ করা হয় না।", "The capital does not cover the overdrawn amount. Collect the rest from the partner (enter it as \"Capital brought in\") - it is not written off here.")}</div>}
+          {!settlePlan.length && settlePartnerRec?.status === "inactive" && <div className="si-hint"style={{ marginLeft: 0, color: "#15803d" }}>{L("এই পার্টনারের হিসাব মিটে গেছে", "This partner's account is settled")}</div>}
+          <div className="si-hint"style={{ marginLeft: 0 }}>{L("সেভ করলে এই লেনদেনগুলো লেখা হবে আর পার্টনার \"ছেড়ে গেছেন\" হবে: বেশি তোলা টাকা মূলধন থেকে কাটা, লাভের টাকা দেওয়া, মূলধন ফেরত। সুনাম (goodwill) বা সম্পদের নতুন মূল্য এখানে ধরা হয় না।", "Saving writes these entries and marks the partner as left: overdrawn amount taken from capital, profit paid, capital returned. Goodwill or a revaluation of assets is not part of this.")}</div>
+          <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+            {canPrint && <button type="button"className="pm-btn-secondary"onClick={printSettlement}>{L("প্রিন্ট", "Print")}</button>}
+            {canPrint && <button type="button"className="pm-btn-secondary"onClick={exportSettlement}>Excel</button>}
+            <span className="si-toolbar-gap" />
+            <button type="button"className="pm-btn pm-btn--primary"disabled={busy || (!settlePlan.length && settlePartnerRec?.status === "inactive")} onClick={settlePartner}>{L("নিষ্পত্তি সেভ করুন", "Save settlement")}</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   const guideView = (
     <div className="si-box"style={{ padding: 10, overflow: "auto" }}>
       {G(L("১. পার্টনার কারা", "1. Who is a partner"), L("যারা ব্যবসায় টাকা দিয়েছেন বা কাজ করেন আর লাভের ভাগ পান। টাকার পার্টনার শুধু টাকা দেন (Sleeping partner), কাজের পার্টনার দোকানে কাজ করেন, কেউ দুটোই করেন। মালিক নিজেও একজন পার্টনার — নিজেকেও যোগ করুন যাতে সবার শেয়ার মিলে ১০০% হয়।", "People who put money into the business or work in it and get a share of the profit. A capital (sleeping) partner only gives money, a working partner works in the shop, some do both. The owner is a partner too, so add yourself and make the shares add up to 100%."))}
@@ -721,7 +854,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
       )}
       <div className="si-filters">
         <div className="si-pills">
-          {[["partners", L("পার্টনার", "Partners")], ["entries", L("লেনদেন", "Entries")], ["profit", L("লাভ ভাগ", "Profit sharing")], ["statement", L("হিসাব বিবরণী", "Statement")], ["guide", L("কীভাবে কাজ করে", "How it works")]].map(([k, label]) => (
+          {[["partners", L("পার্টনার", "Partners")], ["entries", L("লেনদেন", "Entries")], ["profit", L("লাভ ভাগ", "Profit sharing")], ["statement", L("হিসাব বিবরণী", "Statement")], ["settle", L("নিষ্পত্তি", "Settlement")], ["guide", L("কীভাবে কাজ করে", "How it works")]].map(([k, label]) => (
             <button key={k} type="button"className={`pm-btn-secondary${view === k ? " is-active" : ""}`} onClick={() => setView(k)}>{label}</button>
           ))}
         </div>
@@ -732,6 +865,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
         {view === "entries" && entriesView}
         {view === "profit" && profitView}
         {view === "statement" && statementView}
+        {view === "settle" && settleView}
         {view === "guide" && guideView}
       </div>
       <div className="si-statusbar">
