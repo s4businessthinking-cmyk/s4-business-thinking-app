@@ -29,7 +29,7 @@ const emptyPartner = () => ({ ...Object.fromEntries(PARTNER_FIELDS.map((f) => [f
 const PARTNER_KEYS = [...PARTNER_FIELDS.map((f) => f.k), "photo"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-export default function PartnersTab({ lang = "en", shopId, user, profile, cur = "AED", toast, shopName = "", shop = null, onShopUpdated, products = [], alerts = [], isOwner = false, canManage = false, canDelete = false, canPrint = false, leaveGuard = null }) {
+export default function PartnersTab({ lang = "en", shopId, user, profile, cur = "AED", toast, shopName = "", shop = null, onShopUpdated, products = [], customers = [], vendors = [], alerts = [], isOwner = false, canManage = false, canDelete = false, canPrint = false, leaveGuard = null }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
   const canWrite = isOwner || canManage;
@@ -76,8 +76,10 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
   useEffect(() => {
     if (view !== "profit" || acctData) return undefined;
     let cancelled = false;
-    Promise.all([loadInvoiceRows(), offlineList("salesReceipts"), offlineList("purchasePayments"), offlineList("expenses")])
-      .then(([rows, rc, pm, ex]) => { if (!cancelled) setAcctData({ ...rows, receipts: rowsOf(rc), payments: rowsOf(pm), expenses: rowsOf(ex) }); })
+    // The same inputs as the Profit & Loss report, journals included (depreciation, exchange difference, typed
+    // journals): the profit shared here must be the profit that report shows.
+    Promise.all([loadInvoiceRows(), offlineList("salesReceipts"), offlineList("purchasePayments"), offlineList("expenses"), offlineList("accountVouchers").catch(() => [])])
+      .then(([rows, rc, pm, ex, av]) => { if (!cancelled) setAcctData({ ...rows, receipts: rowsOf(rc), payments: rowsOf(pm), expenses: rowsOf(ex), accountVouchers: rowsOf(av) }); })
       .catch((e) => console.warn("[S4 partners] load accounts failed", e));
     return () => { cancelled = true; };
   }, [view, acctData]);
@@ -282,7 +284,7 @@ export default function PartnersTab({ lang = "en", shopId, user, profile, cur = 
   };
 
   // ── Profit sharing ──
-  const autoProfit = useMemo(() => (acctData && range ? computeAccounts(acctData, { products, shopId, from: range.from, to: range.to, bn, natureOf: shopAccountNature(shop), method: valuationMethodOf(shop) }) : null), [acctData, range, products, shopId, bn, shop]);
+  const autoProfit = useMemo(() => (acctData && range ? computeAccounts(acctData, { products, shopId, from: range.from, to: range.to, bn, natureOf: shopAccountNature(shop), method: valuationMethodOf(shop), customers, vendors }) : null), [acctData, range, products, shopId, bn, shop, customers, vendors]);
   const netProfit = profitOverride !== "" ? n(profitOverride) : autoProfit ? r2(autoProfit.netProfit) : null;
   const preview = useMemo(() => (netProfit == null || !range ? null : computeDistribution({ netProfit, partners: all, entries: myEntries, from: range.from, to: range.to, reservePct: n(reservePct) })), [netProfit, range, all, myEntries, reservePct]);
   const overlap = range && dists.find((d) => !(String(d.periodTo) < range.from || String(d.periodFrom) > range.to));

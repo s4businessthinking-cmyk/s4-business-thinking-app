@@ -723,7 +723,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
       {tab==="tax"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"ট্যাক্স / VAT লক করা":"Tax / VAT is locked")}
       {tab==="partners"&&((isOwner&&ownerUnlocked)||(!isOwner&&(can("viewPartners")||can("managePartners"))))&&(
         <PartnersTab lang={lang} shopId={shopId} user={user} profile={profile} cur={t.cur||"AED"} toast={toast} shopName={localShop?.companyName||""}
-          shop={localShop} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} products={products} alerts={partnerAlertList} isOwner={isOwner}
+          shop={localShop} onShopUpdated={updated=>setLocalShop(prev=>mergeShopRecord(prev, updated))} products={products} customers={customers} vendors={vendors} alerts={partnerAlertList} isOwner={isOwner}
           canManage={isOwner||can("managePartners")} canDelete={isOwner||can("deletePartners")} canPrint={isOwner||can("printPartners")} leaveGuard={billLeaveGuard} />
       )}
       {tab==="partners"&&isOwner&&!ownerUnlocked&&ownerLockedPanel(lang==="bn"?"পার্টনারের হিসাব লক করা":"Partners are locked")}

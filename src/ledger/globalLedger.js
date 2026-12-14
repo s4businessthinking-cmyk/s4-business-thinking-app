@@ -267,7 +267,12 @@ export function buildGlobalLedger(data, { shopId = "", customers = [], vendors =
     if (p.kind === "distribution") {
       const allocs = (p.allocations || []).filter((a) => n(a.total));
       const total = allocs.reduce((t, a) => t + n(a.total), 0);
-      entry({ ...doc, type: "distribution" }, [[named("Profit Distribution"), total, 0], ...allocs.map((a) => [partner(a.partnerId, a.partnerName || a.name), 0, n(a.total)])]);
+      // A profit share is credited to the partner, a loss share is debited; in one period a salary can leave one
+      // partner in credit while another carries a loss, so every line goes on its own side.
+      entry({ ...doc, type: "distribution" }, [
+        total >= 0 ? [named("Profit Distribution"), total, 0] : [named("Profit Distribution"), 0, -total],
+        ...allocs.map((a) => { const v = n(a.total), k = partner(a.partnerId, a.partnerName || a.name); return v >= 0 ? [k, 0, v] : [k, -v, 0]; }),
+      ]);
       return;
     }
     const amt = n(p.amount), pk = partner(p.partnerId, p.partnerName), m = money(p.method) || named(CASH_ACCOUNT);

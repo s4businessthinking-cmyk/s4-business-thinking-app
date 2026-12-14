@@ -225,7 +225,8 @@ export function computeDistribution({ netProfit, partners = [], entries = [], fr
     const frac = Math.max(0, Math.min(1, (dayDiff(b, a) + 1) / periodDays));
     return {
       partnerId: p.id, name: p.name || "", sharePct: num(p.sharePercent), lossPct: num(p.lossPercent) || num(p.sharePercent), frac,
-      salary: r2(num(p.monthlySalary) * months * frac),
+      // A salary typed while the partner was a working one does not follow them into a money-only role.
+      salary: p.partnerType === "capital" ? 0 : r2(num(p.monthlySalary) * months * frac),
       interest: r2(capitalOf(p.id, entries, from) * (num(p.interestRate) / 100) * (months / 12) * frac),
     };
   });
