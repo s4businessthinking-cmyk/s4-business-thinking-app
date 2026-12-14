@@ -15,6 +15,13 @@ function adminTokenMatches(expected, provided) {
   return timingSafeEqual(a, b);
 }
 
+/** A key whose period has not ended, to the millisecond (a key that ended an hour ago is not handed out). */
+function keyStillRuns(expiresAt, plan, now = Date.now()) {
+  if (String(plan || "").toUpperCase() === "LIFETIME" || expiresAt == null || expiresAt === "") return true;
+  const t = Date.parse(String(expiresAt));
+  return Number.isFinite(t) && t > now;
+}
+
 function asInt(v, fallback) {
   const n = Number(v);
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
@@ -220,16 +227,7 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
       if (db.findVendorLeadByDeviceFingerprint) {
         const lead = await db.findVendorLeadByDeviceFingerprint(fp);
         if (lead?.licenseKey && String(lead.deviceId || "") === id) {
-          const daysLeft =
-            lead.licenseExpiresAt == null || lead.licenseExpiresAt === ""
-              ? null
-              : Math.ceil((Date.parse(String(lead.licenseExpiresAt)) - Date.now()) / (24 * 60 * 60 * 1000));
-          const alive =
-            lead.planInterest === "LIFETIME" ||
-            lead.licenseExpiresAt == null ||
-            lead.licenseExpiresAt === "" ||
-            (Number.isFinite(daysLeft) && daysLeft >= 0);
-          if (alive) {
+          if (keyStillRuns(lead.licenseExpiresAt, lead.planInterest)) {
             licenseKey = String(lead.licenseKey);
             licenseId = String(lead.licenseId || "");
             plan = String(lead.planInterest || "");
@@ -244,18 +242,13 @@ export function createLicenseService({ cfg, db, store, vendorDeskSync = null }) 
 
       if (!licenseKey && db.listActiveLicenseActivationsByFingerprint) {
         const rows = await db.listActiveLicenseActivationsByFingerprint(fp);
-        const hit = rows.find((r) => String(r.deviceId || "") === id && r.meta?.licenseKey);
+        // An old ended row for the same device must not hide the renewed one: take the live key that ends last.
+        const endOf = (r) => (r.expiresAt ? Date.parse(String(r.expiresAt)) : Infinity);
+        const hit = rows
+          .filter((r) => String(r.deviceId || "") === id && r.meta?.licenseKey && keyStillRuns(r.expiresAt, r.plan))
+          .sort((a, b) => endOf(b) - endOf(a))[0];
         if (hit) {
-          const daysLeft =
-            hit.expiresAt == null || hit.expiresAt === ""
-              ? null
-              : Math.ceil((Date.parse(String(hit.expiresAt)) - Date.now()) / (24 * 60 * 60 * 1000));
-          const alive =
-            String(hit.plan || "").toUpperCase() === "LIFETIME" ||
-            hit.expiresAt == null ||
-            hit.expiresAt === "" ||
-            (Number.isFinite(daysLeft) && daysLeft >= 0);
-          if (alive) {
+          {
             licenseKey = String(hit.meta.licenseKey);
             licenseId = String(hit.licenseId || "");
             plan = String(hit.plan || "");

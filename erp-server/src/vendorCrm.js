@@ -18,6 +18,7 @@ async function writeDeskActivation(db, {
   phone,
   customerName,
   eventType = "vendor_desk_save_key",
+  detail = {},
 }) {
   const now = new Date().toISOString();
   await db.upsertLicenseActivation({
@@ -51,10 +52,35 @@ async function writeDeskActivation(db, {
     activationId: null,
     eventType,
     uid: "vendor-desk-issue",
-    detail: { deviceId, shopId, autoPull: true },
+    detail: { deviceId, shopId, plan, expiresAt: expiresAt || null, autoPull: true, ...detail },
     createdAt: now,
   });
   return now;
+}
+
+/** A licence period that has not ended yet. Compared to the millisecond: a key that ended an hour ago is over. */
+function licenceAlive(expiresAt, plan, now = Date.now()) {
+  if (String(plan || "").toUpperCase() === "LIFETIME" || expiresAt == null || expiresAt === "") return true;
+  const t = Date.parse(String(expiresAt));
+  return Number.isFinite(t) && t > now;
+}
+
+/** The key the desk replaced stops counting as a live device; the reason stays in that licence's history. */
+async function retireReplacedActivation(db, { licenseId, deviceId, replacedBy, reason }) {
+  if (!licenseId || !deviceId || licenseId === replacedBy) return;
+  const old = await db.getLicenseActivationByDevice(licenseId, deviceId);
+  if (!old || old.status !== "active") return;
+  const now = new Date().toISOString();
+  await db.upsertLicenseActivation({ ...old, status: "replaced", deactivatedAt: now, lastSeenAt: now });
+  await db.insertLicenseEvent({
+    id: randomUUID(),
+    licenseId,
+    activationId: old.id,
+    eventType: "vendor_desk_replaced",
+    uid: "vendor-desk-issue",
+    detail: { deviceId, replacedBy, reason: reason || null },
+    createdAt: now,
+  });
 }
 
 /**
@@ -241,7 +267,7 @@ function enrichLead(lead, liveByShop = new Map(), extras = {}) {
     if (lead.licenseKey || lead.licenseId) {
       if (lead.planInterest === "LIFETIME" || lead.licenseExpiresAt == null || lead.licenseExpiresAt === "") {
         licenseStatus = "lifetime";
-      } else if (daysRemaining != null && daysRemaining >= 0) {
+      } else if (licenceAlive(lead.licenseExpiresAt, lead.planInterest)) {
         licenseStatus = "active";
       } else {
         licenseStatus = "expired";
@@ -263,6 +289,7 @@ function enrichLead(lead, liveByShop = new Map(), extras = {}) {
     activeDeviceCount,
     devices: Array.isArray(extras.devices) ? extras.devices : [],
     trialEndsAt: extras.trialEndsAt || null,
+    licenseAdminStatus: extras.licenseAdminStatus || null,
     planTermDays: extras.planTermDays !== undefined ? extras.planTermDays : planTermDays(lead.planInterest, lead),
     serverEntitlement: live?.category || null,
     serverState: live?.state || null,
@@ -414,19 +441,21 @@ async function enrichLeadLive(lead, liveByShop, db) {
     if (merged.planInterest === "LIFETIME" || (merged.licenseExpiresAt == null && primary?.plan === "LIFETIME")) {
       licenseStatus = "lifetime";
       daysRemaining = null;
-    } else if (daysRemaining != null && daysRemaining >= 0) {
-      licenseStatus = "active";
     } else if (daysRemaining != null) {
-      licenseStatus = "expired";
+      licenseStatus = licenceAlive(merged.licenseExpiresAt, merged.planInterest) ? "active" : "expired";
     } else {
       licenseStatus = "active";
     }
   } else if (trialDevice) {
     daysRemaining = daysRemainingFrom(trialDevice.expiresAt);
-    licenseStatus = daysRemaining != null && daysRemaining >= 0 ? "trial" : "trial_expired";
+    licenseStatus = licenceAlive(trialDevice.expiresAt, "") ? "trial" : "trial_expired";
   } else {
     licenseStatus = "none";
   }
+
+  // Operator suspend / revoke wins over the dates: the shop is stopped whatever the key says.
+  const adminStatus = merged.licenseId && db.getLicenseStatus ? (await db.getLicenseStatus(String(merged.licenseId)))?.status || null : null;
+  if (adminStatus === "suspended" || adminStatus === "revoked") licenseStatus = adminStatus;
 
   return enrichLead(merged, liveByShop, {
     daysRemaining,
@@ -435,6 +464,7 @@ async function enrichLeadLive(lead, liveByShop, db) {
     activeDeviceCount,
     devices,
     trialEndsAt: trialDevice?.expiresAt || null,
+    licenseAdminStatus: adminStatus,
     planTermDays: planTermDays(merged.planInterest || primary?.plan, merged),
   });
 }
@@ -528,10 +558,33 @@ export function createVendorCrmService({ license, db, cfg }) {
         createdAt: existing.createdAt,
         updatedAt: new Date().toISOString(),
       };
-      // Pasted/generated key + Save → parse days/date from key and activate that device.
-      const activatedFromKey = isSignedLicenseKey(merged.licenseKey);
+      // A newly pasted key + Save → parse days/date from the key and activate that device. A key that is already
+      // saved is left alone: applying it again on every Save refused any change of device ("Saved key deviceId does
+      // not match") and wrote the old licence back to the ledger.
+      const activatedFromKey =
+        patch.licenseKey !== undefined &&
+        isSignedLicenseKey(patch.licenseKey) &&
+        String(patch.licenseKey).trim() !== String(existing.licenseKey || "").trim();
       if (activatedFromKey) {
         merged = await applySavedLicenseKey(db, cfg, merged, { eventType: "vendor_desk_save_key" });
+      } else if (
+        isSignedLicenseKey(existing.licenseKey) &&
+        (String(merged.deviceId || "") !== String(existing.deviceId || "") ||
+          String(merged.deviceFingerprint || "").toLowerCase() !== String(existing.deviceFingerprint || "").toLowerCase())
+      ) {
+        // The lead now points at another device (new browser / PC / phone). The saved key belongs to the old one:
+        // it stays in the ledger and in the shop device list, and this lead is free to get a key for the new device.
+        const moved = `[device changed ${merged.updatedAt}] previous licence ${existing.licenseId || "-"} was for device ${existing.deviceId || "-"}`;
+        merged.notes = merged.notes ? `${merged.notes}\n${moved}` : moved;
+        merged.licenseKey = null;
+        merged.licenseId = null;
+        merged.licenseExpiresAt = null;
+        merged.licenseIssuedAt = null;
+      } else if (isSignedLicenseKey(existing.licenseKey) && isSignedLicenseKey(merged.licenseKey)) {
+        // Licence id and dates come from the signed key; typing another date does not change what the customer has.
+        merged.licenseId = existing.licenseId;
+        merged.licenseExpiresAt = existing.licenseExpiresAt;
+        merged.licenseIssuedAt = existing.licenseIssuedAt;
       }
       const saved = await enrichLeadLive(await db.upsertVendorLead(merged), new Map(), db);
       return { ok: true, lead: saved, activatedFromKey };
@@ -572,25 +625,46 @@ export function createVendorCrmService({ license, db, cfg }) {
       }
 
       const forceReplace = body.forceReplace === true || body.forceReplace === "true" || body.forceReplace === 1;
+      const extend = body.extend === true || body.extend === "true" || body.mode === "extend";
+      const reason = trim(body.reason, 500);
       const sameDevice =
         String(existing.deviceId || "") === deviceId &&
         String(existing.deviceFingerprint || "").toLowerCase() === deviceFingerprint;
-      const hasActiveKey = Boolean(existing.licenseKey && existing.licenseId && sameDevice);
-      if (hasActiveKey && !forceReplace) {
-        const daysLeft = daysRemainingFrom(existing.licenseExpiresAt);
-        const lifetime =
-          String(existing.planInterest || "").toUpperCase() === "LIFETIME" ||
-          existing.licenseExpiresAt == null ||
-          existing.licenseExpiresAt === "";
-        if (lifetime || (daysLeft != null && daysLeft >= 0)) {
+      const hasKey = Boolean(existing.licenseKey && existing.licenseId && sameDevice);
+      const adminStatus =
+        hasKey && db.getLicenseStatus ? (await db.getLicenseStatus(String(existing.licenseId)))?.status || null : null;
+      const lifetime =
+        String(existing.planInterest || "").toUpperCase() === "LIFETIME" ||
+        existing.licenseExpiresAt == null ||
+        existing.licenseExpiresAt === "";
+      const alive = hasKey && licenceAlive(existing.licenseExpiresAt, existing.planInterest);
+      const validDaysRaw = body.validDays ?? body.days ?? body.licenseDays;
+
+      // Renew / extend: a new key for the same device whose period starts where the current one ends
+      // (or today when it has already ended), so days the customer paid for are not lost.
+      let renewUntil = null;
+      if (extend) {
+        if (!reason) fail("invalid-argument", "reason is required to renew (it is kept in the licence history)");
+        if (!hasKey) fail("failed-precondition", "This device has no licence to renew. Issue a new key.");
+        if (adminStatus === "revoked") fail("failed-precondition", "This licence is revoked. Issue a new key.");
+        if (adminStatus === "suspended") fail("failed-precondition", "This licence is suspended. Reactivate it first, then renew.");
+        if (lifetime) fail("failed-precondition", "This licence is lifetime. There is nothing to renew.");
+        const days = Math.floor(Number(validDaysRaw));
+        if (!Number.isFinite(days) || days < 1) fail("invalid-argument", "validDays must be a positive number of days");
+        const oldEnd = Date.parse(String(existing.licenseExpiresAt));
+        renewUntil = new Date(Math.max(Date.now(), Number.isFinite(oldEnd) ? oldEnd : 0) + days * 24 * 60 * 60 * 1000).toISOString();
+      } else if (hasKey && !forceReplace && adminStatus !== "revoked") {
+        if (adminStatus === "suspended") {
+          fail("failed-precondition", "This licence is suspended. Reactivate it, or revoke it before issuing a new key.");
+        }
+        if (alive) {
           fail(
             "failed-precondition",
-            "Ei device e already active license key ache. Notun key banate forceReplace=true pathan — nahole purono key thakbe."
+            "This device already has an active licence key. Use Renew to add days, or send forceReplace=true to replace the key."
           );
         }
       }
 
-      const validDaysRaw = body.validDays ?? body.days ?? body.licenseDays;
       const issued = issueSignedLicenseKey({
         signingJwkPath: cfg?.licenseSigningJwkPath,
         customerName: existing.contactName || companyName,
@@ -598,11 +672,13 @@ export function createVendorCrmService({ license, db, cfg }) {
         phone,
         deviceId,
         deviceFingerprint,
-        plan,
-        validDays: validDaysRaw,
+        plan: renewUntil ? "CUSTOM" : plan,
+        validDays: renewUntil ? undefined : validDaysRaw,
+        expiresAt: renewUntil,
         maxDevices: 1,
         withCloud: body.withCloud !== false,
       });
+      const action = renewUntil ? "renew" : hasKey ? "replace" : "issue";
 
       const now = new Date().toISOString();
       const savedRaw = await db.upsertVendorLead({
@@ -623,8 +699,8 @@ export function createVendorCrmService({ license, db, cfg }) {
           existing.paymentStatus === "unpaid" && body.markPaid !== false ? "paid" : existing.paymentStatus,
         updatedAt: now,
         notes: existing.notes
-          ? `${existing.notes}\n[issued ${now}] ${issued.payload.licenseId} device=${deviceId} days=${issued.payload.validDays ?? "lifetime"}`
-          : `[issued ${now}] ${issued.payload.licenseId} device=${deviceId} days=${issued.payload.validDays ?? "lifetime"}`,
+          ? `${existing.notes}\n[${action} ${now}] ${issued.payload.licenseId} device=${deviceId} days=${issued.payload.validDays ?? "lifetime"}${reason ? ` reason=${reason}` : ""}`
+          : `[${action} ${now}] ${issued.payload.licenseId} device=${deviceId} days=${issued.payload.validDays ?? "lifetime"}${reason ? ` reason=${reason}` : ""}`,
       });
 
       // Push onto server ledger so the device can /v1/license/pull and auto-activate online.
@@ -640,8 +716,22 @@ export function createVendorCrmService({ license, db, cfg }) {
           companyName,
           phone,
           customerName: existing.contactName || companyName,
-          eventType: "vendor_desk_issue",
+          eventType: renewUntil ? "vendor_desk_renew" : "vendor_desk_issue",
+          detail: {
+            action,
+            reason: reason || null,
+            replaces: hasKey ? existing.licenseId : null,
+            previousExpiresAt: hasKey ? existing.licenseExpiresAt || null : null,
+          },
         });
+        if (hasKey) {
+          await retireReplacedActivation(db, {
+            licenseId: String(existing.licenseId),
+            deviceId,
+            replacedBy: issued.payload.licenseId,
+            reason: reason || action,
+          });
+        }
       } catch (error) {
         console.warn("[S4 ERP] vendor desk issue ledger write failed:", error?.message || error);
       }
@@ -663,9 +753,11 @@ export function createVendorCrmService({ license, db, cfg }) {
           shopName: companyName,
           phone,
         },
+        action,
+        replacedLicenseId: hasKey ? existing.licenseId : null,
         autoPull: true,
         note:
-          "1 device = 1 key. Same shop er onno PC/mobile er jonno notun device id/fp diye abar Issue. Customer online thakle auto-activate.",
+          "1 device = 1 key. For another PC, phone or browser of the same shop, issue again with that device ID and fingerprint. The app of the customer takes the key by itself when it is online.",
       };
     },
 

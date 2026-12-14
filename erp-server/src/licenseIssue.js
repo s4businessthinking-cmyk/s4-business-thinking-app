@@ -75,7 +75,14 @@ export function issueSignedLicenseKey({
   validDays,
   maxDevices = 1,
   withCloud = true,
+  expiresAt = null,
 }) {
+  // A renewal names the end date itself (old end date + the days bought); the day count then follows from it.
+  const fixedEnd = expiresAt ? Date.parse(String(expiresAt)) : NaN;
+  if (expiresAt && (!Number.isFinite(fixedEnd) || fixedEnd <= Date.now())) {
+    fail("invalid-argument", "expiresAt must be a future date");
+  }
+  if (Number.isFinite(fixedEnd)) validDays = Math.max(1, Math.ceil((fixedEnd - Date.now()) / (24 * 60 * 60 * 1000)));
   const resolved = resolvePlanAndDays(plan, validDays);
   const planKey = resolved.plan;
   const days = resolved.days;
@@ -99,7 +106,7 @@ export function issueSignedLicenseKey({
     status: "ACTIVE",
     issuedAt: now.toISOString(),
     notBefore: now.toISOString(),
-    expiresAt: days == null ? null : addDays(now, days).toISOString(),
+    expiresAt: days == null ? null : Number.isFinite(fixedEnd) ? new Date(fixedEnd).toISOString() : addDays(now, days).toISOString(),
     maxDevices: Math.max(1, Math.floor(Number(maxDevices) || 1)),
     features,
     appId: APP_ID,
