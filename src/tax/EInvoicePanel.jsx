@@ -126,7 +126,7 @@ export default function EInvoicePanel({ lang = "en", shopId, shop, secretsReady 
     : asp === "off" ? L("ASP বন্ধ রাখা আছে", "The ASP is switched off") : asp === "invalid" ? L("ASP-র API তথ্য অসম্পূর্ণ", "The ASP's API details are incomplete")
     : asp === "failed" ? L(`সংযোগ পরীক্ষা ব্যর্থ: ${aspCfg.lastError || ""}`, `Connection test failed: ${aspCfg.lastError || ""}`) : asp === "untested" ? L("আগে সংযোগ পরীক্ষা করুন", "Test the connection first") : "";
   const badge = (k) => { const s = STATUS[k] || STATUS.draft; return <span style={{ color: s[2], fontWeight: 700 }}>{bn ? s[0] : s[1]}</span>; };
-  const field = (label, value) => <div><span className="si-muted">{label}: </span><b>{value || "-"}</b></div>;
+  const field = (label, value) => <div style={{ minWidth: 0, whiteSpace: "normal", overflowWrap: "anywhere" }}><span className="si-muted">{label}: </span><b>{value || "-"}</b></div>;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -164,7 +164,7 @@ export default function EInvoicePanel({ lang = "en", shopId, shop, secretsReady 
           <table className="pm-table" style={{ minWidth: 900 }}>
             <thead><tr>
               <th>{L("ধরন", "Type")}</th><th>{L("নং", "No")}</th><th>{L("তারিখ", "Date")}</th><th>{L("কাস্টমার", "Customer")}</th><th>TRN</th>
-              <th className="si-num">{L("মোট", "Total")}</th><th>{L("অবস্থা", "Status")}</th><th />
+              <th className="si-num">{L("মোট", "Total")}</th><th>{L("অবস্থা", "Status")}</th><th style={{ width: 300 }} />
             </tr></thead>
             <tbody>
               {shown.map((x) => {
@@ -176,13 +176,13 @@ export default function EInvoicePanel({ lang = "en", shopId, shop, secretsReady 
                       <td className="si-strong">{e.id}{e.billingRef ? <span className="si-muted"> · {e.billingRef.id}</span> : null}</td>
                       <td>{fmtDay(e.issueDate)}</td><td>{e.buyer.name || (s.scope === "b2c" ? L("নগদ কাস্টমার", "Walk-in") : "")}</td><td style={{ fontFamily: "monospace" }}>{e.buyer.trn || "-"}</td>
                       <td className="si-num">{money(e.totals.taxInclusive)}</td>
-                      <td>{badge(s.status)}{s.stale && !["submitted", "accepted", "outOfScope"].includes(s.status) && <div className="si-muted" style={{ fontSize: 11.5 }}>{L("যাচাইয়ের পরে বদলেছে", "Changed since it was checked")}</div>}
+                      <td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{badge(s.status)}{s.stale && !["submitted", "accepted", "outOfScope"].includes(s.status) && <div className="si-muted" style={{ fontSize: 11.5 }}>{L("যাচাইয়ের পরে বদলেছে", "Changed since it was checked")}</div>}
                         {s.notes.filter((n) => n === "cancelledAfterSend" || n === "changedAfterSend").map((n) => <div key={n} style={{ fontSize: 11.5, color: "#b91c1c", fontWeight: 700, maxWidth: 320, whiteSpace: "normal" }}>{reasonText(n, bn)}</div>)}
                         {x.doc.eInvoice?.lastError && ["ready", "queued", "rejected"].includes(s.status) && <div style={{ fontSize: 11.5, color: "#b91c1c" }}>ASP: {String(x.doc.eInvoice.lastError).slice(0, 160)}</div>}
                         {x.doc.eInvoice?.aspRef && <div className="si-muted" style={{ fontSize: 11.5 }}>ref {x.doc.eInvoice.aspRef}</div>}
                         {s.status === "draft" && <div className="si-muted" style={{ fontSize: 11.5 }}>{s.live === "ready" ? L("এখন প্রস্তুত দেখাচ্ছে", "Looks ready now") : L(`${s.problems.length}টি সমস্যা`, `${s.problems.length} problem(s)`)}</div>}
                       </td>
-                      <td style={{ whiteSpace: "nowrap" }}>
+                      <td style={{ whiteSpace: "normal", overflow: "visible" }}>
                         <button type="button" className="pm-btn-secondary" onClick={() => setOpen(open === k ? "" : k)}>{open === k ? L("বন্ধ", "Close") : L("দেখুন", "Preview")}</button>
                         {isOwner && !["queued", "submitted", "accepted", "outOfScope"].includes(s.status) && <button type="button" className="pm-btn-secondary" onClick={() => validate(x)} disabled={busy}>{s.status === "rejected" ? L("আবার যাচাই", "Check again") : L("যাচাই", "Check")}</button>}
                         {s.scope === "in" && <button type="button" className="pm-btn-secondary" onClick={() => download(x)}>XML</button>}
