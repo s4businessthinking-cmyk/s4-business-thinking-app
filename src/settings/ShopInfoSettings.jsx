@@ -28,6 +28,8 @@ const fromShop = (shop) => ({
   trnNumber: shop.trnNumber || "",
   vatNumber: shop.vatNumber || "",
   tradeLicenseNumber: shop.tradeLicenseNumber || "",
+  tradeLicenseAuthority: shop.tradeLicenseAuthority || "",
+  tinNumber: shop.tinNumber || "",
   groupName: shop.entityGroup?.name || "",
   entitiesText: entitiesTextOf(shop.entityGroup),
 });
@@ -91,6 +93,8 @@ export default function ShopInfoSettings({ localShop, shopId, profile, user, th,
         mobile: f.mobile.trim(), fax: f.fax.trim(), email, website: normUrl(f.website),
         currency: f.currency, fyStartMonth: Number(f.fyStartMonth) || 1, taxApplicable: f.taxApplicable,
         trnNumber: f.trnNumber.trim(), vatNumber: f.vatNumber.trim(),         tradeLicenseNumber: f.tradeLicenseNumber.trim(),
+        // UAE e-invoice (PINT AE): the licence's issuing authority and the 10-digit TIN go into the XML
+        tradeLicenseAuthority: f.tradeLicenseAuthority.trim(), tinNumber: f.tinNumber.replace(/[\s-]/g, ""),
         ownerName: localShop.ownerName || profile?.personName || "",
         ...(f.groupName.trim() || f.entitiesText.trim()
           ? {
@@ -222,6 +226,8 @@ export default function ShopInfoSettings({ localShop, shopId, profile, user, th,
       ))}
       {field(L("VAT নম্বর", "VAT Number"), text("vatNumber", { style: { fontFamily: "monospace" } }))}
       {field(L("লাইসেন্স নং (License No.)", "License No."), text("tradeLicenseNumber"))}
+      {isUae && field(L("লাইসেন্স কর্তৃপক্ষ (ই-ইনভয়েসে লাগে)", "Licence authority (needed for e-invoice)"), text("tradeLicenseAuthority", { placeholder: "Dubai Economy and Tourism" }))}
+      {isUae && field(L("TIN (১০ সংখ্যা; খালি = TRN-এর প্রথম ১০)", "TIN (10 digits; empty = first 10 of the TRN)"), text("tinNumber", { placeholder: "100XXXXXXX", style: { fontFamily: "monospace" } }))}
       {field(isUae ? "Emirates" : L("রাজ্য / এলাকা", "State / Region"), isUae ? (
         <select style={inp} {...dis} value={f.emirate} onChange={(e) => set("emirate", e.target.value)}>
           <option value="">—</option>

@@ -22,7 +22,7 @@ export const EMPTY_CUSTOMER = {
   address:"", emirate:"", area:"", city:"", country:"", mapLink:"",
   // optional Arabic name / address, printed on bills when the shop prints Arabic
   customerNameAr:"", addressAr:"",
-  trnNumber:"", tradeLicenseNumber:"", tinNumber:"", binNumber:"", vatNumber:"",
+  trnNumber:"", tradeLicenseNumber:"", tradeLicenseAuthority:"", tinNumber:"", binNumber:"", vatNumber:"", eInvoiceEndpoint:"", eInvoiceConsumer:false,
   bankName:"", bankBranch:"", accountName:"", accountNumber:"", ibanNumber:"", swiftCode:"",
   creditLimit:"", openingBalance:"", paymentTerms:"",
   discountPerc:"", assignedSalesman:"",
@@ -585,7 +585,12 @@ export default function CustomerMasterScreen({
             {panel(L("ট্যাক্স ও লাইসেন্স", "Tax & License"), <>
               {row("TRN", "trnNumber", { mono: true })}
               {row(L("ট্রেড লাইসেন্স", "Trade License"), "tradeLicenseNumber", { mono: true })}
-              {row("TIN", "tinNumber", { mono: true })}
+              {row(L("লাইসেন্স কর্তৃপক্ষ", "Licence authority"), "tradeLicenseAuthority", { placeholder: "Dubai Economy and Tourism" })}
+              {row(L("TIN (ই-ইনভয়েস, ১০ সংখ্যা)", "TIN (e-invoice, 10 digits)"), "tinNumber", { mono: true })}
+              {row(L("Peppol ঠিকানা (বিদেশি ক্রেতা)", "Peppol address (foreign buyer)"), "eInvoiceEndpoint", { mono: true, placeholder: "0088:1234567890123" })}
+              <label className="pm-check" title={L("টিক দিলে এই কাস্টমারের বিল UAE ই-ইনভয়েসে যায় না (B2C এই পর্যায়ের বাইরে)। ব্যবসা হলে টিক দেবেন না।", "Ticked: this customer's bills are not e-invoiced (B2C is outside this phase). Leave it off for a business.")}>
+                <input type="checkbox" checked={!!form.eInvoiceConsumer} onChange={(e) => upd("eInvoiceConsumer", e.target.checked)} /> {L("সাধারণ ভোক্তা (B2C) - ই-ইনভয়েস নয়", "Individual consumer (B2C) - no e-invoice")}
+              </label>
               {row("BIN", "binNumber", { mono: true })}
               {row("VAT No.", "vatNumber", { mono: true })}
             </>)}

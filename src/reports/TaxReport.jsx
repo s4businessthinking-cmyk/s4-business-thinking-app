@@ -791,7 +791,7 @@ export default function TaxReport({ lang = "en", shopId, shop, secretsReady = fa
         {settings.taxApplicable === "none" && view === "vat" && <div className="si-paid-box is-due">{L(`দোকানের তথ্যে "TAX Applicable" = None দেওয়া আছে — VAT রেজিস্টার্ড হলে  সেটিংস → দোকানের তথ্যে বদলে দিন।`, `Shop Info has "TAX Applicable" = None — change it in  Settings → Shop Info if you are VAT registered.`)}</div>}
         {badRange && view === "vat" && <div className="si-paid-box is-due">{L("শুরুর তারিখ শেষের তারিখের পরে — তারিখ ঠিক করুন", "The start date is after the end date — fix the dates")}</div>}
         {isUae && view === "vat" && tab === "einvoice" && !badRange && (
-          <EInvoicePanel lang={lang} shopId={shopId} shop={shop} secretsReady={secretsReady} customers={customers} user={user} profile={profile} isOwner={isOwner} canPrint={canPrint} from={from} to={to} shopName={shopName} toast={toast} onShopUpdated={onShopUpdated} />
+          <EInvoicePanel lang={lang} shopId={shopId} shop={shop} secretsReady={secretsReady} vendors={vendors} customers={customers} user={user} profile={profile} isOwner={isOwner} canPrint={canPrint} from={from} to={to} shopName={shopName} toast={toast} onShopUpdated={onShopUpdated} />
         )}
         {loading ? <div className="si-empty">{L("লোড হচ্ছে…", "Loading…")}</div> : view === "ct" ? (
           <>
