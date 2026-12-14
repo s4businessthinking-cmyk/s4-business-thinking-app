@@ -305,7 +305,9 @@ const ownerOrCreator = async (c, res) => (await isOwnerOfShop(c, res.shopId)) ||
 const memberDelete = (perm) => async (c, res) => (await isOwnerOfShop(c, res.shopId)) || memberMay(c, res.shopId, perm);
 
 // Permissions a salesman may hold right after joining with an invite code; the owner grants the rest.
-const SIGNUP_PERMISSIONS = ["sendOrder", "viewProducts", "manageSales", "manageCustomers"];
+// This is the set the app sends at sign-up (its DEFAULT_PERMISSIONS): the default-on keys plus its two print keys.
+// With a shorter list every invite sign-up from the app was refused.
+const SIGNUP_PERMISSIONS = [...DEFAULT_ON_PERMISSIONS, "printCustomers", "printSales"];
 const PROTECTED_PROFILE_FIELDS = ["role", "shopId", "permissions", "status", "isDeleted", "disabled"];
 
 async function selfProfileCreateAllowed(c, req) {

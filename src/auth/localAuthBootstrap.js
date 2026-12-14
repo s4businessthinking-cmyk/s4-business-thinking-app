@@ -896,14 +896,13 @@ async function resolveInviteCode(inviteCode) {
     if (Number.isFinite(exp) && exp <= Date.now()) throw { code: "invite/expired" };
   }
 
-  const shopId = inviteData.shopId;
-  const shopSnap = await getDoc(doc(db, "shops", shopId));
-  if (!shopSnap.exists()) throw { code: "invite/not-found" };
+  const shopId = String(inviteData.shopId || "").trim();
+  if (!shopId) throw { code: "invite/not-found" };
 
+  // The shop record is readable by its members only, so it is fetched after the account has joined.
   return {
     code,
     shopId,
-    shopData: shopSnap.data(),
     source: "cloud",
   };
 }
@@ -1196,17 +1195,12 @@ export async function registerLocalSalesmanAccount({
     emailVerified: true,
   });
 
-  const shop = {
-    id: inviteInfo.shopId,
-    ...inviteInfo.shopData,
-  };
-
   const profileExtras = {
     mobile: String(mobile || "").trim(),
     country,
     countryName,
     area: String(area || "").trim(),
-    joinedShopName: shop.companyName || "",
+    joinedShopName: "",
     permissions,
   };
 
@@ -1234,6 +1228,17 @@ export async function registerLocalSalesmanAccount({
     firebaseUid: fbUser.uid,
     personName,
   });
+
+  // The account is a member now, so the server lets it read the shop.
+  const shopSnap = await getDoc(doc(db, "shops", inviteInfo.shopId));
+  const shop = {
+    id: inviteInfo.shopId,
+    ...(shopSnap.exists() ? shopSnap.data() : {}),
+  };
+  if (shop.companyName) {
+    profileExtras.joinedShopName = shop.companyName;
+    await writeCloudUserProfile(fbUser.uid, { joinedShopName: shop.companyName });
+  }
 
   await saveShopRecord(inviteInfo.shopId, shop);
 
