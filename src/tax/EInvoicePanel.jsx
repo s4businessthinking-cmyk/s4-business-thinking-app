@@ -174,7 +174,7 @@ export default function EInvoicePanel({ lang = "en", shopId, shop, secretsReady 
                     <tr>
                       <td>{x.kind === "credit" ? L("ক্রেডিট নোট", "Credit note") : L("ট্যাক্স ইনভয়েস", "Tax invoice")}</td>
                       <td className="si-strong">{e.id}{e.billingRef ? <span className="si-muted"> · {e.billingRef.id}</span> : null}</td>
-                      <td>{fmtDay(e.issueDate)}</td><td>{e.buyer.name}</td><td style={{ fontFamily: "monospace" }}>{e.buyer.trn || "-"}</td>
+                      <td>{fmtDay(e.issueDate)}</td><td>{e.buyer.name || (s.scope === "b2c" ? L("নগদ কাস্টমার", "Walk-in") : "")}</td><td style={{ fontFamily: "monospace" }}>{e.buyer.trn || "-"}</td>
                       <td className="si-num">{money(e.totals.taxInclusive)}</td>
                       <td>{badge(s.status)}{s.stale && !["submitted", "accepted", "outOfScope"].includes(s.status) && <div className="si-muted" style={{ fontSize: 11.5 }}>{L("যাচাইয়ের পরে বদলেছে", "Changed since it was checked")}</div>}
                         {s.notes.filter((n) => n === "cancelledAfterSend" || n === "changedAfterSend").map((n) => <div key={n} style={{ fontSize: 11.5, color: "#b91c1c", fontWeight: 700, maxWidth: 320, whiteSpace: "normal" }}>{reasonText(n, bn)}</div>)}

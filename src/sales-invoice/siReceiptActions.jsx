@@ -1,3 +1,4 @@
+import { SENT_STATUSES } from "../tax/uaeEInvoice.js";
 import { manualVoucherNo } from "../settings/optionRules.js";
 import { shopOptionsOf } from "../settings/shopOptions.js";
 import AgainstInvoiceVoucherWindow from "../vouchers/AgainstInvoiceVoucherWindow.jsx";
@@ -353,6 +354,11 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
       toast(lang==="bn" ? `আগে সেলস রিটার্ন বাতিল করুন: ${nos}` : `Cancel the sales return(s) first: ${nos}`, "err");
       return false;
     }
+    // A bill whose e-invoice went to the ASP: the e-invoice cannot be cancelled, only corrected by a credit note.
+    const eSent = SENT_STATUSES.includes(inv.eInvoice?.status);
+    if (eSent && !window.confirm(lang==="bn"
+      ? `${inv.invoiceNo || ""}-এর ই-ইনভয়েস ASP-তে চলে গেছে${inv.eInvoice.aspRef ? ` (ref ${inv.eInvoice.aspRef})` : ""}।\n\nই-ইনভয়েস বাতিল করা যায় না - ঠিক করতে সেলস রিটার্ন / ভ্যালু নোট (ক্রেডিট নোট) বানিয়ে পাঠাতে হয়। এখানে বাতিল করলে শুধু S4-এর বই থেকে বিলটা বাদ যাবে, পাঠানো ই-ইনভয়েস থেকে যাবে।\n\nতবু বাতিল করবেন?`
+      : `The e-invoice of ${inv.invoiceNo || ""} already went to the ASP${inv.eInvoice.aspRef ? ` (ref ${inv.eInvoice.aspRef})` : ""}.\n\nAn e-invoice cannot be cancelled - it is corrected with a sales return / value note (credit note) sent to the ASP. Cancelling here only takes the bill out of S4's books; the e-invoice that went out stays.\n\nCancel it anyway?`)) return false;
     if (!window.confirm(lang==="bn"
       ? `${inv.invoiceNo || ""} বাতিল করবেন?\n\nYes = বাতিল হবে\nNo = হবে না`
       : `Cancel invoice ${inv.invoiceNo || ""}?\n\nYes = cancel it\nNo = keep it`)) return false;
@@ -449,6 +455,11 @@ export function createSiReceiptActions({ COL, billReturns, canCancelInv, canPrin
 
   const siDelete = async (inv) => {
     if (isOpeningBill(inv)) { toast(lang==="bn" ? "এটা Opening Balance বিল — কাস্টমার মাস্টার থেকে শুরুর ব্যালেন্স বদলান।" : "This is an Opening Balance bill — change the opening balance in Customer Master.", "err"); return; }
+    // the record of an e-invoice that went to the ASP has to be kept (retention): the bill cannot be deleted
+    if (SENT_STATUSES.includes(inv.eInvoice?.status)) {
+      toast(lang==="bn" ? `${inv.invoiceNo || ""}-এর ই-ইনভয়েস ASP-তে গেছে - এই বিল মোছা যাবে না (রেকর্ড রাখতে হয়)` : `The e-invoice of ${inv.invoiceNo || ""} went to the ASP - this bill cannot be deleted (the record must be kept)`, "err");
+      return;
+    }
     if (!window.confirm(lang==="bn"
       ? `${inv.invoiceNo || ""} একেবারে মুছে ফেলবেন?\n\nYes = মুছে যাবে\nNo = হবে না`
       : `Delete invoice ${inv.invoiceNo || ""} permanently?\n\nYes = delete it\nNo = keep it`)) return;

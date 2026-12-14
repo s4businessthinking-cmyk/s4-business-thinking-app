@@ -210,3 +210,15 @@ test("a bill cancelled or changed after it went to the ASP stays listed as sent,
   assert.equal(eInvoiceState({ kind: "invoice", doc: { ...inv1, eInvoice: rej, note: "fixed" }, shop, customer: customers[0], today }).status, "draft");
   assert.equal(eInvoiceRecord(eInvoiceState({ kind: "invoice", doc: { ...inv1, eInvoice: rej }, shop, customer: customers[0], today })).status, "ready");
 });
+
+test("the e-invoice record survives a save: capsSavedText leaves digest, reason ids and XML alone", async () => {
+  const { capsSavedText } = await import("../utils/capsSavedText.js");
+  const rec = { status: "blocked", digest: "5837617f", errors: ["sellerLicenceAuthority"], sentXml: "<Invoice><cbc:ID>si-1</cbc:ID></Invoice>", by: "Owner" };
+  const saved = capsSavedText({ invoiceNo: "si-1", customerName: "al noor", eInvoice: rec, receivedEInvoice: { xml: "<Invoice/>", digest: "ab12" } });
+  assert.deepEqual(saved.eInvoice, rec);
+  assert.deepEqual(saved.receivedEInvoice, { xml: "<Invoice/>", digest: "ab12" });
+  assert.equal(saved.customerName, "AL NOOR");
+  // a digest an earlier build saved in capitals still matches
+  const st = eInvoiceState({ kind: "invoice", doc: inv1, shop, customer: customers[0], today });
+  assert.equal(eInvoiceState({ kind: "invoice", doc: { ...inv1, eInvoice: { status: "ready", digest: st.digest.toUpperCase() } }, shop, customer: customers[0], today }).status, "ready");
+});

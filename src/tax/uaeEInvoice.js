@@ -409,7 +409,8 @@ export function eInvoiceState({ kind, doc, original, shop, customer, today = "" 
   const xml = eInvoiceXml(edoc);
   const digest = payloadDigest(xml);
   const saved = doc.eInvoice || null;
-  const stale = !!saved && !!saved.digest && saved.digest !== digest;
+  // an earlier build stored the digest in capitals (capsSavedText); it is compared without case
+  const stale = !!saved && !!saved.digest && String(saved.digest).toLowerCase() !== digest;
   const sent = !!saved && SENT_STATUSES.includes(saved.status);
   const cancelled = doc.status === "cancelled";
   const live = scope === "b2c" ? "outOfScope" : problems.length ? "blocked" : "ready";

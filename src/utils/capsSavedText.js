@@ -52,6 +52,9 @@ const SKIP_BRANCH = new Set([
   "einvoiceasp",
   // owner switches (settings/shopOptions.js): values are booleans and system words, never typed text
   "shopoptions",
+  // UAE e-invoice records on a bill: digest, UUID, reason ids, the ASP's reply and the XML sent / received are
+  // machine values - capitals would break the digest check and the XML itself
+  "einvoice", "receivedeinvoice",
 ]);
 
 // ...Id / ...Ids (lists of ids such as goodsReceiptIds) / ...Uid(s) and other machine values keep their case
