@@ -151,7 +151,9 @@ Seen in this run, not changed:
 - A device whose licence is revoked or has ended kept working while its 15-day trial still had days left: access
   fell back to the trial. Changed after this run: such a device is locked ("License expired" / "License
   revoked") and cloud sync stays off, whatever the trial says (`licenseService.js`, `cloudAccessPolicy.js`).
-  Unit test only; not clicked yet.
+  Clicked on the local test shop with the trial running until 29-Dec: revoke, then "Check for my license" -
+  locked "License revoked"; a key that ended at 19:15:39 locked the open app at 19:15:40 and stayed locked after a
+  reload; a new key (desk save, then desk renew) opened it again both times.
 - A session that logged in while the server was unreachable cannot activate a new key ("Not signed in to the
   server - log out, log in again"). It can be suspended, revoked and reactivated.
 - During staff sign-up on the owner's own browser the server refused one write to the owner's profile
