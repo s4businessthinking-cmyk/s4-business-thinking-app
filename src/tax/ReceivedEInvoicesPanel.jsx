@@ -105,7 +105,7 @@ export default function ReceivedEInvoicesPanel({ lang = "en", shopId, shop, rows
       <div style={{ fontWeight: 700, fontSize: 12.5, marginTop: 2 }}>{L("বিলের সাথে রাখা ই-ইনভয়েস", "E-invoices kept with bills")} ({linked.length})</div>
       {!linked.length ? <div className="si-muted" style={{ fontSize: 12.5 }}>{L("এখনো কোনোটা নেই", "None yet")}</div> : (
         <div style={{ overflow: "auto", maxHeight: 260 }}>
-          <table className="pm-table" style={{ minWidth: 760 }}>
+          <table className="pm-table" style={{ minWidth: 720 }}>
             <thead><tr><th>{L("আমাদের বিল", "Our bill")}</th><th>{L("সাপ্লায়ারের নং", "Supplier no")}</th><th>{L("তারিখ", "Date")}</th><th>{L("সাপ্লায়ার", "Supplier")}</th><th className="si-num">{L("মোট", "Total")}</th><th style={{ width: 250 }}>{L("আনা হয়েছে", "Imported")}</th><th style={{ width: 70 }} /></tr></thead>
             <tbody>
               {linked.map(({ d }) => { const r = d.receivedEInvoice; return (
