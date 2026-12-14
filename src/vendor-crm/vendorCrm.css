@@ -153,6 +153,16 @@
   font-size: 13px;
 }
 
+.vcr-notice {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #15803d;
+  background: #f0fdf4;
+  color: #14532d;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .vcr-shell {
   min-height: 100vh;
   display: grid;

@@ -3,6 +3,7 @@ import AppGlobalSearch from "../dashboard/AppGlobalSearch.jsx";
 import { ERP_MOBILE_CSS, TAB_SHORTCUT_KEYS, designPreviewHtml, saveSiColor, saveSiShowCode } from "./mainAppHelpers.js";
 import { Header } from "../components/AppHeader.jsx";
 import { LicenseActivationPanel, LicenseSupportContactsPanel } from "../settings/SettingsPanels.jsx";
+import { licenseLockText } from "../auth/licensePayloadRules.js";
 import { MinimizedChip, WindowButtons } from "../components/WindowChrome.jsx";
 import MobileMenuDrawer from "../dashboard/MobileMenuDrawer.jsx";
 import NotificationBell from "../dashboard/NotificationBell.jsx";
@@ -31,30 +32,7 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
   if (licenseAccess?.accessAllowed === false) {
     const lockReason = licenseAccess?.accessReason || "";
     const licSt = licenseAccess?.licenseStatus || "";
-    const lockTitle = (() => {
-      if (licSt === "EXPIRED" || lockReason === "LICENSE_EXPIRED") {
-        return lang === "bn" ? "লাইসেন্সের মেয়াদ শেষ" : "License expired";
-      }
-      if (lockReason === "CLOCK_ROLLBACK") {
-        return lang === "bn" ? "ডিভাইসের তারিখ/সময় ঠিক করুন" : "Fix your device date and time";
-      }
-      return lang === "bn" ? "ফ্রি ট্রায়াল শেষ" : "Free trial expired";
-    })();
-    const lockNote = (() => {
-      if (licSt === "EXPIRED" || lockReason === "LICENSE_EXPIRED") {
-        return lang === "bn"
-          ? "চালিয়ে যেতে নতুন লাইসেন্স অ্যাক্টিভ করুন, অথবা নিচে থেকে সাপোর্টে যোগাযোগ করুন।"
-          : "Activate a new license to continue, or contact support below.";
-      }
-      if (lockReason === "CLOCK_ROLLBACK") {
-        return lang === "bn"
-          ? "ফোন/পিসির তারিখ ঠিক করুন। তবুও সমস্যা থাকলে সাপোর্টে লিখুন — নিচে WhatsApp / ইমেইল আছে।"
-          : "Correct the device clock. If it still blocks you, contact support below (WhatsApp / email).";
-      }
-      return lang === "bn"
-        ? "চালিয়ে যেতে লাইসেন্স অ্যাক্টিভ করুন, অথবা নিচে থেকে আমাদের লিখুন।"
-        : "Activate your license to continue, or message us using the options below.";
-    })();
+    const { title: lockTitle, note: lockNote } = licenseLockText(lockReason, licSt, lang);
 
     return (
       <div style={s.root}>
@@ -80,6 +58,8 @@ export function renderMainLayout({ activeBranch = null, canSeeProductCost, close
             s={s}
             toast={toast}
             locked
+            lockTitle={lockTitle}
+            lockNote={lockNote}
             localShop={localShop}
             profile={profile}
             onActivated={() => refreshLicenseAccess({ force: true })}

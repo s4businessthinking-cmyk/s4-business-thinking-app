@@ -4,7 +4,7 @@
   persistOfflineDb,
   queryRows,
 } from "../offline/sqliteDb";
-import { validateLicensePayload } from "./licensePayloadRules.js";
+import { blockedLicenceReason, onlineActivationFailureReason, validateLicensePayload } from "./licensePayloadRules.js";
 import { API_BASE } from "../backend/config.js";
 import { defaultAuth } from "../backend/auth.js";
 import {
@@ -24,7 +24,7 @@ import {
   serverTrialStatus,
 } from "./trialServerSync.js";
 
-export { validateLicensePayload, licenseActivationErrorText } from "./licensePayloadRules.js";
+export { validateLicensePayload, licenseActivationErrorText, licenseLockText, blockedLicenceReason, onlineActivationFailureReason } from "./licensePayloadRules.js";
 
 const LICENSE_KEY_PREFIX = "S4-LIC-v1";
 const LICENSE_APP_ID = "com.s4businessthinking.app";
@@ -41,6 +41,8 @@ const LICENSE_ONLINE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 // Access status (app start, main screen) waits on the token + check; a stalled network must end like offline.
 const LICENSE_ONLINE_CHECK_TIMEOUT_MS = 10 * 1000;
 const LICENSE_REMOTE_PULL_INTERVAL_MS = 60 * 1000;
+// A device with a running licence still asks now and then: a renewal issued before the old key ends is taken early.
+const LICENSE_RENEWAL_PULL_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const ACCESS_STATUS_CACHE_MS = 5000;
 const ACCESS_STATUS_STABLE_CACHE_MS = 60 * 1000;
 
@@ -49,6 +51,7 @@ let accessStatusCache = null;
 let trialStatusInflight = null;
 let lastTrialServerSyncAt = 0;
 let lastRemoteLicensePullAt = 0;
+let lastRenewalPullAt = 0;
 
 const DEFAULT_LICENSE_PUBLIC_KEY_JWK = {
   kty: "EC",
@@ -664,6 +667,7 @@ export async function storeLicenseMetadata({
   writeMetaValue("device_fingerprint", localDeviceFingerprint);
   writeMetaValue("license_bound_device_id", boundDeviceId);
   writeMetaValue("license_bound_device_fingerprint", boundDeviceFingerprint);
+  writeMetaValue("license_server_hold", "");
 
   await persistOfflineDb();
 
@@ -730,10 +734,7 @@ export async function activateLicenseOffline(licenseKey, partyContext = {}) {
       return {
         ok: false,
         status: LICENSE_STATUS.PENDING_ONLINE,
-        reason:
-          online?.reason === "OFFLINE" || online?.skipped
-            ? "ONLINE_REQUIRED_FOR_LICENSE"
-            : online?.reason || "LICENSE_ONLINE_ACTIVATE_FAILED",
+        reason: onlineActivationFailureReason(online),
         fingerprint,
         stored: false,
         online,
@@ -1065,7 +1066,7 @@ export async function pullRemoteLicenseFromServer({ deviceId, deviceFingerprint 
       };
     }
     if (!json?.found || !json?.licenseKey) {
-      return { ok: true, found: false, skipped: false };
+      return { ok: true, found: false, skipped: false, blocked: json?.blocked === true };
     }
     return { ok: true, found: true, ...json };
   } catch (error) {
@@ -1091,8 +1092,12 @@ export async function tryAutoActivateRemoteLicense(options = {}) {
   lastRemoteLicensePullAt = Date.now();
 
   const local = await getLocalLicenseStatus();
-  if (local.status === LICENSE_STATUS.ACTIVE && !force) {
-    return { ok: true, skipped: true, reason: "ALREADY_ACTIVE" };
+  const running = local.status === LICENSE_STATUS.ACTIVE;
+  if (running && !force) {
+    if (Date.now() - lastRenewalPullAt < LICENSE_RENEWAL_PULL_INTERVAL_MS) {
+      return { ok: true, skipped: true, reason: "ALREADY_ACTIVE" };
+    }
+    lastRenewalPullAt = Date.now();
   }
 
   const deviceId = local.deviceId || (await getOrCreateDeviceId());
@@ -1101,6 +1106,10 @@ export async function tryAutoActivateRemoteLicense(options = {}) {
   const pulled = await pullRemoteLicenseFromServer({ deviceId, deviceFingerprint });
   if (!pulled?.ok || !pulled.found || !pulled.licenseKey) {
     return pulled;
+  }
+  // The key this device already runs: nothing new was issued.
+  if (running && pulled.licenseId && pulled.licenseId === local.licenseId) {
+    return { ok: true, skipped: true, reason: "ALREADY_ACTIVE", licenseId: pulled.licenseId };
   }
 
   const activated = await activateLicenseOffline(pulled.licenseKey, {
@@ -1138,14 +1147,26 @@ async function computeLocalAccessStatus() {
   let license = await getLocalLicenseStatus();
 
   if (license.status === LICENSE_STATUS.ACTIVE) {
-    await applyOnlineLicenseRevocationIfNeeded();
+    // While S4 holds the licence the device asks on every check, so a reactivation opens the app at once.
+    await applyOnlineLicenseRevocationIfNeeded({ force: readMetaValue("license_server_hold") === "suspended" });
     license = await getLocalLicenseStatus();
     const trial = await getOrCreateTrialStatus();
     if (license.status !== LICENSE_STATUS.ACTIVE) {
       return finalizeAccessStatus({
         ok: true,
         accessAllowed: false,
-        accessReason: "LICENSE_REVOKED_ONLINE",
+        accessReason: "LICENSE_REVOKED",
+        licenseStatus: license.status,
+        trialStatus: trial.status,
+        license,
+        trial,
+      });
+    }
+    if (readMetaValue("license_server_hold") === "suspended") {
+      return finalizeAccessStatus({
+        ok: true,
+        accessAllowed: false,
+        accessReason: "LICENSE_SUSPENDED",
         licenseStatus: license.status,
         trialStatus: trial.status,
         license,
@@ -1181,7 +1202,7 @@ async function computeLocalAccessStatus() {
     return finalizeAccessStatus({
       ok: true,
       accessAllowed: false,
-      accessReason: "TRIAL_EXPIRED",
+      accessReason: blockedLicenceReason(license) || "TRIAL_EXPIRED",
       licenseStatus: license.status,
       trialStatus: trial.status,
       license,
@@ -1466,8 +1487,9 @@ async function applyOnlineLicenseRevocationIfNeeded(options = {}) {
       return { ok: true, revoked: true, licenseId };
     }
     writeMetaValue("license_last_offline_check", nowIso());
+    writeMetaValue("license_server_hold", json.suspended ? "suspended" : "");
     await persistOfflineDb();
-    return { ok: true, revoked: false, licenseId };
+    return { ok: true, revoked: false, suspended: json.suspended === true, licenseId };
   } catch (error) {
     return { ok: false, skipped: true, reason: error?.name === "AbortError" ? "TIMEOUT" : error?.message || String(error) };
   } finally {

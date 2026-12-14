@@ -9,6 +9,7 @@ import { updateLocalUserProfile } from "../auth/localAuthService";
 import { useEffect } from "react";
 import { getLocalAccessStatus, refreshLicenseOnline } from "../auth/licenseService.js";
 import { CLOUD_NOT_LICENSED, isCloudAccessAllowedSync } from "../offline/cloudAccessPolicy.js";
+import { LICENSE_ACCESS_CHANGED_EVENT } from "../auth/licensePayloadRules.js";
 
 export function useCloudSync({ authSyncReady, cloudPullRunRef, isOrderManager, isOwner, lang, licenseAccess, localShop, onLogout, onProfileUpdate, profile, profileSyncRef, setCloudPullBusy, setCloudUploadBusy, setCos, setCustomers, setInviteCodes, setLastCloudPullAt, setLicenseAccess, setLicenseAccessLoading, setLocalShop, setOrders, setProducts, setSyncDashboard, setSyncRefreshKey, setSyncState, setTeam, setVendors, shopId, syncDashboard, t, toast, user }) {
   const mergeShopRecord = (previous, next) => {
@@ -347,5 +348,13 @@ export function useCloudSync({ authSyncReady, cloudPullRunRef, isOrderManager, i
       setLicenseAccessLoading(false);
     }
   };
+  // Settings -> License can find the licence suspended, revoked or renewed while the app is open.
+  useEffect(() => {
+    const onChanged = () => { refreshLicenseAccess(); };
+    window.addEventListener(LICENSE_ACCESS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(LICENSE_ACCESS_CHANGED_EVENT, onChanged);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return { applyShopRecord, mergeShopRecord, mergeVisibleOrders, refreshLicenseAccess, refreshSyncDashboard, runCloudDownload, runCloudUpload };
 }

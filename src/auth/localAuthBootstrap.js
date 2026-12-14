@@ -378,8 +378,21 @@ function isOnline() {
   return typeof navigator !== "undefined" ? navigator.onLine : false;
 }
 
+async function licenceBlocksAccess() {
+  try {
+    const { getLocalAccessStatus } = await import("./licenseService.js");
+    return (await getLocalAccessStatus())?.accessAllowed === false;
+  } catch {
+    return false;
+  }
+}
+
 async function ensureFirebaseSignedInAfterLocalLogin(localUser, password) {
-  if (!isCloudAccessAllowedSync()) return localUser;
+  // Cloud sync belongs to a running trial or a cloud licence. A shop whose trial or licence has ended must still
+  // reach the server to activate its new key (the server records the activation for the signed-in account), so its
+  // existing account signs in here. Sync stays off until the key is active, and no new account is created.
+  const cloudAllowed = isCloudAccessAllowedSync();
+  if (!cloudAllowed && !(localUser?.firebaseUid && (await licenceBlocksAccess()))) return localUser;
   if (!isOnline() || !auth || !db) return localUser;
 
   let currentUser = localUser;
@@ -392,6 +405,16 @@ async function ensureFirebaseSignedInAfterLocalLogin(localUser, password) {
 
   try {
     await signInWithEmailAndPassword(auth, authEmail, password);
+    if (!cloudAllowed) {
+      // Signed in while blocked: take a licence S4 has issued for this device straight away.
+      try {
+        const licence = await import("./licenseService.js");
+        await licence.tryAutoActivateRemoteLicense({ force: true, shopId: currentUser.shopId || "" });
+        licence.invalidateLocalAccessCache();
+      } catch {
+        /* the lock screen has the same step as a button */
+      }
+    }
     if (auth.currentUser?.uid && auth.currentUser.uid !== currentUser.firebaseUid) {
       await updateLocalUserProfile(currentUser.id, {
         firebaseUid: auth.currentUser.uid,
@@ -403,6 +426,7 @@ async function ensureFirebaseSignedInAfterLocalLogin(localUser, password) {
   } catch (error) {
     const code = error?.code || "";
     const canProvision =
+      cloudAllowed &&
       !currentUser.firebaseUid &&
       currentUser.shopId &&
       (code === "auth/user-not-found" ||

@@ -54,6 +54,9 @@ export function formatShortDate(iso) {
 
 export function formatDaysLeft(lead) {
   if (!lead) return "—";
+  if (lead.licenseStatus === "suspended") return "Suspended";
+  if (lead.licenseStatus === "revoked") return "Revoked";
+  if (lead.licenseStatus === "expired" && !(lead.daysRemaining < 0)) return "Expired today";
   if (lead.licenseStatus === "lifetime" || (lead.planInterest === "LIFETIME" && (lead.licenseKey || lead.licenseId))) {
     return "Lifetime";
   }

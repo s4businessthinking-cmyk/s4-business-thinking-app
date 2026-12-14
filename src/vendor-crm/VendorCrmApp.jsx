@@ -291,6 +291,7 @@ function LeadDetailWindow({
   onSave,
   onDelete,
   onIssue,
+  onRenew,
   onOpenShopDevices,
   busy,
   isNew,
@@ -298,6 +299,7 @@ function LeadDetailWindow({
   issuedKey,
   licenseShops,
   error,
+  notice,
   token,
   onLicenseChanged,
 }) {
@@ -329,12 +331,14 @@ function LeadDetailWindow({
           </div>
         </div>
         {error ? <p className="vcr-error">{error}</p> : null}
+        {notice ? <p className="vcr-notice">{notice}</p> : null}
         <LeadEditor
           draft={draft}
           setDraft={setDraft}
           onSave={onSave}
           onDelete={onDelete}
           onIssue={onIssue}
+          onRenew={onRenew}
           busy={busy}
           isNew={isNew}
           signingConfigured={signingConfigured}
@@ -371,12 +375,16 @@ function LeadEditor({
   onSave,
   onDelete,
   onIssue,
+  onRenew,
   busy,
   isNew,
   signingConfigured,
   issuedKey,
 }) {
   const set = (key, value) => setDraft((prev) => ({ ...prev, [key]: value }));
+  const hasKey = Boolean(draft.licenseKey && draft.licenseId);
+  const held = draft.licenseStatus === "suspended" || draft.licenseStatus === "revoked";
+  const canRenew = hasKey && !held && draft.licenseStatus !== "lifetime";
 
   return (
     <>
@@ -490,11 +498,12 @@ function LeadEditor({
           <input readOnly value={formatDevices(draft)} />
         </div>
         <div className="vcr-field">
-          <label>License expires</label>
+          <label>{hasKey ? "License expires (from the key — use Renew to change)" : "License expires"}</label>
           <input
             type="date"
+            readOnly={hasKey}
             value={toDateInput(draft.licenseExpiresAt)}
-            onChange={(e) => set("licenseExpiresAt", fromDateInput(e.target.value))}
+            onChange={(e) => (hasKey ? undefined : set("licenseExpiresAt", fromDateInput(e.target.value)))}
           />
         </div>
         <div className="vcr-field">
@@ -557,13 +566,32 @@ function LeadEditor({
             onClick={onIssue}
             title={signingConfigured ? "Issue signed S4-LIC key" : "Signing key not configured on server"}
           >
-            Issue + auto-activate
+            {hasKey ? "Issue new key" : "Issue key"}
+          </button>
+        ) : null}
+        {!isNew ? (
+          <button
+            className="vcr-btn"
+            type="button"
+            disabled={busy || !signingConfigured || !canRenew}
+            onClick={onRenew}
+            title={
+              canRenew
+                ? "Add days to this licence. The customer keeps the days still left."
+                : held
+                  ? "Suspended: reactivate first. Revoked: issue a new key."
+                  : "No licence on this device yet — issue a key first"
+            }
+          >
+            Renew / add days
           </button>
         ) : null}
         {!isNew ? (
           <p className="vcr-muted" style={{ margin: "0 4px", fontSize: 12, lineHeight: 1.45 }}>
-            Issue = din jiggesh kore key banay. Active key thakle abar click e key change hobe na —
-            replace confirm chara. 6 mash = 180 days.
+            Renew = add days to the licence of this device (expired: counted from today; still running: added after
+            the current end date). Issue new key = a fresh period from today, for a first licence, a new device or
+            after a revoke. Both ask the days and a reason, and both are written in the licence history. 6 months =
+            180 days.
           </p>
         ) : null}
         {!isNew && (draft.licenseKey || issuedKey) ? (
@@ -610,6 +638,7 @@ export default function VendorCrmApp() {
   const [licenseShops, setLicenseShops] = useState([]);
   const [signingConfigured, setSigningConfigured] = useState(false);
   const [issuedKey, setIssuedKey] = useState("");
+  const [notice, setNotice] = useState("");
   const [shopPanel, setShopPanel] = useState(null);
   const [editorOpen, setEditorOpen] = useState(false);
 
@@ -698,6 +727,49 @@ export default function VendorCrmApp() {
     setCreating(false);
     setIssuedKey("");
     setError("");
+    setNotice("");
+  };
+
+  const CUSTOMER_STEP =
+    "The key is copied. The customer opens the app online and presses \"Check for my license\" (or pastes the key).";
+
+  const onRenew = async () => {
+    if (!draft?.id) return;
+    const daysAnswer = window.prompt("Renew: how many days to add?\n\n30 / 90 / 180 / 365", "365");
+    if (daysAnswer == null) return;
+    const days = Math.floor(Number(String(daysAnswer).trim()));
+    if (!Number.isFinite(days) || days < 1) {
+      setError("Write the days as a number, for example 30, 90, 180 or 365.");
+      return;
+    }
+    const reason = String(window.prompt("Reason (invoice no / payment) — saved in the licence history", "") || "").trim();
+    if (!reason) {
+      setError("Renew needs a reason. It is saved in the licence history.");
+      return;
+    }
+    if (!window.confirm(`Renew ${draft.companyName}?\nDevice: ${draft.deviceId}\nNow: ${formatDaysLeft(draft)}\nAdd: ${days} days\nReason: ${reason}`)) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setIssuedKey("");
+    try {
+      const res = await issueLeadLicense(token, { id: draft.id, extend: true, validDays: days, reason });
+      setIssuedKey(res.licenseKey || "");
+      setDraft(res.lead);
+      setSelectedId(res.lead.id);
+      await reload();
+      await loadLicenseShops();
+      try {
+        await navigator.clipboard.writeText(res.licenseKey || "");
+      } catch {
+        // clipboard may be blocked
+      }
+      setNotice(`Renewed: ${formatDaysLeft(res.lead)}, ends ${formatShortDate(res.lead.licenseExpiresAt)}. ${CUSTOMER_STEP}`);
+    } catch (err) {
+      setError(err?.message || "Renew failed");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const openCreate = () => {
@@ -715,6 +787,7 @@ export default function VendorCrmApp() {
     setSelectedId(lead.id);
     setIssuedKey("");
     setError("");
+    setNotice("");
     setDraft(lead);
     setEditorOpen(true);
   };
@@ -777,21 +850,19 @@ export default function VendorCrmApp() {
     }
 
     const hasActiveKey = Boolean(draft.licenseKey && draft.licenseId);
-    const daysLeft = Number(draft.daysRemaining);
-    const stillActive =
-      hasActiveKey &&
-      (String(draft.planInterest || "").toUpperCase() === "LIFETIME" ||
-        draft.licenseExpiresAt == null ||
-        draft.licenseExpiresAt === "" ||
-        (Number.isFinite(daysLeft) && daysLeft >= 0));
+    if (hasActiveKey && draft.licenseStatus === "suspended") {
+      setError("This licence is suspended. Reactivate it (License control below), or revoke it before issuing a new key.");
+      return;
+    }
+    const stillActive = hasActiveKey && (draft.licenseStatus === "active" || draft.licenseStatus === "lifetime");
 
     let forceReplace = false;
     if (stillActive) {
       const replace = window.confirm(
-        `Ei device e already ACTIVE key ache (${formatDaysLeft(draft)}).\n\nCancel = purono key thakbe (recommended).\nOK = purono key bad diye NOTUN key banabe.`
+        `This device already has a running key (${formatDaysLeft(draft)}).\n\nTo add days use "Renew / add days" — the days left are kept.\n\nCancel = keep the key.\nOK = replace it with a NEW key that starts today (days left are lost).`
       );
       if (!replace) {
-        setError("Purono active key unchanged — abar Issue korar dorkar nai.");
+        setNotice("The running key is unchanged.");
         return;
       }
       forceReplace = true;
@@ -806,7 +877,7 @@ export default function VendorCrmApp() {
             ? String(draft.planTermDays)
             : "365";
     const daysAnswer = window.prompt(
-      "License koto diner?\n\nLikhun: 30 / 90 / 180 / 365 / lifetime\n(6 mash = 180)",
+      "New key: how many days?\n\n30 / 90 / 180 / 365 / lifetime\n(6 months = 180)",
       defaultDays
     );
     if (daysAnswer == null) return;
@@ -819,7 +890,7 @@ export default function VendorCrmApp() {
     } else {
       const n = Math.floor(Number(daysText));
       if (!Number.isFinite(n) || n < 1) {
-        setError("Valid days likhun — jemon 30, 90, 180, 365, ba lifetime.");
+        setError("Write the days as a number, for example 30, 90, 180, 365, or lifetime.");
         return;
       }
       validDays = n;
@@ -835,8 +906,10 @@ export default function VendorCrmApp() {
     ) {
       return;
     }
+    const reason = String(window.prompt("Reason (invoice no / payment) — saved in the licence history", "") || "").trim();
     setBusy(true);
     setError("");
+    setNotice("");
     setIssuedKey("");
     try {
       // Save shop/device fields only — do not send licenseKey here (avoids re-activate + key churn).
@@ -861,6 +934,7 @@ export default function VendorCrmApp() {
         plan,
         validDays: plan === "LIFETIME" ? undefined : validDays,
         forceReplace,
+        reason,
         companyName: draft.companyName,
         shopId: draft.shopId,
         phone: draft.phone,
@@ -871,11 +945,13 @@ export default function VendorCrmApp() {
       setDraft(res.lead);
       setSelectedId(res.lead.id);
       await reload();
+      await loadLicenseShops();
       try {
         await navigator.clipboard.writeText(res.licenseKey || "");
       } catch {
         // clipboard may be blocked
       }
+      setNotice(`Key issued: ${formatDaysLeft(res.lead)}${res.lead.licenseExpiresAt ? `, ends ${formatShortDate(res.lead.licenseExpiresAt)}` : ""}. ${CUSTOMER_STEP}`);
     } catch (err) {
       setError(err?.message || "Issue failed");
     } finally {
@@ -1027,7 +1103,7 @@ export default function VendorCrmApp() {
                           <div className="vcr-muted">{formatPlanGiven(lead)}</div>
                           <span
                             className={`vcr-pill ${
-                              lead.licenseStatus === "expired" || lead.licenseStatus === "trial_expired"
+                              ["expired", "trial_expired", "suspended", "revoked"].includes(lead.licenseStatus)
                                 ? "lost"
                                 : lead.licenseStatus === "active" ||
                                     lead.licenseStatus === "lifetime" ||
@@ -1069,6 +1145,8 @@ export default function VendorCrmApp() {
         onSave={onSave}
         onDelete={onDelete}
         onIssue={onIssue}
+        onRenew={onRenew}
+        notice={notice}
         onOpenShopDevices={() => openShopDevices(draft)}
         busy={busy}
         isNew={creating || !draft?.id}

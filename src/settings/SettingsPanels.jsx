@@ -2,11 +2,13 @@ import { useState, useEffect } from "react";
 import { exportSyncQueueReport, getFailingSyncSamples, repairStuckUploads } from "../offline/cloudPullService";
 import { isAcceptablePassword } from "../auth/passwordRules.js";
 import { updateOwnPassword } from "../auth/userManagementService";
-import { licenseActivationErrorText } from "../auth/licensePayloadRules.js";
+import { LICENSE_ACCESS_CHANGED_EVENT, licenseActivationErrorText } from "../auth/licensePayloadRules.js";
 import {
   activateLicenseOffline,
   getLocalAccessStatus,
   getLocalLicenseStatus,
+  refreshLicenseOnline,
+  tryAutoActivateRemoteLicense,
 } from "../auth/licenseService.js";
 
 export const SUPPORT_CONTACTS = {
@@ -123,13 +125,14 @@ export function LicenseSupportContactsPanel({ t, lang, th, s, licenseAccess, toa
   );
 }
 
-export function LicenseActivationPanel({ lang, th, s, toast, locked = false, onActivated, localShop = null, profile = null }) {
+export function LicenseActivationPanel({ lang, th, s, toast, locked = false, lockTitle = "", lockNote = "", onActivated, localShop = null, profile = null }) {
   const isBn = lang === "bn";
   const [licenseKey, setLicenseKey] = useState("");
   const [status, setStatus] = useState(null);
   const [accessStatus, setAccessStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activating, setActivating] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState(null);
 
   const txt = {
@@ -153,10 +156,15 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, onA
     licenseActive: isBn ? "লাইসেন্স চালু" : "License active",
     daysRemaining: isBn ? "কত দিন বাকি" : "Days remaining",
     accessStatus: isBn ? "অ্যাক্সেস স্ট্যাটাস" : "Access status",
-    lockedTitle: isBn ? "ফ্রি ট্রায়াল শেষ" : "Free trial expired",
-    lockedNote: isBn
+    lockedTitle: lockTitle || (isBn ? "ফ্রি ট্রায়াল শেষ" : "Free trial expired"),
+    lockedNote: lockNote || (isBn
       ? "চালিয়ে যেতে লাইসেন্স অ্যাক্টিভ করুন"
-      : "Please activate your license to continue",
+      : "Please activate your license to continue"),
+    checkRemote: isBn ? "আমার লাইসেন্স খুঁজুন" : "Check for my license",
+    checkRemoteHint: isBn
+      ? "S4 এই ডিভাইসের জন্য লাইসেন্স দিলে বা রিনিউ করলে এই বোতাম সেটা ইন্টারনেট থেকে এনে চালু করে। কী পেস্ট করতে হয় না।"
+      : "When S4 has issued or renewed a license for this device, this button fetches it over the internet and activates it. No key to paste.",
+    alreadyRunning: isBn ? "এই ডিভাইসে লাইসেন্স চালু আছে; নতুন কিছু দেওয়া হয়নি" : "This device already runs its license; nothing new was issued",
     note: isBn
       ? "লাইসেন্স স্ট্যাটাস দেখুন অথবা নতুন লাইসেন্স অ্যাক্টিভ করুন।"
       : "Check license status or activate a new license.",
@@ -234,6 +242,48 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, onA
       setMessage({ type: "err", text: txt.invalid });
     } finally {
       setActivating(false);
+      window.dispatchEvent(new Event(LICENSE_ACCESS_CHANGED_EVENT));
+    }
+  };
+
+  // Fetch the key S4 issued for this device (Vendor Desk) and activate it. Says what happened either way.
+  const checkRemote = async () => {
+    setChecking(true);
+    setMessage(null);
+    try {
+      // Ask the server about the running key first (suspended / revoked / reactivated), then look for a new one.
+      await refreshLicenseOnline({ force: true });
+      const result = await tryAutoActivateRemoteLicense({ force: true, shopId: localShop?.id || localShop?.shopId || "" });
+      const latestLicense = await getLocalLicenseStatus();
+      const latestAccess = await getLocalAccessStatus({ force: true });
+      setStatus(latestLicense);
+      setAccessStatus(latestAccess);
+      if (result?.activated) {
+        setMessage({ type: "ok", text: txt.activated });
+        onActivated?.();
+      } else if (latestAccess?.accessAllowed && locked) {
+        setMessage({ type: "ok", text: txt.activated });
+        onActivated?.();
+      } else if (result?.reason === "ALREADY_ACTIVE" && latestAccess?.accessAllowed) {
+        setMessage({ type: "ok", text: txt.alreadyRunning });
+      } else {
+        const reason =
+          result?.reason === "OFFLINE"
+            ? "ONLINE_REQUIRED_FOR_LICENSE"
+            : result?.skipped
+              ? "LICENSE_SERVER_UNREACHABLE"
+              : result?.blocked || latestAccess?.accessReason === "LICENSE_SUSPENDED"
+                ? "LICENSE_ON_HOLD"
+                : result?.ok && result?.found === false
+                  ? "LICENSE_NOT_ISSUED_YET"
+                  : result?.reason;
+        setMessage({ type: "err", text: licenseActivationErrorText(reason, lang) || txt.invalid });
+      }
+    } catch {
+      setMessage({ type: "err", text: licenseActivationErrorText("LICENSE_SERVER_UNREACHABLE", lang) });
+    } finally {
+      setChecking(false);
+      window.dispatchEvent(new Event(LICENSE_ACCESS_CHANGED_EVENT));
     }
   };
 
@@ -327,6 +377,13 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, onA
         <div style={{ fontSize:11, color:th.txtMuted, marginTop:8, lineHeight:1.45 }}>{txt.bindHint}</div>
       </div>
 
+      <div style={{ background:th.bgInp, borderRadius:10, padding:12, marginBottom:12, border:`1px solid ${th.border}` }}>
+        <button type="button" style={s.sendBtn} onClick={checkRemote} disabled={checking || activating}>
+          {checking ? "..." : txt.checkRemote}
+        </button>
+        <div style={{ fontSize:11, color:th.txtMuted, marginTop:8, lineHeight:1.45 }}>{txt.checkRemoteHint}</div>
+      </div>
+
       <form onSubmit={activate}>
         <div style={{ fontSize:10, color:th.txtMuted, fontWeight:800, textTransform:"uppercase", marginBottom:4 }}>{txt.keyLabel}</div>
         <textarea
@@ -335,7 +392,7 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, onA
           onChange={e=>setLicenseKey(e.target.value)}
           placeholder={txt.keyPlaceholder}
         />
-        <button type="submit"style={s.sendBtn} disabled={activating}>
+        <button type="submit"style={s.sendBtn} disabled={activating || checking}>
           {activating ? "..." : txt.activate}
         </button>
       </form>
