@@ -46,8 +46,8 @@ Other gaps found in the same run:
 | Using the app with a running trial or key | no | works until the trial / key end date |
 | Activate or renew a key (pull or paste) | yes - the server records the device in the ledger | refused: "Internet required to activate or renew" |
 | Take a key the desk issued ("Check for my license") | yes | refused |
-| Seeing suspend / revoke | yes - `/v1/license/check`, at most every 30 minutes, or at once with "Check for my license" | not seen; the device runs on until it is online again or the key ends |
-| Lock at the end date | no | locks by the device clock; setting the clock back is caught (CLOCK_ROLLBACK) |
+| Seeing suspend / revoke | yes - at login / app start, every 5 minutes while the app is open, when the network comes back, or at once with "Check for my license". With a server login `/v1/license/check` answers; without one `/v1/license/pull` names the held licence | not seen; the device runs on until it is online again or the key ends |
+| Lock at the end date | no | the open app locks at that moment by the device clock; setting the clock back is caught (CLOCK_ROLLBACK) |
 
 The server's 7-day grace is only for data sync. The app itself locks on the end date.
 
@@ -80,8 +80,10 @@ Differences that matter:
   lead. Checked with a key signed by the test key in the generator's format.
 - A manual key can also be pasted into the lead on the desk ("Saved license key" + Save). That writes the ledger
   row and the device can then pull it.
-- Left as is: a manual key pasted by the customer does not retire the desk key of the same device, so the ledger
-  shows two live licences for that device (the device count is not affected).
+- A key saved by hand on a desk lead retires the desk key that was on the lead (ledger status `replaced`, event
+  `vendor_desk_replaced`).
+- Left as is: a manual key pasted by the customer in the app does not retire the desk key of the same device, so
+  the ledger shows two live licences for that device (the device count is not affected).
 
 ## 6. Local click-through after the fix
 
@@ -116,7 +118,7 @@ Differences that matter:
 | Suspend, then "Check for my license" in Settings (logged in online) | locked about 10 seconds after the suspend, no waiting |
 | Development hot-reload with an active licence (2 page reloads, 3 module updates) | licence still there. The earlier loss was not reproduced: PARTIAL, cause unknown. |
 
-Found in this run, not fixed:
+Found in this run (all fixed in the third run, section 9):
 
 - Staff sign-up with an invite code fails on the server: "Missing or insufficient permissions (get shops/...)".
   The sign-up screen reads the shop record before the account exists and the server allows that read to shop
@@ -132,6 +134,26 @@ Found in this run, not fixed:
   trial end date.
 - A key saved by hand on a desk lead leaves the earlier desk key active in the ledger, so the device may pull the
   longer one.
+
+## 9. Third run - 14-Dec-2026: fixes for section 7, clicked on the local test shop (website path, Bangla)
+
+| Gap | Fix | Live result |
+|---|---|---|
+| Staff sign-up with an invite code refused | Two causes. The screen read the shop record before the account had joined: it now reads only the code first and the shop after joining (`localAuthBootstrap.js`). The server's sign-up permission list was shorter than what the app sends, so the profile was refused too: the list is now the app's default set (`rules.js`). | Staff account created with a code, profile on the server with the shop name, staff login opens the shop. |
+| Open app does not lock by itself | The app shell asks at start, every 5 minutes, and when the network returns; a timer fires at the end date (`useCloudSync.js`). | Suspended while open: locked 4 min 32 s later, no click. Key ended 18:24:55: locked 18:24:56. |
+| Fresh online login does not see a suspend | Login / app start asks the server at once. | Suspended while logged out: app locked 1.2 s after login. |
+| Logged in while the server was down: check says "on hold" but stays open | `/v1/license/pull` names the held licence and its status; the device applies it without a server login, and lifts it the same way (`license.js`, `licenseService.js`). | Check locked the app; after reactivate, Check opened it; revoke was applied the same way. |
+| "Access status" box shows trial wording when the licence is the reason | The box reports the licence: expired / suspended / revoked, its end date ("Ended" when past), no days for revoked; the status line says SUSPENDED / REVOKED (`SettingsPanels.jsx`). | Read on all three lock screens. |
+| Key saved by hand on a desk lead leaves the old desk key live | Save retires the key that was on the lead (`vendorCrm.js`). | Ledger: old key `replaced`, only the pasted key active; after it ended the pull returned nothing. |
+
+Seen in this run, not changed:
+
+- A device whose licence is revoked or has ended keeps working while its 15-day trial still has days left: access
+  falls back to the trial. The lock came once the trial end date had passed.
+- A session that logged in while the server was unreachable cannot activate a new key ("Not signed in to the
+  server - log out, log in again"). It can be suspended, revoked and reactivated.
+- During staff sign-up on the owner's own browser the server refused one write to the owner's profile
+  ("update users/<owner>"); the sign-up itself completed.
 
 ## 8. Not done
 
