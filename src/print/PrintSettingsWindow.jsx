@@ -28,6 +28,11 @@ function Check({ checked, onChange, children, hint, disabled }) {
   );
 }
 
+// Two columns side by side on a desktop window; one under the other when the window is too narrow for both.
+function Cols({ children }) {
+  return <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: "0 10px", alignItems: "start" }}>{children}</div>;
+}
+
 function Group({ title, children }) {
   return (
     <fieldset style={{ border: `1px solid ${C.border}`, borderRadius: 2, padding: "6px 8px 8px", margin: "0 0 8px", background: C.panel }}>
@@ -179,7 +184,7 @@ function PrinterSetup({ bn, billPrinter, barcodePrinter, chequePrinter, drawerPr
 function DocTab({ title, doc, setDoc, isTax, bn }) {
   const set = (k, v) => setDoc({ ...doc, [k]: v });
   return (
-    <>
+    <Cols>
       <Group title={bn ? `${title} — প্রিন্ট অপশন` : `Print Options for ${title}`}>
         <Check checked={doc.preprinted} onChange={(v) => set("preprinted", v)}>
           {bn ? "আগে থেকে ছাপানো প্যাড (Pre-printed form) ব্যবহার করি — দোকানের নাম/ঠিকানা প্রিন্ট হবে না" : "Tick if Pre-Printed form is used (company information is not printed)"}
@@ -230,7 +235,7 @@ function DocTab({ title, doc, setDoc, isTax, bn }) {
           </div>
         </div>
       </Group>
-    </>
+    </Cols>
   );
 }
 
@@ -450,7 +455,7 @@ export default function PrintSettingsWindow({ lang, onClose, showCode, setShowCo
 
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 5000, background: "rgba(10,25,55,0.45)", display: "flex", alignItems: isDesktop ? "center" : "stretch", justifyContent: "center", padding: isDesktop ? 12 : 0 }}>
-      <div style={{ width: isDesktop ? (tab === "design" ? "min(980px, 100%)" : "min(560px, 100%)") : "100%", maxHeight: "100%", display: "flex", flexDirection: "column", background: C.bg, border: `1px solid ${C.border}`, boxShadow: "0 18px 44px rgba(2,6,23,0.5)", fontFamily: font, color: C.text }}>
+      <div style={{ width: isDesktop ? (tab === "design" ? "min(980px, 100%)" : "min(940px, 100%)") : "100%", maxHeight: "100%", display: "flex", flexDirection: "column", background: C.bg, border: `1px solid ${C.border}`, boxShadow: "0 18px 44px rgba(2,6,23,0.5)", fontFamily: font, color: C.text }}>
         <div style={docModalTitleChrome}>
           <strong style={{ color: "#064e22" }}> {bn ? "প্রিন্ট সেটিংস (Print Settings)" : "Print Settings"}</strong>
           <button type="button"onClick={onClose} title={bn ? "বন্ধ করুন (Esc)" : "Close (Esc)"}
@@ -467,6 +472,8 @@ export default function PrintSettingsWindow({ lang, onClose, showCode, setShowCo
           <div style={{ border: `1px solid ${C.border}`, background: C.tab, padding: 8 }}>
             {tab === "general" && (
               <>
+                <Cols>
+                <div>
                 <Group title={bn ? "প্রিন্টার" : "Printers"}>
                   <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                     <div style={{ flex: "1 1 220px", minWidth: 0, fontSize: 12, lineHeight: 1.6 }}>
@@ -503,6 +510,8 @@ export default function PrintSettingsWindow({ lang, onClose, showCode, setShowCo
                     {bn ? "রঙিন হেডার দিয়ে প্রিন্ট করো" : "Print with Color Header"}
                   </Check>
                 </Group>
+                </div>
+                <div>
                 <Group title="WhatsApp">
                   <Check checked={waShare.whatsappAutoPaste} onChange={(v) => setWaShare((s) => ({ ...s, whatsappAutoPaste: v }))}>
                     {bn
@@ -523,6 +532,8 @@ export default function PrintSettingsWindow({ lang, onClose, showCode, setShowCo
                   <Check checked={draft.printNarration} onChange={(v) => set("printNarration", v)}>{bn ? "বিলের নোট (Narration)" : "Print Sales Narration in Bill"}</Check>
                   <Check checked={draft.printTime} onChange={(v) => set("printTime", v)}>{bn ? "বিলের সময়" : "Print Time in Bill"}</Check>
                 </Group>
+                </div>
+                </Cols>
                 <div style={{ fontSize: 11, color: "#374151", lineHeight: 1.45 }}>
                   {bn
                     ? "বিলের নিচের শর্তাবলী, লোগো আর টেমপ্লেট দোকানে সেভ হয় — logout করলেও থাকে, অন্য পিসি/মোবাইলেও আসবে। প্রিন্টার বেছে রাখা শুধু এই পিসিতে থাকে।"
