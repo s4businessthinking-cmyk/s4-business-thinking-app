@@ -1,7 +1,7 @@
 import { saleAsTyped, saleFxNote } from "./siForex.js";
 import { ARABIC_PRINT_CSS, arabicLabels, invoiceArabicMode } from "../print/arabicPrint.js";
 import { fullSheetMinHeight, statusStamp, loadPrintDesign, layoutAppliesTo, layoutForPrint, amountInWords, renderLayoutDocument, shopHeaderExtras, applyDesign } from "../print/printDesign.js";
-import { invoiceRowLimits, paginateInvoiceItems } from "../print/invoicePaging.js";
+import { invoiceRowLimits, paginateInvoiceItems, invoiceLineUnits, invoiceRowFill, invoiceRowFillHtml, invoiceRowTypeLimit, INVOICE_ROW_FILL_CSS } from "../print/invoicePaging.js";
 export { invoiceRowLimits, paginateInvoiceItems };
 import { loadPrintSettings, docSettingsFor, paperCss, paperHeightMm, printWithSettings } from "../print/printSettings.js";
 import { PI_VOUCHER_METHODS, piFmt2, piN2 } from "../shared/appShared.jsx";
@@ -489,8 +489,9 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
 
   const thermal = ds.paper==="80mm" || ds.paper==="58mm";
   // Rows one A4 page holds at this text size; the last page gives some up to the terms printed under the totals.
-  const { lastMax, contMax } = invoiceRowLimits({ fontScale: (opts.style || design.style.invoice)?.fontScale, termsText: (opts.style || design.style.invoice)?.footerText });
-  const pages = thermal ? [itemList] : paginateInvoiceItems(itemList, lastMax, contMax);
+  const printScale = (opts.style || design.style.invoice)?.fontScale;
+  const { lastMax, contMax } = invoiceRowLimits({ fontScale: printScale, termsText: (opts.style || design.style.invoice)?.footerText, pageHeightMm: paperHeightMm(ds.paper) || 297 });
+  const pages = thermal ? [itemList] : paginateInvoiceItems(itemList, lastMax, contMax, (it) => invoiceLineUnits(it, { arabic: arP.on, fontScale: printScale }));
   // A quotation or sales order still being written is handed out as it is; only a bill is marked as a draft.
   const stamp = statusStamp((isQuote || isSO) && invoice.status === "draft" ? "" : invoice.status, isBn);
   const multi = !thermal && pages.length > 1;
@@ -530,9 +531,15 @@ ${!isDelivery?`<div class="sigs"><div><div class="sig-line">${isBn?"অনুম
     const rowsHtml = chunk.map((it, j) => renderItemRow(it, rowOffset + j)).join("");
     rowOffset += chunk.length;
     const pageClass = multi ? "invoice paged" : "invoice";
+    // The bottom block is pinned to the page: the lines grow into the paper above it (print/invoicePaging.js).
+    // Only on A4-size paper and larger: the row counts are measured there.
+    const fill = invoiceRowFillHtml(fillPage && pageH >= 279 ? invoiceRowFill({
+      units: chunk.reduce((t, it) => t + invoiceLineUnits(it, { arabic: arP.on, fontScale: printScale }), 0), rows: chunk.length,
+      limit: isLast ? lastMax : contMax, continued: !isLast, maxFontPx: invoiceRowTypeLimit(chunk, { arabic: arP.on, fontScale: printScale }),
+    }) : { fontPx: 11, padMm: 0, fillerMm: 0 }, (tableHeaders.match(/<th/g) || []).length);
     return `<div class="${pageClass}">${stamp.html}
 ${hdrHTML(idx + 1, pages.length)}
-<div class="sheet-mid">${idx===0&&(dxCover.salutation||dxCover.body)?`<div class="body" style="font-size:12px;line-height:1.5">${dxCover.salutation?`<div style="font-weight:700">${dxText(dxCover.salutation)}</div>`:""}${dxCover.body?`<div>${dxText(dxCover.body)}</div>`:""}</div>`:""}<table class="items"><thead><tr>${tableHeaders}</tr></thead><tbody>${rowsHtml}</tbody></table></div>
+<div class="sheet-mid">${idx===0&&(dxCover.salutation||dxCover.body)?`<div class="body" style="font-size:12px;line-height:1.5">${dxCover.salutation?`<div style="font-weight:700">${dxText(dxCover.salutation)}</div>`:""}${dxCover.body?`<div>${dxText(dxCover.body)}</div>`:""}</div>`:""}<table class="items"${fill.style}><thead><tr>${tableHeaders}</tr></thead><tbody>${rowsHtml}${fill.filler}</tbody></table></div>
 ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
 </div>`;
   }).join("");
@@ -564,6 +571,7 @@ ${stamp.css}${stamp.css&&thermal?".s4-stamp{font-size:26px;letter-spacing:2px;bo
 .info-sub{font-size:11px;color:#111;margin-top:2px}
 table.items{width:100%;border-collapse:collapse;margin:0;font-size:11px;height:auto}
 table.items th,table.items td{border:1px solid #111;padding:3px 5px;vertical-align:top}
+${INVOICE_ROW_FILL_CSS}
 thead tr{background:${theadBg};color:${theadText}}
 th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.3px;font-weight:700}
 tbody tr:nth-child(even){background:#fff}

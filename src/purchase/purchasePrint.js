@@ -2,6 +2,7 @@ import { loadPrintDesign, applyDesign, fullSheetMinHeight, shopHeaderExtras, sta
 import { paperHeightMm, printWithSettings } from "../print/printSettings.js";
 import { piFmt2, piN2 } from "../shared/appShared.jsx";
 import { invoiceRowLimits, paginateInvoiceItems } from "../sales-invoice/salesInvoiceShared.js";
+import { invoiceLineUnits, invoiceRowFill, invoiceRowFillHtml, invoiceRowTypeLimit, INVOICE_ROW_FILL_CSS } from "../print/invoicePaging.js";
 import { PI_PAY_METHODS } from "./purchaseShared.js";
 import { freePrintName } from "../shared/freeLine.js";
 
@@ -58,8 +59,9 @@ export function generatePurchaseInvoiceHTML(invoice, shop, lang, opts = {}) {
   const payInfoHTML = `<div class="info-box"><div class="info-label">${isBn ? "পেমেন্ট" : "Payment"}</div><div class="info-value">${PI_PAY_METHODS[invoice.paymentMethod]?.[lang] || invoice.paymentMethod || "—"}</div>${metaHTML}</div>`;
 
   const design = opts.design || loadPrintDesign();
-  const { lastMax, contMax } = invoiceRowLimits({ fontScale: (opts.style || design.style.invoice)?.fontScale, termsText: (opts.style || design.style.invoice)?.footerText });
-  const pages = paginateInvoiceItems(items, lastMax, contMax);
+  const printScale = (opts.style || design.style.invoice)?.fontScale;
+  const { lastMax, contMax } = invoiceRowLimits({ fontScale: printScale, termsText: (opts.style || design.style.invoice)?.footerText });
+  const pages = paginateInvoiceItems(items, lastMax, contMax, (it) => invoiceLineUnits(it, { fontScale: printScale }));
   const stamp = statusStamp(invoice.status, isBn);
   const multi = pages.length > 1;
   const pageH = paperHeightMm("A4");
@@ -87,9 +89,13 @@ ${invoice.note ? `<div class="note-box">${invoice.note}</div>` : ""}
     const isLast = idx === pages.length - 1;
     const rowsHtml = chunk.map((it, j) => renderRow(it, rowOffset + j)).join("");
     rowOffset += chunk.length;
+    const fill = invoiceRowFillHtml(invoiceRowFill({
+      units: chunk.reduce((t, it) => t + invoiceLineUnits(it, { fontScale: printScale }), 0), rows: chunk.length,
+      limit: isLast ? lastMax : contMax, continued: !isLast, maxFontPx: invoiceRowTypeLimit(chunk, { fontScale: printScale }),
+    }), (tableHeaders.match(/<th/g) || []).length);
     return `<div class="invoice${multi ? " paged" : ""}">${stamp.html}
 ${hdrHTML(idx + 1, pages.length)}
-<div class="sheet-mid"><table class="items"><thead><tr>${tableHeaders}</tr></thead><tbody>${rowsHtml}</tbody></table></div>
+<div class="sheet-mid"><table class="items"${fill.style}><thead><tr>${tableHeaders}</tr></thead><tbody>${rowsHtml}${fill.filler}</tbody></table></div>
 ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
 </div>`;
   }).join("");
@@ -120,6 +126,7 @@ ${stamp.css}
 .info-sub{font-size:11px;color:#111;margin-top:2px}
 table.items{width:100%;border-collapse:collapse;margin:0;font-size:11px;height:auto}
 table.items th,table.items td{border:1px solid #111;padding:3px 5px;vertical-align:top}
+${INVOICE_ROW_FILL_CSS}
 thead tr{background:${theadBg};color:${theadText}}
 th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:0.3px;font-weight:700}
 .totals{display:flex;justify-content:flex-end;margin:6px 0}
