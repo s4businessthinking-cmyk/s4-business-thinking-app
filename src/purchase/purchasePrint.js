@@ -1,7 +1,7 @@
-import { loadPrintDesign, applyDesign, shopHeaderExtras } from "../print/printDesign.js";
+import { loadPrintDesign, applyDesign, fullSheetMinHeight, shopHeaderExtras } from "../print/printDesign.js";
 import { paperHeightMm, printWithSettings } from "../print/printSettings.js";
 import { piFmt2, piN2 } from "../shared/appShared.jsx";
-import { paginateInvoiceItems } from "../sales-invoice/salesInvoiceShared.js";
+import { invoiceRowLimits, paginateInvoiceItems } from "../sales-invoice/salesInvoiceShared.js";
 import { PI_PAY_METHODS } from "./purchaseShared.js";
 import { freePrintName } from "../shared/freeLine.js";
 
@@ -58,10 +58,11 @@ export function generatePurchaseInvoiceHTML(invoice, shop, lang, opts = {}) {
   const payInfoHTML = `<div class="info-box"><div class="info-label">${isBn ? "পেমেন্ট" : "Payment"}</div><div class="info-value">${PI_PAY_METHODS[invoice.paymentMethod]?.[lang] || invoice.paymentMethod || "—"}</div>${metaHTML}</div>`;
 
   const design = opts.design || loadPrintDesign();
-  const pages = paginateInvoiceItems(items, 14, 22);
+  const { lastMax, contMax } = invoiceRowLimits({ fontScale: (opts.style || design.style.invoice)?.fontScale, termsText: (opts.style || design.style.invoice)?.footerText });
+  const pages = paginateInvoiceItems(items, lastMax, contMax);
   const multi = pages.length > 1;
   const pageH = paperHeightMm("A4");
-  const sheetH = `${pageH - 16}mm`;
+  const sheetH = fullSheetMinHeight(pageH, 8);
   const fillPage = !multi;
 
   const hdrHTML = (pageNo, pageCount) => `<div class="sheet-top"><div class="hdr"><div class="shop-block"><div class="shop-name">${shop?.companyName || "Shop"}</div>${shopHeaderExtras(shop, { bn: isBn }).entityGroup}${shopHeaderExtras(shop).arabic}<div class="shop-sub">${[shop?.area, shop?.countryName].filter(Boolean).join(", ") || ""}</div>${shop?.mobile ? `<div class="shop-sub">${shop.mobile}</div>` : ""}${shopHeaderExtras(shop).details}${shop?.trnNumber ? `<div class="shop-sub" style="font-weight:800;margin-top:3px">TRN: ${shop.trnNumber}</div>` : ""}</div><div><div class="inv-title">${title}</div><div class="inv-no" style="font-size:14px;font-weight:800">${invoice.invoiceNo}</div><div class="inv-no">${invoice.invoiceDate || ""}</div>${invoice.createdByName ? `<div class="inv-no">${invoice.createdByName}</div>` : ""}${pageCount > 1 ? `<div class="inv-no">${isBn ? "পৃষ্ঠা" : "Page"} ${pageNo}/${pageCount}</div>` : ""}</div></div>

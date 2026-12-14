@@ -1,23 +1,40 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { clampFontScale, invoiceScaleCss } from "./printDesign.js";
+import { applyDesign, clampFontScale, fullSheetMinHeight, invoiceScaleCss } from "./printDesign.js";
 
 describe("invoice text-size scale", () => {
-  it("leaves 100% unzoomed so the sheet can fill one page", () => {
+  it("leaves 100% unzoomed", () => {
     assert.equal(clampFontScale(100), 100);
     assert.equal(invoiceScaleCss(100), "");
   });
 
-  it("does not force a full-page sheet at 100% (thermal and short bills keep their own height)", () => {
-    assert.doesNotMatch(invoiceScaleCss(100), /min-height/);
+  it("zooms the type and never sets the sheet height itself", () => {
+    // min-height:100% of the page here put a one-line bill's totals on page 2 at 80 / 90 / 95%.
+    for (const scale of [70, 80, 90, 95, 105, 120, 140]) {
+      const css = invoiceScaleCss(scale);
+      assert.match(css, new RegExp(`zoom:${scale / 100}`));
+      assert.match(css, new RegExp(`--s4-zoom:${scale / 100}`));
+      assert.doesNotMatch(css, /min-height/);
+    }
   });
 
-  it("zooms type but stretches the sheet back to one full page", () => {
-    const css90 = invoiceScaleCss(90);
-    assert.match(css90, /zoom:0\.9/);
-    assert.match(css90, /min-height:calc\(100% \/ 0\.9\)/);
-    const css95 = invoiceScaleCss(95);
-    assert.match(css95, /zoom:0\.95/);
-    assert.match(css95, /min-height:calc\(100% \/ 0\.95\)/);
+  it("a full-page sheet is the page less both margins and a spare, divided by the zoom", () => {
+    assert.equal(fullSheetMinHeight(297, 8), "calc(279mm / var(--s4-zoom, 1))");
+    assert.equal(fullSheetMinHeight(210, 8), "calc(192mm / var(--s4-zoom, 1))");
+    assert.equal(fullSheetMinHeight(279.4, 8), "calc(261.4mm / var(--s4-zoom, 1))");
+  });
+});
+
+describe("design CSS added to a built-in document", () => {
+  const doc = (page) => `<html><head><style>@page{${page}}.invoice{}</style></head><body><div class="invoice"><div class="shop-name">S</div></div></body></html>`;
+  const style = { template: "pro", fontScale: 90, logo: "", headerNote: "", footerText: "" };
+
+  it("keeps the paper the document asked for (A5, Letter and thermal were printed on A4)", () => {
+    for (const page of ["size:A5;margin:8mm", "size:8.5in 11in;margin:8mm", "size:80mm auto;margin:3mm"]) {
+      const out = applyDesign(doc(page), "invoice", style);
+      assert.equal((out.match(/@page/g) || []).length, 1);
+      assert.ok(out.includes(`@page{${page}}`));
+      assert.doesNotMatch(out, /size:A4/);
+    }
   });
 });

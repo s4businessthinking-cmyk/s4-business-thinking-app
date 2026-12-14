@@ -1,6 +1,8 @@
 import { saleAsTyped, saleFxNote } from "./siForex.js";
 import { ARABIC_PRINT_CSS, arabicLabels, invoiceArabicMode } from "../print/arabicPrint.js";
-import { loadPrintDesign, layoutAppliesTo, layoutForPrint, amountInWords, renderLayoutDocument, shopHeaderExtras, applyDesign } from "../print/printDesign.js";
+import { fullSheetMinHeight, loadPrintDesign, layoutAppliesTo, layoutForPrint, amountInWords, renderLayoutDocument, shopHeaderExtras, applyDesign } from "../print/printDesign.js";
+import { invoiceRowLimits, paginateInvoiceItems } from "../print/invoicePaging.js";
+export { invoiceRowLimits, paginateInvoiceItems };
 import { loadPrintSettings, docSettingsFor, paperCss, paperHeightMm, printWithSettings } from "../print/printSettings.js";
 import { PI_VOUCHER_METHODS, piFmt2, piN2 } from "../shared/appShared.jsx";
 import { coverTextOf } from "../print/docPrintOptions.js";
@@ -483,15 +485,14 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
     : `<div class="info-box"><div class="info-label">${isBn?"পেমেন্ট":A("Payment","payment")}</div><div class="info-value">${payLabel||"—"}</div>${metaHTML}</div>`;
 
   const thermal = ds.paper==="80mm" || ds.paper==="58mm";
-  // A4: more rows on continued pages (compact footer); fewer on last page (full totals+terms+sigs).
-  const FULL_MAX = 14;
-  const CONT_MAX = 22;
-  const pages = thermal ? [itemList] : paginateInvoiceItems(itemList, FULL_MAX, CONT_MAX);
+  // Rows one A4 page holds at this text size; the last page gives some up to the terms printed under the totals.
+  const { lastMax, contMax } = invoiceRowLimits({ fontScale: (opts.style || design.style.invoice)?.fontScale, termsText: (opts.style || design.style.invoice)?.footerText });
+  const pages = thermal ? [itemList] : paginateInvoiceItems(itemList, lastMax, contMax);
   const multi = !thermal && pages.length > 1;
   // Few items: fill one A4 so totals/sigs sit at the bottom (not floating mid-page).
   const pageH = paperHeightMm(ds.paper);
-  // Page height less the 8mm top and bottom margins, less 1mm spare so rounding can never push a full-page sheet onto an extra page.
-  const sheetH = (!thermal && pageH) ? `${pageH - 17}mm` : null;
+  // Page height less the 8mm top and bottom margins and a spare, whatever the text size (print/printDesign.js).
+  const sheetH = (!thermal && pageH) ? fullSheetMinHeight(pageH, 8) : null;
   const fillPage = !thermal && !multi && !!sheetH;
 
   const thankFooter = isSO?(isBn?"অর্ডারের জন্য ধন্যবাদ।":"Thank you for your order."):isQuote?(isBn?`এই কোটেশন ${invoice.validUntil||""} পর্যন্ত বৈধ। ধন্যবাদ।`:`This quotation is valid until ${invoice.validUntil||"—"}. Thank you.`):isDelivery?(isBn?"ডেলিভারি সম্পন্ন হলে এই চালানে স্বাক্ষর করুন।":"Please sign this challan upon delivery."):(isBn?"ব্যবসার জন্য ধন্যবাদ।":"Thank you for your business.");
@@ -598,19 +599,4 @@ ${sheets}
     // No margin here: the page break already separates the copies, and a margin on a full-page sheet pushed copy 2 onto a third page.
     i ? `<div style="page-break-before:always;break-before:page">${block}</div>` : block).join("");
   return doc.slice(0, start) + repeated + doc.slice(end);
-}
-
-/** Split invoice lines across A4 pages. Full footer fits ~fullMax; continued pages hold contMax. */
-export function paginateInvoiceItems(items, fullMax = 14, contMax = 22) {
-  const list = Array.isArray(items) ? items : [];
-  if (list.length <= fullMax) return [list];
-  const pages = [];
-  let rest = list.slice();
-  while (rest.length > contMax) {
-    pages.push(rest.splice(0, contMax));
-  }
-  // Between fullMax+1 and contMax: keep one page (tighter CSS fits the full footer).
-  if (!pages.length) return [rest];
-  pages.push(rest);
-  return pages;
 }

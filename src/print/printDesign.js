@@ -23,14 +23,22 @@ export function clampFontScale(fontScale) {
   return Math.max(70, Math.min(140, parseInt(fontScale, 10) || 100));
 }
 
-// Text-size slider must not shrink the page box (90% left a gap under signatures)
-// or overflow it (100%/95% pushed signatures onto page 2). Zoom the type, then
-// stretch the sheet so it still fills exactly one printed page.
+// Text-size slider: zoom the type only. A sheet that fills the page sets its own height with fullSheetMinHeight(),
+// which divides by this zoom, so the printed sheet stays the same size at every text size. (The slider used to set
+// min-height:100% of the page here: with the border that was a hair over one page below 100%, and the totals block,
+// which may not be split, went to page 2 alone.)
 export function invoiceScaleCss(fontScale) {
   const scale = clampFontScale(fontScale);
   if (scale === 100) return "";
   const z = scale / 100;
-  return `.invoice,.receipt{zoom:${z}}@media print{.invoice,.receipt{min-height:calc(100% / ${z})!important}}`;
+  return `:root{--s4-zoom:${z}}.invoice,.receipt{zoom:${z}}`;
+}
+
+// Spare kept under a full-page sheet so rounding can never push it onto another page.
+const SHEET_SPARE_MM = 2;
+/** min-height of a sheet that fills one printed page: page height less both margins and the spare, at any text size. */
+export function fullSheetMinHeight(pageHeightMm, marginMm = 8) {
+  return `calc(${Math.round((pageHeightMm - 2 * marginMm - SHEET_SPARE_MM) * 10) / 10}mm / var(--s4-zoom, 1))`;
 }
 
 const STYLE_DEFAULT = {
@@ -474,8 +482,9 @@ th{padding:5px!important}td{padding:4px 5px!important}.totals-row{padding:4px 10
 .shop-block,.hdr-left{padding-left:${logoMaxW + 14 + Math.max(0, x)}px!important}`;
     }
   }
+  // No @page here: each document names its own paper. A4 forced at this point printed A5, Letter and thermal
+  // bills on A4 pages.
   css += `@media print{
-@page{size:A4;margin:8mm 10mm}
 html,body{height:100%!important;padding:0!important}
 body{font-size:10.5pt!important;-webkit-print-color-adjust:economy;print-color-adjust:economy}
 .receipt,.invoice{border:1px solid #000!important;border-radius:0!important;box-shadow:none!important;max-width:100%!important;overflow:visible!important}
