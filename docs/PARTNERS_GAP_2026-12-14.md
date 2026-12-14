@@ -172,6 +172,17 @@ Clicked on the local test shop: Anis capital 60,000, drew 2,000; Babu capital 40
 | Balance Sheet | cash 0, bank 40,000; Babu 40,000; balanced, agrees with P&L | 60,000 - 2,000 - 58,000 |
 | Excel: settlement, statement, entries, profit share | file content read back: headings and the same figures as on screen | |
 
-Not clicked: the four Print buttons (they use the same statement printer as the existing partner statement), the
-case where the capital does not cover the overdrawn amount (unit test only), and a settlement in a locked period.
+The four Print buttons were clicked in a second run (capital 60,000 and 40,000, Anis drew 2,000, profit 10,000
+typed by hand for Oct - Dec 2026, both partners in for 18 of 92 days). The sheet each button builds was caught
+before the print window and read on screen; the browser's own print dialog was not opened.
+
+| Print | On the sheet |
+|---|---|
+| Entries | three entries with date, partner, type, method, amount |
+| Profit share | net profit 10,000; Anis 60% for 20% of the period 1,173.91; Babu 782.61; total 1,956.52; 8,043.48 stays in the business; payout due 29/12/2026 |
+| Statement, Anis | capital 60,000; profit account -2,000 + 1,173.91 = -826.09 |
+| Settlement, Anis | taken from capital -826.09; capital to return 59,173.91; total 59,173.91; signature lines |
+
+Not clicked: the case where the capital does not cover the overdrawn amount (unit test only) and a settlement in a
+locked period.
 After a partner leaves, the shares of those who stay no longer add up to 100%; the owner sets the new shares.
