@@ -623,20 +623,7 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
       toast(bnL ? `${cleanEmail} এ ৬ সংখ্যার কোড পাঠানো হয়েছে` : `A 6-digit code was sent to ${cleanEmail}`);
       return true;
     } catch (err) {
-      if (err?.code === "auth/email-not-configured") {
-        toast(
-          bnL
-            ? "ইমেইল যাচাই চালু নেই — অ্যাকাউন্ট তৈরি বন্ধ। সাপোর্টে যোগাযোগ করুন।"
-            : "Email verification is not configured — account create is blocked. Contact support.",
-          "err"
-        );
-      } else if (err?.code === "auth/code-resend-too-soon") {
-        toast(bnL ? "এক মিনিট পর আবার কোড চান" : "Wait a minute before asking for another code", "err");
-      } else if (err?.code === "auth/invalid-email") {
-        toast(bnL ? "সঠিক ইমেইল দিন" : "Enter a valid email", "err");
-      } else {
-        toast(friendlyAuthError(err, lang), "err");
-      }
+      toast(friendlyAuthError(err, lang), "err");
       return false;
     }
   };
@@ -677,7 +664,8 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
     if (!isOwner && !inviteCode.trim()) {
       return toast(friendlyAuthError({ code: "invite/required" }, lang), "err");
     }
-    if (pw.length < 6) return toast(friendlyAuthError({ code: "validation/short-password" }, lang), "err");
+    // Checked before the code is mailed: the server refuses a weak password only after the code step.
+    if (!isAcceptablePassword(pw)) return toast(friendlyAuthError({ code: "validation/short-password" }, lang), "err");
     if (pw !== pw2) return toast(friendlyAuthError({ code: "validation/password-mismatch" }, lang), "err");
     if (codeStep && !/^\d{6}$/.test(emailCode)) {
       return toast(bnL ? "ইমেইলে আসা ৬ সংখ্যার কোড দিন" : "Enter the 6-digit code from the email", "err");
@@ -751,12 +739,12 @@ export function SignupForm({ t, lang, setLang, role, onBack, onSwitchToLogin, to
         toast(friendlyAuthError(err, lang), "err");
       } else if (err.code === "auth/invalid-email-code") {
         setEmailCode("");
-        toast(bnL?"কোড ভুল — ইমেইলের কোডটা আবার দেখে দিন":"Wrong code — check the email again","err");
+        toast(friendlyAuthError(err, lang), "err");
       } else if (err.code === "auth/email-code-expired") {
         setCodeSentTo("");
         toast(bnL?"কোডের মেয়াদ শেষ — আবার \"অ্যাকাউন্ট তৈরি\"চাপুন, নতুন কোড যাবে":"The code expired — press Create account again for a new code","err");
       } else {
-        toast(err?.message || friendlyAuthError(err,lang),"err");
+        toast(friendlyAuthError(err, lang), "err");
       }
     }
     finally { setBusy(false); }

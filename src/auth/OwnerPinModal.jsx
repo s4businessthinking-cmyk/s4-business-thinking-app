@@ -86,6 +86,7 @@ export default function OwnerPinModal({ lang = "bn", uid, localUserId, initialMo
   const serverError = (err) => {
     const code = err?.code || "";
     const msg = String(err?.message || "");
+    if (code === "unavailable" && /could not be sent/i.test(msg)) return bn ? "কোডের ইমেইল পাঠানো যায়নি — কয়েক মিনিট পরে আবার চেষ্টা করুন" : "The code email could not be sent — try again in a few minutes";
     if (code === "unavailable" && /email/i.test(msg)) return bn ? "সার্ভারে ইমেইল এখনো চালু করা হয়নি" : "Email is not set up on the server yet";
     if (code === "unavailable") return bn ? "ইন্টারনেট নেই — অনলাইনে এসে চেষ্টা করুন" : "No internet — try again when online";
     if (code === "not-found" && /endpoint/i.test(msg)) return bn ? "সার্ভার এখনো আপডেট হয়নি" : "The server has not been updated yet";

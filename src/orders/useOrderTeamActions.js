@@ -656,7 +656,7 @@ const startEditOrder = (order) => {
       return toast(lang==="bn"?"username, password ও নাম দিন":"Enter username, password and name","err");
     }
     if (!isAcceptablePassword(staffForm.password)) {
-      return toast(lang==="bn"?"password-এ অক্ষর ও সংখ্যা মিশিয়ে কমপক্ষে ৬ অক্ষর":"Password needs letters and numbers (min 6)","err");
+      return toast(lang==="bn"?"password-এ অক্ষর ও সংখ্যা মিশিয়ে কমপক্ষে ৮ অক্ষর":"Password needs letters and numbers (min 8)","err");
     }
 
     setStaffSaving(true);
@@ -714,7 +714,7 @@ const startEditOrder = (order) => {
     }
     const pw = staffPwReset[member.localUserId] || "";
     if (!isAcceptablePassword(pw)) {
-      return toast(lang==="bn"?"password-এ অক্ষর ও সংখ্যা মিশিয়ে কমপক্ষে ৬ অক্ষর":"Password needs letters and numbers (min 6)","err");
+      return toast(lang==="bn"?"password-এ অক্ষর ও সংখ্যা মিশিয়ে কমপক্ষে ৮ অক্ষর":"Password needs letters and numbers (min 8)","err");
     }
     try {
       await resetShopMemberPassword(member.localUserId, pw);
