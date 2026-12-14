@@ -1066,7 +1066,14 @@ export async function pullRemoteLicenseFromServer({ deviceId, deviceFingerprint 
       };
     }
     if (!json?.found || !json?.licenseKey) {
-      return { ok: true, found: false, skipped: false, blocked: json?.blocked === true };
+      return {
+        ok: true,
+        found: false,
+        skipped: false,
+        blocked: json?.blocked === true,
+        blockedLicenseId: String(json?.blockedLicenseId || ""),
+        blockedStatus: String(json?.blockedStatus || ""),
+      };
     }
     return { ok: true, found: true, ...json };
   } catch (error) {
@@ -1077,6 +1084,41 @@ export async function pullRemoteLicenseFromServer({ deviceId, deviceFingerprint 
     };
   } finally {
     if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * The pull names the licence S4 has suspended or revoked. The status call needs a server login; a device that
+ * started while the server was unreachable has none, and learns of the hold (and of its end) here.
+ */
+async function applyPulledLicenseHold(pulled, local) {
+  if (!pulled?.ok) return;
+  const localId = String(local?.licenseId || local?.payload?.licenseId || "");
+  if (!localId) return;
+  const held = readMetaValue("license_server_hold") === "suspended";
+
+  if (pulled.blocked && pulled.blockedLicenseId === localId) {
+    if (pulled.blockedStatus === "revoked") {
+      await storeLicenseMetadata({
+        status: LICENSE_STATUS.EXPIRED,
+        payload: local.payload,
+        fingerprint: readMetaValue("license_key_fingerprint"),
+        reason: "LICENSE_REVOKED_ONLINE",
+        deviceId: local.deviceId,
+        deviceFingerprint: local.deviceFingerprint,
+      });
+      invalidateLocalAccessCache();
+    } else if (!held) {
+      writeMetaValue("license_server_hold", "suspended");
+      await persistOfflineDb();
+      invalidateLocalAccessCache();
+    }
+    return;
+  }
+  if (held && pulled.found && pulled.licenseId === localId) {
+    writeMetaValue("license_server_hold", "");
+    await persistOfflineDb();
+    invalidateLocalAccessCache();
   }
 }
 
@@ -1093,7 +1135,8 @@ export async function tryAutoActivateRemoteLicense(options = {}) {
 
   const local = await getLocalLicenseStatus();
   const running = local.status === LICENSE_STATUS.ACTIVE;
-  if (running && !force) {
+  // While S4 holds the licence the device keeps asking, so a reactivation is seen without a server login too.
+  if (running && !force && !options.holdCheck) {
     if (Date.now() - lastRenewalPullAt < LICENSE_RENEWAL_PULL_INTERVAL_MS) {
       return { ok: true, skipped: true, reason: "ALREADY_ACTIVE" };
     }
@@ -1104,6 +1147,7 @@ export async function tryAutoActivateRemoteLicense(options = {}) {
   const deviceFingerprint =
     local.deviceFingerprint || (await createDeviceFingerprint(deviceId));
   const pulled = await pullRemoteLicenseFromServer({ deviceId, deviceFingerprint });
+  if (running) await applyPulledLicenseHold(pulled, local);
   if (!pulled?.ok || !pulled.found || !pulled.licenseKey) {
     return pulled;
   }
@@ -1139,7 +1183,7 @@ export async function tryAutoActivateRemoteLicense(options = {}) {
 async function computeLocalAccessStatus() {
   // Desk-issued key: auto-activate when this PC is online (trial/license ended or renew).
   try {
-    await tryAutoActivateRemoteLicense();
+    await tryAutoActivateRemoteLicense({ holdCheck: readMetaValue("license_server_hold") === "suspended" });
   } catch {
     /* pull is best-effort */
   }
@@ -1499,6 +1543,23 @@ async function applyOnlineLicenseRevocationIfNeeded(options = {}) {
 
 export async function refreshLicenseOnline(options = {}) {
   return applyOnlineLicenseRevocationIfNeeded(options);
+}
+
+/**
+ * Ask the server now and return the access that follows: is the running licence suspended, revoked or reactivated,
+ * and (lookForNewKey) has S4 issued a key for this device. Without a server login the status call is refused, so
+ * the pull is asked instead. Offline or server down: the local answer.
+ */
+export async function checkLicenseWithServer({ shopId = "", lookForNewKey = true } = {}) {
+  const checked = await applyOnlineLicenseRevocationIfNeeded({ force: true });
+  if (lookForNewKey || !checked?.ok) {
+    try {
+      await tryAutoActivateRemoteLicense({ force: true, shopId });
+    } catch {
+      /* pull is best-effort */
+    }
+  }
+  return getLocalAccessStatus({ force: true });
 }
 
 export async function recordLicenseActivationOnline(details = {}) {

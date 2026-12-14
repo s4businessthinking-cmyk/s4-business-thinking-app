@@ -154,6 +154,11 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, loc
     trialActive: isBn ? "ফ্রি ট্রায়াল চালু আছে" : "Free trial active",
     trialExpired: isBn ? "ফ্রি ট্রায়াল শেষ" : "Trial expired",
     licenseActive: isBn ? "লাইসেন্স চালু" : "License active",
+    licenseExpired: isBn ? "লাইসেন্সের মেয়াদ শেষ" : "License expired",
+    licenseSuspended: isBn ? "লাইসেন্স সাময়িক বন্ধ" : "License suspended",
+    licenseRevoked: isBn ? "লাইসেন্স বাতিল" : "License revoked",
+    endsOn: isBn ? "শেষ হবে" : "Ends",
+    endedOn: isBn ? "শেষ হয়েছে" : "Ended",
     daysRemaining: isBn ? "কত দিন বাকি" : "Days remaining",
     accessStatus: isBn ? "অ্যাক্সেস স্ট্যাটাস" : "Access status",
     lockedTitle: lockTitle || (isBn ? "ফ্রি ট্রায়াল শেষ" : "Free trial expired"),
@@ -287,12 +292,26 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, loc
     }
   };
 
-  const statusText = loading ? "..." : status?.status || "UNKNOWN";
+  // A licence S4 holds is still ACTIVE on the device (suspended) or stored as EXPIRED (revoked): say what it is.
+  const heldAs =
+    accessStatus?.accessReason === "LICENSE_SUSPENDED"
+      ? "SUSPENDED"
+      : accessStatus?.accessReason === "LICENSE_REVOKED"
+        ? "REVOKED"
+        : "";
+  const statusText = loading ? "..." : heldAs || status?.status || "UNKNOWN";
   const statusColor =
     statusText === "ACTIVE" ? "#22c55e" : statusText === "NOT_FOUND" ? "#f59e0b" : "#ef4444";
   const trial = accessStatus?.trial;
   const licenseInfo = accessStatus?.license || status || {};
   const showingLicense = accessStatus?.accessReason === "LICENSE_ACTIVE";
+  // The licence stopped the device, not the trial: the box below reports the licence.
+  const stoppedLicenseText = {
+    LICENSE_EXPIRED: txt.licenseExpired,
+    LICENSE_SUSPENDED: txt.licenseSuspended,
+    LICENSE_REVOKED: txt.licenseRevoked,
+  }[accessStatus?.accessReason] || "";
+  const licenseRevoked = accessStatus?.accessReason === "LICENSE_REVOKED";
 
   const licenseExpiresAt = licenseInfo?.expiresAt || status?.expiresAt || "";
   const licenseEndsAtMs = licenseExpiresAt ? new Date(licenseExpiresAt).getTime() : NaN;
@@ -300,16 +319,23 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, loc
     ? Math.max(0, Math.ceil((licenseEndsAtMs - Date.now()) / 86400000))
     : null;
 
-  const displayDaysRemaining = showingLicense
-    ? (licenseDaysRemaining ?? (licenseInfo?.plan === "LIFETIME" ? "Lifetime" : "—"))
-    : (trial?.daysRemaining ?? "—");
+  const displayDaysRemaining = licenseRevoked
+    ? "—"
+    : showingLicense || stoppedLicenseText
+      ? (licenseDaysRemaining ?? (licenseInfo?.plan === "LIFETIME" ? "Lifetime" : "—"))
+      : (trial?.daysRemaining ?? "—");
 
-  const displayEndsAt = showingLicense
-    ? licenseExpiresAt
-    : trial?.trialEndsAt;
+  const displayEndsAt = licenseRevoked
+    ? ""
+    : showingLicense || stoppedLicenseText
+      ? licenseExpiresAt
+      : trial?.trialEndsAt;
+  const displayEnded = displayEndsAt ? new Date(displayEndsAt).getTime() <= Date.now() : false;
 
   const trialStatusText =
-    showingLicense
+    stoppedLicenseText
+      ? stoppedLicenseText
+      : showingLicense
       ? txt.licenseActive
       : trial?.status === "TRIAL_EXPIRED"
         ? txt.trialExpired
@@ -317,7 +343,9 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, loc
           ? txt.trialActive
           : trial?.status || "UNKNOWN";
   const trialColor =
-    showingLicense || trial?.status === "TRIAL_ACTIVE"
+    stoppedLicenseText
+      ? "#ef4444"
+      : showingLicense || trial?.status === "TRIAL_ACTIVE"
       ? "#22c55e"
       : trial?.status === "TRIAL_EXPIRED"
         ? "#ef4444"
@@ -350,7 +378,7 @@ export function LicenseActivationPanel({ lang, th, s, toast, locked = false, loc
         </div>
         {displayEndsAt&&(
           <div style={{ fontSize:11, color:th.txtMuted, marginTop:4 }}>
-            {isBn ? "শেষ হবে" : "Ends"}: {new Date(displayEndsAt).toLocaleString(isBn ? "bn-BD" : "en-GB")}
+            {displayEnded ? txt.endedOn : txt.endsOn}: {new Date(displayEndsAt).toLocaleString(isBn ? "bn-BD" : "en-GB")}
           </div>
         )}
       </div>

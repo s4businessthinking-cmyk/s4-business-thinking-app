@@ -7,9 +7,34 @@ import { saveCachedShop, saveShopRecord } from "../offline/shopService";
 import { extractShopPrintDesign, hydratePrintDesignFromShop } from "../print/printDesign.js";
 import { updateLocalUserProfile } from "../auth/localAuthService";
 import { useEffect } from "react";
-import { getLocalAccessStatus, refreshLicenseOnline } from "../auth/licenseService.js";
+import { checkLicenseWithServer, getLocalAccessStatus, refreshLicenseOnline } from "../auth/licenseService.js";
 import { CLOUD_NOT_LICENSED, isCloudAccessAllowedSync } from "../offline/cloudAccessPolicy.js";
 import { LICENSE_ACCESS_CHANGED_EVENT } from "../auth/licensePayloadRules.js";
+
+const LICENSE_FOLLOW_INTERVAL_MS = 5 * 60 * 1000;
+// setTimeout fires at once above this; an end date further away is picked up by a later start of the app.
+const MAX_TIMER_MS = 2147483647;
+
+function sameLicenseAccess(a, b) {
+  if (!a || !b) return a === b;
+  return a.accessAllowed === b.accessAllowed
+    && a.accessReason === b.accessReason
+    && a.licenseStatus === b.licenseStatus
+    && (a.license?.licenseId || "") === (b.license?.licenseId || "")
+    && (a.license?.expiresAt || "") === (b.license?.expiresAt || "");
+}
+
+/** When the access that is open now ends by date (running key or running trial), in ms; 0 when it does not. */
+function licenseAccessEndsAt(access) {
+  if (!access?.accessAllowed) return 0;
+  const end = access.accessReason === "LICENSE_ACTIVE"
+    ? access.license?.expiresAt
+    : access.accessReason === "TRIAL_ACTIVE"
+      ? access.trial?.trialEndsAt
+      : "";
+  const ms = end ? new Date(end).getTime() : NaN;
+  return Number.isFinite(ms) ? ms : 0;
+}
 
 export function useCloudSync({ authSyncReady, cloudPullRunRef, isOrderManager, isOwner, lang, licenseAccess, localShop, onLogout, onProfileUpdate, profile, profileSyncRef, setCloudPullBusy, setCloudUploadBusy, setCos, setCustomers, setInviteCodes, setLastCloudPullAt, setLicenseAccess, setLicenseAccessLoading, setLocalShop, setOrders, setProducts, setSyncDashboard, setSyncRefreshKey, setSyncState, setTeam, setVendors, shopId, syncDashboard, t, toast, user }) {
   const mergeShopRecord = (previous, next) => {
@@ -355,6 +380,42 @@ export function useCloudSync({ authSyncReady, cloudPullRunRef, isOrderManager, i
     return () => window.removeEventListener(LICENSE_ACCESS_CHANGED_EVENT, onChanged);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+
+  // An open app follows its licence without a click. Quiet: no loading state, and a failed check changes nothing.
+  const followLicenseAccess = async ({ server = false, lookForNewKey = false } = {}) => {
+    try {
+      const access = server
+        ? await checkLicenseWithServer({ shopId, lookForNewKey })
+        : await getLocalAccessStatus({ force: true });
+      setLicenseAccess((prev) => (sameLicenseAccess(prev, access) ? prev : access));
+    } catch (error) {
+      console.warn("[S4 License] background access check failed", error);
+    }
+  };
+  // Login / app start asks the server at once (suspended, revoked, new key); after that every few minutes and
+  // whenever the network comes back.
+  useEffect(() => {
+    followLicenseAccess({ server: true, lookForNewKey: true });
+    const timer = setInterval(() => { followLicenseAccess({ server: true }); }, LICENSE_FOLLOW_INTERVAL_MS);
+    const onOnline = () => { followLicenseAccess({ server: true, lookForNewKey: true }); };
+    window.addEventListener("online", onOnline);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", onOnline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // The end date is known in advance: lock at that moment, not at the next reload.
+  const licenseEndsAt = licenseAccessEndsAt(licenseAccess);
+  useEffect(() => {
+    if (!licenseEndsAt) return undefined;
+    const wait = licenseEndsAt - Date.now() + 1000;
+    if (wait > MAX_TIMER_MS) return undefined;
+    const timer = setTimeout(() => { followLicenseAccess(); }, Math.max(wait, 1000));
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [licenseEndsAt]);
 
   return { applyShopRecord, mergeShopRecord, mergeVisibleOrders, refreshLicenseAccess, refreshSyncDashboard, runCloudDownload, runCloudUpload };
 }
