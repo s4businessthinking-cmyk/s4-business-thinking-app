@@ -277,7 +277,8 @@ export function eInvoiceProblems(edoc, { doc, original = null, today = "" }) {
 
 /** What the shop has to do by hand although the XML is valid (never blocking). */
 export function eInvoiceNotes(edoc) {
-  if (eInvoiceScope(edoc) === "b2c") return [];
+  // nothing to say about the address until the buyer's country is known (that is a blocking reason of its own)
+  if (eInvoiceScope(edoc) === "b2c" || !edoc.buyer.country) return [];
   const via = edoc.buyer.endpoint.via;
   return via === "export" ? ["exportEndpoint"] : via === "notParticipant" ? [edoc.buyer.foreign ? "foreignNotExport" : "noParticipant"] : [];
 }

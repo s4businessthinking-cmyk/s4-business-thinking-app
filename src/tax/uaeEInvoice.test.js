@@ -222,3 +222,8 @@ test("the e-invoice record survives a save: capsSavedText leaves digest, reason 
   const st = eInvoiceState({ kind: "invoice", doc: inv1, shop, customer: customers[0], today });
   assert.equal(eInvoiceState({ kind: "invoice", doc: { ...inv1, eInvoice: { status: "ready", digest: st.digest.toUpperCase() } }, shop, customer: customers[0], today }).status, "ready");
 });
+
+test("a buyer whose country is not readable: blocked on the country, no note about the address yet", () => {
+  const st = eInvoiceState({ kind: "invoice", doc: si("SI-K", "c6", [line("A", 1, 100, { vatPerc: 0, vatAmt: 0, lineTotal: 100 })]), shop, customer: { ...customers[5], country: "Saudi" }, today });
+  assert.deepEqual([st.problems, st.notes], [["buyerCountry"], []]);
+});
