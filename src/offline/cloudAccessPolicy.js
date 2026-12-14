@@ -49,7 +49,8 @@ export function applyCloudAccessPolicy(accessStatus) {
     });
   }
 
-  if (trialStatus === TRIAL_ACTIVE) {
+  // Trial days left do not reopen cloud sync for a device its ended or revoked licence has blocked.
+  if (trialStatus === TRIAL_ACTIVE && accessStatus?.accessAllowed !== false) {
     setCloudAccessCache(true);
     return true;
   }

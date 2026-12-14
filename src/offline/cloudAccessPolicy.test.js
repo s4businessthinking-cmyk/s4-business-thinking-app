@@ -71,3 +71,16 @@ test("trial expired with no license disables cloud", () => {
     assert.equal(isCloudAccessAllowedSync(), false);
   });
 });
+test("an ended or revoked licence keeps cloud off even with trial days left", () => {
+  withLocalStorage(() => {
+    setCloudAccessCache(true);
+    applyCloudAccessPolicy({
+      accessAllowed: false,
+      accessReason: "LICENSE_REVOKED",
+      license: { status: "EXPIRED", payload: { features: ["offline-login", "cloud-sync"] } },
+      trialStatus: "TRIAL_ACTIVE",
+      trial: { status: "TRIAL_ACTIVE" },
+    });
+    assert.equal(isCloudAccessAllowedSync(), false);
+  });
+});

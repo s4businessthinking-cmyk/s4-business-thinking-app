@@ -1230,6 +1230,20 @@ async function computeLocalAccessStatus() {
 
   const trial = await getOrCreateTrialStatus();
 
+  // A device that has had a licence does not go back to the free trial when that licence ends or is revoked,
+  // even with trial days left: it needs a new key.
+  if (license.status === LICENSE_STATUS.EXPIRED) {
+    return finalizeAccessStatus({
+      ok: true,
+      accessAllowed: false,
+      accessReason: blockedLicenceReason(license) || "LICENSE_EXPIRED",
+      licenseStatus: license.status,
+      trialStatus: trial.status,
+      license,
+      trial,
+    });
+  }
+
   if (trial.status === TRIAL_STATUS.ACTIVE) {
     return finalizeAccessStatus({
       ok: true,
