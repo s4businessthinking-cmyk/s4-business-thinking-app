@@ -41,12 +41,14 @@ describe("rows per page", () => {
     let prev = 22;
     for (const scale of [105, 110, 115, 120, 125, 130, 135, 140]) {
       const { lastMax, contMax } = invoiceRowLimits({ fontScale: scale });
-      assert.ok(lastMax <= prev && lastMax >= 1, `scale ${scale}`);
+      assert.ok(lastMax <= prev && lastMax >= 10, `scale ${scale} → ${lastMax}`);
       assert.equal(contMax, lastMax);
       prev = lastMax;
     }
-    assert.equal(invoiceRowLimits({ fontScale: 110 }).lastMax, 15);
-    assert.equal(invoiceRowLimits({ fontScale: 120 }).lastMax, 12);
+    assert.equal(invoiceRowLimits({ fontScale: 110 }).lastMax, 16);
+    assert.equal(invoiceRowLimits({ fontScale: 120 }).lastMax, 13);
+    assert.equal(invoiceRowLimits({ fontScale: 125 }).lastMax, 12);
+    assert.equal(invoiceRowLimits({ fontScale: 140 }).lastMax, 10);
     // a size between two steps takes the next step up
     assert.equal(invoiceRowLimits({ fontScale: 112 }).lastMax, invoiceRowLimits({ fontScale: 115 }).lastMax);
   });
@@ -67,30 +69,30 @@ describe("filling the paper between the lines and the pinned totals", () => {
     assert.deepEqual(invoiceRowFill({}), { fontPx: 11, padMm: 0, fillerMm: 0 });
   });
 
-  it("17 lines: every line a little taller and the type one size up, no empty stretch", () => {
+  it("17 lines: modest pad, plain type, no empty stretch (dense sheet may grow a little)", () => {
     const fill = invoiceRowFill(plain(17));
-    assert.equal(fill.fontPx, 12);
-    assert.ok(fill.padMm > 0.05 && fill.padMm < 0.3, `pad ${fill.padMm}`);
+    assert.equal(fill.fontPx, 11);
+    assert.ok(fill.padMm > 0.05 && fill.padMm < 0.5, `pad ${fill.padMm}`);
     assert.equal(fill.fillerMm, 0);
   });
 
-  it("never uses more than four fifths of the free paper", () => {
+  it("never uses more than about half of the free paper", () => {
     for (let n = 1; n <= 22; n += 1) {
       const fill = invoiceRowFill(plain(n));
       const fromFont = ROW_TYPE_COST_MM[fill.fontPx] || 0;
       const used = n * (2 * fill.padMm + fromFont) + fill.fillerMm;
-      assert.ok(used <= (22 - n) * 5 * 0.8 + 0.5, `${n} lines use ${used} mm`);
+      assert.ok(used <= (22 - n) * 5 * 0.55 + 0.5, `${n} lines use ${used} mm`);
     }
   });
 
-  it("a line grows to twice its height at most; the rest is an empty stretch of the table", () => {
+  it("a sparse sheet keeps plain item rows; free space is an empty stretch only", () => {
     const one = invoiceRowFill(plain(1));
-    assert.equal(one.fontPx, 13);
-    assert.ok(2 * one.padMm + ROW_TYPE_COST_MM[13] <= 5.01);
-    assert.ok(one.fillerMm > 70 && one.fillerMm < 84);
+    assert.deepEqual(one, { fontPx: 11, padMm: 0, fillerMm: 57.8 });
     const five = invoiceRowFill(plain(5));
-    assert.ok(five.fillerMm > 35 && five.fillerMm < 45);
-    assert.equal(invoiceRowFill(plain(0)).fillerMm, 88);
+    assert.deepEqual(five, { fontPx: 11, padMm: 0, fillerMm: 46.8 });
+    assert.equal(invoiceRowFill(plain(0)).fillerMm, 60.5);
+    assert.equal(invoiceRowFill(plain(2)).fontPx, 11);
+    assert.equal(invoiceRowFill(plain(2)).padMm, 0);
   });
 
   it("wrapped descriptions count as more than one line, so they keep their room", () => {
@@ -137,9 +139,11 @@ describe("larger row type only where no description can wrap", () => {
   });
 
   it("the fill never goes above the type the items allow", () => {
-    assert.equal(invoiceRowFill({ units: 1, rows: 1, limit: 22, maxFontPx: 11 }).fontPx, 11);
-    assert.equal(invoiceRowFill({ units: 1, rows: 1, limit: 22, maxFontPx: 12 }).fontPx, 12);
-    assert.equal(invoiceRowFill({ units: 1, rows: 1, limit: 22 }).fontPx, 11);
+    // Dense enough to grow type; sparse sheets stay at 11 px by design.
+    assert.equal(invoiceRowFill({ units: 12, rows: 12, limit: 22, maxFontPx: 11 }).fontPx, 11);
+    assert.equal(invoiceRowFill({ units: 12, rows: 12, limit: 22, maxFontPx: 12 }).fontPx, 12);
+    assert.equal(invoiceRowFill({ units: 12, rows: 12, limit: 22, maxFontPx: 13 }).fontPx, 12);
+    assert.equal(invoiceRowFill({ units: 1, rows: 1, limit: 22, maxFontPx: 13 }).fontPx, 11);
   });
 });
 
@@ -176,5 +180,15 @@ describe("page split by the height of the lines", () => {
     const giant = item("x".repeat(3000));
     assert.deepEqual(paginateInvoiceItems([giant], 22, 22, units).map((p) => p.length), [1]);
     assert.deepEqual(paginateInvoiceItems([giant, giant, short], 22, 22, units).map((p) => p.length), [1, 1, 1]);
+  });
+
+  it("two long names stay on one page at 100–140% text (regression: 2 items → 2 pages)", () => {
+    const two = [long, long];
+    for (const fontScale of [100, 110, 125, 140]) {
+      const { lastMax, contMax } = invoiceRowLimits({ fontScale });
+      const pages = paginateInvoiceItems(two, lastMax, contMax, (it) => invoiceLineUnits(it, { fontScale }));
+      assert.equal(pages.length, 1, `fontScale ${fontScale}`);
+      assert.equal(pages[0].length, 2);
+    }
   });
 });

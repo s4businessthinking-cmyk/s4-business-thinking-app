@@ -499,8 +499,9 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const pageH = paperHeightMm(ds.paper);
   // Page height less the 8mm top and bottom margins and a spare, whatever the text size (print/printDesign.js).
   const sheetH = (!thermal && pageH) ? fullSheetMinHeight(pageH, 8) : null;
-  // Every sheet of a page-size bill fills its page, the last one too, so the totals and signatures always sit at the
-  // bottom whatever the number of lines. Print Settings can switch this off; a thermal roll is never filled.
+  // Like v1.0.111: only the last sheet (or a one-page bill) stretches to full paper. Continued pages stay
+  // content-tall — filling every sheet (v1.0.113+) made Chromium's print job slow ("printer connecting").
+  // Print Settings can switch the stretch off; a thermal roll is never filled.
   const fillPage = !thermal && !!sheetH && ds.fullPage !== false;
 
   const thankFooter = isSO?(isBn?"অর্ডারের জন্য ধন্যবাদ।":"Thank you for your order."):isQuote?(isBn?`এই কোটেশন ${invoice.validUntil||""} পর্যন্ত বৈধ। ধন্যবাদ।`:`This quotation is valid until ${invoice.validUntil||"—"}. Thank you.`):isDelivery?(isBn?"ডেলিভারি সম্পন্ন হলে এই চালানে স্বাক্ষর করুন।":"Please sign this challan upon delivery."):(isBn?"ব্যবসার জন্য ধন্যবাদ।":"Thank you for your business.");
@@ -530,12 +531,14 @@ ${!isDelivery?`<div class="sigs"><div><div class="sig-line">${isBn?"অনুম
     const isLast = idx === pages.length - 1;
     const rowsHtml = chunk.map((it, j) => renderItemRow(it, rowOffset + j)).join("");
     rowOffset += chunk.length;
-    const pageClass = multi ? "invoice paged" : "invoice";
-    // The bottom block is pinned to the page: the lines grow into the paper above it (print/invoicePaging.js).
+    // Only the last sheet gets the full-page pin (totals at the bottom). Continued sheets stay light, as in v1.0.111.
+    const fillThis = fillPage && isLast;
+    const pageClass = [multi ? "invoice paged" : "invoice", fillThis ? "s4-fill-page" : ""].filter(Boolean).join(" ");
+    // The bottom block is pinned on the last sheet: soft filler into the paper above it (print/invoicePaging.js).
     // Only on A4-size paper and larger: the row counts are measured there.
-    const fill = invoiceRowFillHtml(fillPage && pageH >= 279 ? invoiceRowFill({
+    const fill = invoiceRowFillHtml(fillThis && pageH >= 279 ? invoiceRowFill({
       units: chunk.reduce((t, it) => t + invoiceLineUnits(it, { arabic: arP.on, fontScale: printScale }), 0), rows: chunk.length,
-      limit: isLast ? lastMax : contMax, continued: !isLast, maxFontPx: invoiceRowTypeLimit(chunk, { arabic: arP.on, fontScale: printScale }),
+      limit: lastMax, continued: false, maxFontPx: invoiceRowTypeLimit(chunk, { arabic: arP.on, fontScale: printScale }),
     }) : { fontPx: 11, padMm: 0, fillerMm: 0 }, (tableHeaders.match(/<th/g) || []).length);
     return `<div class="${pageClass}">${stamp.html}
 ${hdrHTML(idx + 1, pages.length)}
@@ -552,11 +555,13 @@ ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:'Times New Roman','Nirmala UI',serif;font-size:12px;color:#111;background:#fff;padding:16px}
 ${arP.on?ARABIC_PRINT_CSS:""}
-.invoice{max-width:210mm;margin:0 auto;border:1.5px solid ${accentBorder};background:#fff;display:flex;flex-direction:column${fillPage?`;min-height:${sheetH}`:""}}
+.invoice{max-width:210mm;margin:0 auto;border:1.5px solid ${accentBorder};background:#fff;display:flex;flex-direction:column}
+.invoice.s4-fill-page{min-height:${sheetH || "0"}}
 ${stamp.css}${stamp.css&&thermal?".s4-stamp{font-size:26px;letter-spacing:2px;border-width:2px;padding:2px 10px}":""}
 .sheet-top{flex:0 0 auto}
 .sheet-mid{flex:0 1 auto;display:flex;flex-direction:column;min-height:0}
-.sheet-bot{flex:0 0 auto;margin-top:${fillPage?"auto":"0"}}
+.sheet-bot{flex:0 0 auto;margin-top:0}
+.invoice.s4-fill-page .sheet-bot{margin-top:auto}
 .hdr{background:${headerGrad};color:${headerText};padding:8px 12px;display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1.5px solid ${accentBorder}}
 .shop-name{font-size:18px;font-weight:900;letter-spacing:0.3px}
 .shop-sub{font-size:11px;margin-top:2px;color:#111}
@@ -594,7 +599,7 @@ ${isDelivery?`.recv-box{background:#fff;border:1px solid #111;padding:10px;margi
 .sigs{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:6px;padding:4px 8px 10px}
 .sig-line{border-top:1px solid #111;margin-top:22px;padding-top:4px;font-size:11px;text-align:center}
 .footer{text-align:left;padding:6px 12px;background:#fff;border-top:1px solid #111;font-size:11px;color:#111;font-weight:600}
-@media print{html,body{height:auto!important;padding:0!important}.no-print{display:none!important}.invoice{max-width:100%!important;border-radius:0!important;box-shadow:none!important;min-height:${fillPage?sheetH:"0"}!important;display:flex!important;flex-direction:column!important}.sheet-bot,.sigs{break-inside:avoid;page-break-inside:avoid}thead{display:table-header-group}}
+@media print{html,body{height:auto!important;padding:0!important}.no-print{display:none!important}.invoice{max-width:100%!important;border-radius:0!important;box-shadow:none!important;min-height:0!important;display:flex!important;flex-direction:column!important}.invoice.s4-fill-page{min-height:${sheetH || "0"}!important}.sheet-bot,.sigs{break-inside:avoid;page-break-inside:avoid}thead{display:table-header-group}}
 ${thermal?`body{padding:4px;font-size:11px}.invoice{max-width:100%;border-width:1px;min-height:0!important;display:block}.hdr{flex-direction:column;gap:6px;padding:10px}.inv-title,.inv-no{text-align:left}.body{padding:8px}.info-grid{grid-template-columns:1fr}.totals-wrap{flex-direction:column}.totals{flex:1 1 auto;width:100%}table{font-size:10px}th,td{padding:4px 3px}.sigs{display:none}`:""}
 ${(ds.preprinted||dx?.hideCompany)?`.hdr .shop-block{visibility:hidden}.hdr{min-height:110px}`:""}
 </style></head><body>

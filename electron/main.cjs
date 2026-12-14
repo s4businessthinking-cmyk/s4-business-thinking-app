@@ -371,6 +371,20 @@ Write-Output 'OK'
     }
   });
 
+  // One hidden window reused for every silent job. Creating and destroying a BrowserWindow on each
+  // invoice made Windows look like it was "connecting" the printer again and again.
+  let silentPrintWin = null;
+  let silentPrintChain = Promise.resolve();
+  const silentPrintWindow = () => {
+    if (silentPrintWin && !silentPrintWin.isDestroyed()) return silentPrintWin;
+    silentPrintWin = new BrowserWindow({
+      show: false,
+      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, javascript: false },
+    });
+    silentPrintWin.on("closed", () => { silentPrintWin = null; });
+    return silentPrintWin;
+  };
+
   // Prints an HTML document straight to the chosen printer, without a dialog.
   ipcMain.handle("s4-print:html", async (_event, html, options = {}) => {
     if (typeof html !== "string" || !html || Buffer.byteLength(html, "utf8") > PRINT_HTML_MAX_BYTES) {
@@ -383,25 +397,27 @@ Write-Output 'OK'
     const pageOptions = exactPage
       ? { pageSize: { width: Math.round(mm.width * 1000), height: Math.round(mm.height * 1000) }, margins: { marginType: "none" } }
       : {};
-    const file = path.join(app.getPath("temp"), `s4-print-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.html`);
-    await fs.promises.writeFile(file, html, "utf8");
-    const win = new BrowserWindow({
-      show: false,
-      webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, javascript: false },
-    });
-    try {
-      await win.loadFile(file);
-      return await new Promise((resolve) => {
-        // color:false — a silent job sent as "color" makes many printers switch to a slower
-        // pipeline even for plain black text; these documents never need actual color ink.
-        win.webContents.print({ silent: true, printBackground: true, color: false, deviceName, ...pageOptions }, (ok, reason) => {
-          resolve({ ok, error: ok ? "" : String(reason || "print failed") });
+    const run = async () => {
+      const file = path.join(app.getPath("temp"), `s4-print-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.html`);
+      await fs.promises.writeFile(file, html, "utf8");
+      try {
+        const win = silentPrintWindow();
+        await win.loadFile(file);
+        return await new Promise((resolve) => {
+          // color:false — a silent job sent as "color" makes many printers switch to a slower
+          // pipeline even for plain black text; these documents never need actual color ink.
+          win.webContents.print({ silent: true, printBackground: true, color: false, deviceName, ...pageOptions }, (ok, reason) => {
+            resolve({ ok, error: ok ? "" : String(reason || "print failed") });
+          });
         });
-      });
-    } finally {
-      win.destroy();
-      fs.promises.unlink(file).catch(() => {});
-    }
+      } finally {
+        fs.promises.unlink(file).catch(() => {});
+      }
+    };
+    // One job at a time on the shared window (overlapping loadFile/print races the previous bill).
+    const done = silentPrintChain.then(run, run);
+    silentPrintChain = done.then(() => {}, () => {});
+    return done;
   });
 }
 

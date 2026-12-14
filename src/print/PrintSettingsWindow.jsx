@@ -165,8 +165,8 @@ function PrinterSetup({ bn, billPrinter, barcodePrinter, chequePrinter, drawerPr
               </div>
               <div style={{ fontSize: 11, color: "#1f2937", lineHeight: 1.45 }}>
                 {bn
-                  ? "প্রিন্টার বেছে রেখে \"প্রিন্টের আগে বিল দেখাও\"টিক তুলে দিলে বিল কোনো ডায়ালগ ছাড়াই সরাসরি এই প্রিন্টারে চলে যাবে।"
-                  : "With a printer chosen and \"Show Bill Preview\"off, bills go straight to this printer without any dialog."}
+                  ? "দ্রুত প্রিন্ট: বিল প্রিন্টার বেছে নিন এবং \"প্রিন্টের আগে বিল দেখাও\"টিক তুলে দিন — তাহলে প্রতিবার Windows প্রিন্ট ডায়ালগ (প্রিন্টার খোঁজা/কানেক্ট) আসবে না; বিল সরাসরি এই প্রিন্টারে যাবে। প্রিভিউ চালু থাকলে প্রতি বিলে ডায়ালগ খোলে, তাই সময় লাগে।"
+                  : "Faster printing: pick the bill printer and turn off \"Show Bill Preview\" — then Windows will not open the print dialog (and re-scan/connect printers) on every bill; jobs go straight to this printer. With preview on, each bill opens the dialog, which is why it feels slow."}
               </div>
             </>
           )}

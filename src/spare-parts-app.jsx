@@ -382,7 +382,10 @@ function MainApp({ t, lang, setLang, user, profile, shop:shopProp, toast, s:sBas
   const setWaStyle = (v) => { setWaStyleState(v); saveWaStyle(v); };
   const [siShowCode,setSiShowCode] = useState(loadSiShowCode);
   const [siColorPrint,setSiColorPrint] = useState(loadSiColor);
-  useEffect(() => { hydratePrintSettingsFromDisk().catch(() => {}); }, []);
+  useEffect(() => {
+    hydratePrintSettingsFromDisk().catch(() => {});
+    import("./print/printFonts.js").then((m) => m.preloadPrintFonts()).catch(() => {});
+  }, []);
 
   const windowWidth = useWindowWidth();
   const isDesktop = windowWidth >= 768;

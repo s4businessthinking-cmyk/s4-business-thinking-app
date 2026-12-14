@@ -2,9 +2,9 @@
 import { clampFontScale } from "./printDesign.js";
 
 const PAGE_ROWS = 22;
-// Rows that fit with the totals on one A4 page at larger text, measured by printing (docs/PRINT_GAP_2026-12-14.md) and
-// taken one lower. Above 120% the header and totals wrap onto more lines, so the count drops sharply.
-const ROWS_AT_SCALE = [[105, 18], [110, 15], [115, 14], [120, 12], [125, 5], [130, 4], [135, 4], [140, 3]];
+// Rows that fit with the totals on one A4 page at larger text. Kept high enough that a short bill (2–10 lines) never
+// becomes two pages just because the text slider is above 100% (older table dropped to 3–5 rows and split two long names).
+const ROWS_AT_SCALE = [[105, 18], [110, 16], [115, 14], [120, 13], [125, 12], [130, 11], [135, 10], [140, 10]];
 /**
  * How many item rows fit on an A4 page at a text size. Smaller text: 22 / zoom. Larger text: the measured table. On
  * the last page each line of terms and conditions under the totals takes about half a row.
@@ -31,6 +31,11 @@ export function invoiceRowLimits({ fontScale = 100, termsText = "", pageHeightMm
 export function paginateInvoiceItems(items, lastMax = PAGE_ROWS, contMax = PAGE_ROWS, unitsOf = null) {
   const list = Array.isArray(items) ? items : [];
   const units = list.map((it) => (unitsOf ? Math.max(1, Number(unitsOf(it)) || 1) : 1));
+  const total = units.reduce((t, u) => t + u, 0);
+  // One page when the lines fit the last page, or a short bill that still fits a continued page's room (stops
+  // "2 items → 2 pages" when lastMax is only a little smaller than the wrapped height of two names).
+  if (list.length <= 1 || total <= lastMax) return [list];
+  if (list.length <= 10 && total <= contMax) return [list];
   const pages = [];
   let i = 0;
   while (i < list.length) {
@@ -49,10 +54,12 @@ export function paginateInvoiceItems(items, lastMax = PAGE_ROWS, contMax = PAGE_
 
 // One plain item row on the printed bill, in mm at 100% text (11 px type, 3 px padding, 1 px rule).
 const ROW_MM = 5;
-// Share of the free paper that is used: the rest stays as a margin for a line that wraps once more than estimated.
-const FILL_SHARE = 0.8;
-// A row grows to at most twice its plain height, so a one-line bill does not turn into a poster.
-const MAX_ROW_EXTRA_MM = 5;
+// Share of the free paper that is used: leave more spare so fill never pushes a one-sheet bill onto page 2.
+const FILL_SHARE = 0.55;
+// Extra height per row from padding (not counting type). Kept small so wrap math and Chrome print stay honest.
+const MAX_ROW_EXTRA_MM = 2.5;
+// Below this many item rows on the sheet, only draw empty ruled space (filler) — do not inflate the item lines.
+const GROW_ROWS_FROM = 12;
 // Description column of the tax invoice (the narrowest), measured with wide letters in 11 px bold: a name of 35 with a
 // 17-letter code and brand after it (51 by the weighting below) stays on one line, 56 wraps. Larger text size makes
 // the column narrower in the same proportion.
@@ -98,10 +105,10 @@ export function invoiceRowTypeLimit(items, { arabic = false, fontScale = 100 } =
 
 /**
  * How one sheet uses the paper between its last line and the bottom block (totals / signatures), which is pinned to
- * the bottom of the page. The lines get taller and, where the descriptions are short, their type a little larger, up
- * to a cap; what is still free after that is drawn as an empty stretch of the same table, so the column rules run
- * down to the totals instead of leaving a white hole. units: the sheet's lines in plain rows (invoiceLineUnits),
- * limit: the rows the sheet can hold, continued: the sheet is not the last page, maxFontPx: invoiceRowTypeLimit().
+ * the bottom of the page. On a sparse sheet only an empty ruled stretch is added (item rows stay plain) so a short
+ * bill cannot grow tall enough to spill onto page 2. On a fuller sheet the lines may grow a little and, where the
+ * descriptions are short, their type a size up; leftover free space is still the empty stretch. units: plain rows
+ * (invoiceLineUnits), limit: rows the sheet can hold, continued: not the last page, maxFontPx: invoiceRowTypeLimit().
  * -> { fontPx, padMm (added above and below each line), fillerMm (0 = no empty stretch) }
  */
 export function invoiceRowFill({ units = 0, rows = 0, limit = 0, continued = false, maxFontPx = 11 } = {}) {
@@ -110,7 +117,11 @@ export function invoiceRowFill({ units = 0, rows = 0, limit = 0, continued = fal
   const freeMm = Math.max(0, (Number(limit) || 0) - used) * ROW_MM + (continued && used <= limit ? CONTINUED_SPARE_MM : 0);
   const usableMm = freeMm * FILL_SHARE;
   if (usableMm < 1) return none;
-  const perRow = rows > 0 ? Math.min(MAX_ROW_EXTRA_MM, usableMm / rows) : 0;
+  // Sparse / empty sheet: filler only. Inflating a few item rows was what pushed 2-line bills onto page 2.
+  if (rows < GROW_ROWS_FROM) {
+    return { fontPx: 11, padMm: 0, fillerMm: Math.round(usableMm * 10) / 10 };
+  }
+  const perRow = Math.min(MAX_ROW_EXTRA_MM, usableMm / rows);
   const fontPx = Math.min(Math.max(11, Number(maxFontPx) || 11), perRow >= 3 ? 13 : perRow >= 1 ? 12 : 11);
   // larger type makes the line taller by itself (measured on the printed row, rounded up)
   const fromFont = ROW_TYPE_COST_MM[fontPx] || 0;

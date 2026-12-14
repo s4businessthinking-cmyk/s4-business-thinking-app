@@ -1,5 +1,6 @@
 import { registerPlugin } from "@capacitor/core";
 import { injectEntityGroupHeader } from "../settings/entityGroup.js";
+import { inlinePrintFonts } from "./printFonts.js";
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -153,10 +154,12 @@ export async function listPrinters() {
 // straight to that printer; with preview it opens a window (bill + print dialog); otherwise
 // it prints from a hidden frame.
 export async function printHtmlDocument(html, { preview = true, lang = "en", printer = "", pageSizeMm = null } = {}) {
+  // Bundled Bangla fonts when preloaded — never wait on fonts.googleapis.com at print time.
+  const docHtml = inlinePrintFonts(typeof html === "string" ? html : "");
   if (isNativeApp()) {
     try {
-      const name = (html.match(/<title>([^<]*)<\/title>/i)?.[1] || "S4 Document").trim();
-      await S4Print.printHtml({ html, name });
+      const name = (docHtml.match(/<title>([^<]*)<\/title>/i)?.[1] || "S4 Document").trim();
+      await S4Print.printHtml({ html: docHtml, name });
       return;
     } catch (error) {
       console.warn("[S4 Print] android print failed", error);
@@ -165,14 +168,14 @@ export async function printHtmlDocument(html, { preview = true, lang = "en", pri
   const api = desktopPrinting();
   if (api && printer && !preview) {
     try {
-      const result = await api.printHtml(html, { deviceName: printer, ...(pageSizeMm ? { pageSizeMm } : {}) });
+      const result = await api.printHtml(docHtml, { deviceName: printer, ...(pageSizeMm ? { pageSizeMm } : {}) });
       if (result?.ok) return;
       console.warn("[S4 Print] direct print failed", result?.error);
     } catch (error) {
       console.warn("[S4 Print] direct print failed", error);
     }
   }
-  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const blob = new Blob([docHtml], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   if (preview) {
     const w = window.open(url, "_blank", "width=980,height=780");

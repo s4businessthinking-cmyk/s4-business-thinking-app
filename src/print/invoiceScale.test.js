@@ -51,18 +51,16 @@ describe("status stamp", () => {
   });
 });
 
-describe("totals stay at the bottom of every page", () => {
+describe("totals stay at the bottom of the last page", () => {
   const style = { template: "pro", fontScale: 100, logo: "", headerNote: "", footerText: "" };
-  // What the invoice builders write for a page-size bill: every sheet fills its page and pins its bottom block.
-  const doc = `<html><head><style>@page{size:A4;margin:8mm}.invoice{display:flex;flex-direction:column;min-height:${fullSheetMinHeight(297, 8)}}.sheet-bot{flex:0 0 auto;margin-top:auto}</style></head><body><div class="invoice paged"><div class="shop-name">S</div><div class="sheet-bot"></div></div><div class="invoice paged"><div class="sheet-bot"></div></div></body></html>`;
+  // Builders stretch only the last sheet (.s4-fill-page); continued pages stay content-tall (v1.0.111 speed).
+  const doc = `<html><head><style>@page{size:A4;margin:8mm}.invoice{display:flex;flex-direction:column}.invoice.s4-fill-page{min-height:${fullSheetMinHeight(297, 8)}}.sheet-bot{flex:0 0 auto;margin-top:0}.invoice.s4-fill-page .sheet-bot{margin-top:auto}</style></head><body><div class="invoice paged"><div class="shop-name">S</div><div class="sheet-bot"></div></div><div class="invoice paged s4-fill-page"><div class="sheet-bot"></div></div></body></html>`;
 
-  it("the design CSS does not un-pin or shrink the sheets of a multi-page bill", () => {
+  it("the design CSS does not strip the last-sheet pin", () => {
     const out = applyDesign(doc, "invoice", style);
-    // a multi-page sheet used to get min-height:0 and margin-top:0 here: the totals floated under the last line
     assert.doesNotMatch(out, /\.invoice\.paged\{[^}]*min-height:0/);
-    assert.doesNotMatch(out, /\.sheet-bot\{[^}]*margin-top:0/);
-    assert.match(out, /min-height:calc\(279mm \/ var\(--s4-zoom, 1\)\)/);
-    assert.match(out, /\.sheet-bot\{flex:0 0 auto;margin-top:auto\}/);
+    assert.match(out, /s4-fill-page\{min-height:calc\(279mm \/ var\(--s4-zoom, 1\)\)\}/);
+    assert.match(out, /\.invoice\.s4-fill-page \.sheet-bot\{margin-top:auto\}/);
   });
 
   it("each sheet still ends its page, the last one does not start an empty one", () => {
