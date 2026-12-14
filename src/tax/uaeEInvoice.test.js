@@ -160,7 +160,7 @@ test("export: buyer outside the UAE and a zero-rated bill -> export flag, predef
   const exp = si("SI-X", "c6", [line("Gear Box", 1, 2000, { vatPerc: 0, vatAmt: 0, lineTotal: 2000 })]);
   const st = eInvoiceState({ kind: "invoice", doc: exp, shop, customer: customers[5], today });
   assert.deepEqual([st.live, st.problems, st.edoc.flags, st.edoc.buyer.endpoint.id, st.notes], ["ready", [], "00000001", ENDPOINT_EXPORT, ["exportEndpoint"]]);
-  ["<cbc:ProfileExecutionID>00000001</cbc:ProfileExecutionID>", "<cac:Delivery>", "<cbc:IdentificationCode>OM</cbc:IdentificationCode>", "<cbc:CompanyID>CR-1200456</cbc:CompanyID>", "<cbc:CountrySubentity>Muscat</cbc:CountrySubentity>"].forEach((x) => assert.ok(st.xml.includes(x), x));
+  ["<cbc:ProfileExecutionID>00000001</cbc:ProfileExecutionID>", "<cac:Delivery>", "<cbc:IdentificationCode>OM</cbc:IdentificationCode>", "<cac:PartyIdentification><cbc:ID>CR-1200456</cbc:ID></cac:PartyIdentification>", "<cbc:CountrySubentity>Muscat</cbc:CountrySubentity>"].forEach((x) => assert.ok(st.xml.includes(x), x));
   // the buyer's own Peppol address is used when the master has one
   const peppol = eInvoiceState({ kind: "invoice", doc: exp, shop, customer: { ...customers[5], eInvoiceEndpoint: "0088:1234567890123" }, today });
   assert.ok(peppol.xml.includes('<cbc:EndpointID schemeID="0088">1234567890123</cbc:EndpointID>'));
@@ -226,4 +226,18 @@ test("the e-invoice record survives a save: capsSavedText leaves digest, reason 
 test("a buyer whose country is not readable: blocked on the country, no note about the address yet", () => {
   const st = eInvoiceState({ kind: "invoice", doc: si("SI-K", "c6", [line("A", 1, 100, { vatPerc: 0, vatAmt: 0, lineTotal: 100 })]), shop, customer: { ...customers[5], country: "Saudi" }, today });
   assert.deepEqual([st.problems, st.notes], [["buyerCountry"], []]);
+});
+
+test("buyer identifier: one is always written with a predefined address; a foreign registration number is not a legal entity id", () => {
+  // found by running the official PINT AE schematron: IBR-135-AE (identifier needed), IBR-180-AE (type needed)
+  const licOnly = eInvoiceState({ kind: "invoice", doc: si("SI-L2", "c5", [line("A", 1, 100)]), shop, customer: { ...customers[4], tradeLicenseAuthority: "Ajman DED" }, today });
+  assert.ok(licOnly.xml.includes("<cac:PartyIdentification><cbc:ID>AJ-9911</cbc:ID></cac:PartyIdentification>"));
+  assert.ok(licOnly.xml.includes('<cbc:CompanyID schemeAgencyID="TL" schemeAgencyName="Ajman DED">AJ-9911</cbc:CompanyID>'));
+  const foreign = eInvoiceState({ kind: "invoice", doc: si("SI-F2", "c6", [line("A", 1, 100)]), shop, customer: customers[5], today });
+  assert.ok(foreign.xml.includes("<cac:PartyIdentification><cbc:ID>CR-1200456</cbc:ID></cac:PartyIdentification>"));
+  assert.equal(foreign.xml.includes("<cbc:CompanyID>CR-1200456</cbc:CompanyID>"), false);
+  // a foreign buyer with no number at all cannot be identified: blocked with a reason
+  const bare = eInvoiceState({ kind: "invoice", doc: si("SI-F3", "c6", [line("A", 1, 100)]), shop, customer: { ...customers[5], tradeLicenseNumber: "" }, today });
+  assert.deepEqual(bare.problems, ["buyerId"]);
+  assert.match(reasonText("buyerId"), /registration number/);
 });

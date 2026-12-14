@@ -89,6 +89,7 @@ const REASON = {
   buyerTrn: ["কাস্টমারের TRN ১৫ সংখ্যার হতে হবে - কাস্টমার মাস্টারে ঠিক করুন বা খালি করুন", "The customer's TRN must be 15 digits - correct it on the customer master or clear it"],
   buyerTin: ["কাস্টমারের TIN ১০ সংখ্যার হতে হবে - কাস্টমার মাস্টারে ঠিক করুন বা খালি করুন", "The customer's TIN must be 10 digits - correct it on the customer master or clear it"],
   buyerEndpoint: ["কাস্টমারের Peppol ঠিকানা 'স্কিম:আইডি' আকারে লিখুন (যেমন 0088:1234567890123)", "Write the customer's Peppol address as 'scheme:id' (e.g. 0088:1234567890123)"],
+  buyerId: ["ক্রেতার কোনো শনাক্তকারী নম্বর নেই - কাস্টমার মাস্টারে TRN, TIN বা ট্রেড লাইসেন্স / কোম্পানি রেজিস্ট্রেশন নম্বর দিন", "The buyer has no identifier - add the TRN, TIN or trade licence / company registration number on the customer master"],
   buyerCountry: ["কাস্টমারের দেশ ২ অক্ষরের কোডে লিখুন (যেমন SA, OM, IN) - কাস্টমার মাস্টার", "Write the customer's country as a 2-letter code (e.g. SA, OM, IN) - customer master"],
   buyerName: ["কাস্টমারের নাম নেই", "Customer name missing"],
   buyerAddress: ["কাস্টমারের ঠিকানা নেই - কাস্টমার মাস্টারে দিন", "Customer address missing - add it on the customer master"],
@@ -254,6 +255,8 @@ export function eInvoiceProblems(edoc, { doc, original = null, today = "" }) {
   if (b.tinTyped && !tinOk(b.tinTyped)) out.push("buyerTin");
   if (b.peppol && b.endpoint.via !== "peppol") out.push("buyerEndpoint");
   if (!b.country) out.push("buyerCountry");
+  // a predefined address needs some identifier of the buyer in the XML (IBR-135-AE)
+  else if (b.kind === "business" && b.endpoint.via !== "peppol" && !b.trn && !tinOk(b.tin) && !b.licence) out.push("buyerId");
   if (!b.name) out.push("buyerName");
   if (!b.address) out.push("buyerAddress");
   if (b.country === "AE" ? !b.emirate : !b.city) out.push(b.country === "AE" ? "buyerEmirate" : "buyerCity");
@@ -313,11 +316,15 @@ function sellerXml(p) {
 }
 
 function buyerXml(p) {
-  // buyer identification: the VAT TRN when registered, else the TIN as the buyer identifier (Guidelines 18.2)
-  const tinId = !p.trn && tinOk(p.tin) ? `      <cac:PartyIdentification><cbc:ID schemeID="${UAE_ENDPOINT_SCHEME}">${esc(p.tin)}</cbc:ID></cac:PartyIdentification>` : "";
-  // legal registration: a UAE trade licence needs its issuing authority; a foreign registration number goes as written
-  const legal = !p.licence ? "" : p.country !== "AE" ? `        <cbc:CompanyID>${esc(p.licence)}</cbc:CompanyID>`
-    : p.licenceAuthority ? `        <cbc:CompanyID schemeAgencyID="TL" schemeAgencyName="${esc(p.licenceAuthority)}">${esc(p.licence)}</cbc:CompanyID>` : "";
+  // Buyer identification: the VAT TRN when registered; else a buyer identifier (IBT-046) - the TIN, or failing that
+  // the registration / licence number the shop has on file (Guidelines 18.2; IBR-135-AE asks for one whenever a
+  // predefined address is used on a bill that is not an export).
+  const tinId = p.trn ? "" : tinOk(p.tin) ? `      <cac:PartyIdentification><cbc:ID schemeID="${UAE_ENDPOINT_SCHEME}">${esc(p.tin)}</cbc:ID></cac:PartyIdentification>`
+    : p.licence ? `      <cac:PartyIdentification><cbc:ID>${esc(p.licence)}</cbc:ID></cac:PartyIdentification>` : "";
+  // Legal registration (IBT-047): a UAE trade licence with its issuing authority. A foreign registration number is
+  // not written here: with a 0235 address the rules ask for a UAE identifier type (IBR-180-AE), which it has not -
+  // it is carried as the buyer identifier above.
+  const legal = p.licence && p.country === "AE" && p.licenceAuthority ? `        <cbc:CompanyID schemeAgencyID="TL" schemeAgencyName="${esc(p.licenceAuthority)}">${esc(p.licence)}</cbc:CompanyID>` : "";
   return [
     "  <cac:AccountingCustomerParty>", "    <cac:Party>",
     `      <cbc:EndpointID schemeID="${esc(p.endpoint.scheme)}">${esc(p.endpoint.id)}</cbc:EndpointID>`,

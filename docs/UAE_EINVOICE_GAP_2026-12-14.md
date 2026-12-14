@@ -102,7 +102,7 @@ self-billing BIS pages, the full text of 168 of 2026.
 | Staff vs owner secrets | `shared/shopSecrets.js` | FULL | FULL | none |
 | QR | not produced | FULL | FULL | none |
 | Arabic | optional Arabic name on masters / print | PARTIAL | PARTIAL | not written into the XML |
-| Official schematron run | - | NO | NO | the two `.sch` files were read, not executed (needs an XSLT 2 processor). Structure was compared with the official "Standard invoice Mandatory fields" example: same elements in the same order, except optional ones |
+| Official schematron run | - | NO | DONE (14-Dec-2026) | 14 XML files S4 builds (standard, buyer without licence, line discount, bill discount, credit sale, TIN-only buyer, buyer not a participant, zero-rated, mixed 5% / 0%, export, foreign buyer with VAT, units Set / Kg, credit note for a goods return, credit note for a value note) were run through both official PINT AE 1.0.4 schematron files (PINT-UBL-validation-preprocessed, PINT-jurisdiction-aligned-rules) with Saxon HE (saxonche) + SchXslt 1.10.1: 0 fatal, 0 warning. The three official example files gave 0 fatal on the same setup. First run found 2 rules broken, fixed in the same commit: IBR-135-AE (a buyer identifier is needed with a predefined address - the licence / registration number is now written as IBT-046) and IBR-180-AE (a foreign registration number may not sit in the legal-entity id without a UAE type - it is now the buyer identifier only). The published .sch uses the prefix xsd: without declaring it; it was bound to XML Schema for the run. Not covered by the run: an ASP's own checks, the participant lookup, and documents S4 does not build |
 
 ## 4. What a shop can do the day it has ASP credentials
 
@@ -113,5 +113,5 @@ self-billing BIS pages, the full text of 168 of 2026.
 - B2C bills are shown as such and are not sent.
 - Import suppliers' e-invoices from files and link them to purchase bills.
 
-Open before real use: run a few documents through the ASP's sandbox (the official validation runs there), and ask
+Open before real use: run a few documents through the ASP's sandbox (the ASP may add checks of its own), and ask
 the ASP for the items in `docs/UAE_EINVOICE_ASP_CHECKLIST.md`.
