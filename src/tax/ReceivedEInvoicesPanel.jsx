@@ -73,28 +73,31 @@ export default function ReceivedEInvoicesPanel({ lang = "en", shopId, shop, rows
       </div>
       {files.length > 0 && (
         <div style={{ overflow: "auto" }}>
-          <table className="pm-table" style={{ minWidth: 1040 }}>
-            <thead><tr><th>{L("ফাইল", "File")}</th><th style={{ width: 96 }}>{L("ধরন", "Type")}</th><th>{L("নং", "No")}</th><th style={{ width: 84 }}>{L("তারিখ", "Date")}</th><th>{L("সাপ্লায়ার", "Supplier")}</th><th style={{ width: 128 }}>TRN</th><th className="si-num" style={{ width: 96 }}>{L("মোট", "Total")}</th><th style={{ width: 260 }}>{L("মিল", "Match")}</th><th style={{ width: 150 }} /></tr></thead>
+          <table className="pm-table" style={{ minWidth: 500 }}>
+            <thead><tr><th style={{ width: "17%" }}>{L("ফাইল", "File")}</th><th style={{ width: "19%", whiteSpace: "normal" }}>{L("ধরন / নং / তারিখ", "Type / No / Date")}</th><th style={{ width: "24%", whiteSpace: "normal" }}>{L("সাপ্লায়ার / TRN", "Supplier / TRN")}</th><th className="si-num" style={{ width: 84 }}>{L("মোট", "Total")}</th><th>{L("মিল", "Match")}</th></tr></thead>
             <tbody>
               {files.map((f, i) => {
-                if (!f.ok) return <tr key={i}><td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{f.name}</td><td colSpan={8} style={{ color: "#b91c1c", fontWeight: 700, whiteSpace: "normal" }}>{f.errors.map((e) => inboxProblemText(e, bn)).join("; ")}</td></tr>;
+                if (!f.ok) return <tr key={i}><td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{f.name}</td><td colSpan={4} style={{ color: "#b91c1c", fontWeight: 700, whiteSpace: "normal" }}>{f.errors.map((e) => inboxProblemText(e, bn)).join("; ")}</td></tr>;
                 const m = matchReceived(f.doc, ctx);
                 const label = MATCH[m.state];
                 const blocked = f.forShop === false;
                 return (
                   <tr key={i}>
                     <td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{f.name}</td>
-                    <td>{f.doc.kind === "credit" ? L("ক্রেডিট নোট", "Credit note") : L("ইনভয়েস", "Invoice")} {f.doc.typeCode}</td>
-                    <td className="si-strong" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{f.doc.id}{f.doc.billingRef ? <span className="si-muted"> · {f.doc.billingRef}</span> : null}</td>
-                    <td>{fmtDay(f.doc.issueDate)}</td><td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{f.doc.seller.name}</td><td style={{ fontFamily: "monospace" }}>{f.doc.seller.trn || f.doc.seller.tin || "-"}</td>
-                    <td className="si-num">{money(f.doc.totals.taxInclusive)} {f.doc.currency !== "AED" ? f.doc.currency : ""}</td>
-                    <td style={{ whiteSpace: "normal" }}>
+                    <td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>
+                      <div className="si-muted" style={{ fontSize: 11.5 }}>{f.doc.kind === "credit" ? L("ক্রেডিট নোট", "Credit note") : L("ইনভয়েস", "Invoice")} {f.doc.typeCode}</div>
+                      <span className="si-strong">{f.doc.id}</span>{f.doc.billingRef ? <span className="si-muted"> · {f.doc.billingRef}</span> : null}
+                      <div className="si-muted" style={{ fontSize: 11.5 }}>{fmtDay(f.doc.issueDate)}</div>
+                    </td>
+                    <td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{f.doc.seller.name}<div style={{ fontFamily: "monospace", fontSize: 11.5 }}>{f.doc.seller.trn || f.doc.seller.tin || "-"}</div></td>
+                    <td className="si-num" style={{ whiteSpace: "normal" }}>{money(f.doc.totals.taxInclusive)} {f.doc.currency !== "AED" ? f.doc.currency : ""}</td>
+                    <td style={{ whiteSpace: "normal", overflow: "visible" }}>
                       {blocked ? <b style={{ color: "#b91c1c" }}>{inboxProblemText("notForShop", bn)}</b> : <b style={{ color: label[2] }}>{bn ? label[0] : label[1]}</b>}
                       {m.target && !blocked && <div className="si-muted" style={{ fontSize: 11.5 }}>{docNo(m.target)} · {money(m.collection === "purchaseReturns" ? m.target.total : m.target.grandTotal)}{m.state === "amountDiffers" ? ` · ${L("পার্থক্য", "difference")} ${money(m.difference)}` : ""}</div>}
                       {m.state === "notEntered" && !blocked && <div className="si-muted" style={{ fontSize: 11.5 }}>{f.doc.kind === "credit" ? L(`মূল বিল ${f.doc.billingRef || "-"}-এর পারচেজ রিটার্ন আগে এন্ট্রি করুন, তারপর ফাইলটা আবার দিন`, `Enter the purchase return of bill ${f.doc.billingRef || "-"} first, then choose the file again`) : L(`সাপ্লায়ারের বিল নম্বর "${f.doc.id}" দিয়ে পারচেজ বিল এন্ট্রি করুন, তারপর ফাইলটা আবার দিন`, `Enter the purchase bill with supplier bill number "${f.doc.id}", then choose the file again`)}</div>}
                       {f.warnings.map((w) => <div key={w} style={{ fontSize: 11.5, color: "#b45309" }}>{inboxProblemText(w, bn)}</div>)}
+                      {isOwner && !blocked && ["matched", "amountDiffers"].includes(m.state) && <div style={{ marginTop: 3 }}><button type="button" className="pm-btn-secondary" style={{ fontWeight: 700, whiteSpace: "normal", maxWidth: "100%" }} disabled={busy} onClick={() => link(f, m)}>{L("বিলের সাথে যুক্ত করুন", "Link to the bill")}</button></div>}
                     </td>
-                    <td style={{ whiteSpace: "normal", overflow: "visible" }}>{isOwner && !blocked && ["matched", "amountDiffers"].includes(m.state) && <button type="button" className="pm-btn-secondary" style={{ fontWeight: 700 }} disabled={busy} onClick={() => link(f, m)}>{L("বিলের সাথে যুক্ত করুন", "Link to the bill")}</button>}</td>
                   </tr>
                 );
               })}
@@ -105,13 +108,13 @@ export default function ReceivedEInvoicesPanel({ lang = "en", shopId, shop, rows
       <div style={{ fontWeight: 700, fontSize: 12.5, marginTop: 2 }}>{L("বিলের সাথে রাখা ই-ইনভয়েস", "E-invoices kept with bills")} ({linked.length})</div>
       {!linked.length ? <div className="si-muted" style={{ fontSize: 12.5 }}>{L("এখনো কোনোটা নেই", "None yet")}</div> : (
         <div style={{ overflow: "auto", maxHeight: 260 }}>
-          <table className="pm-table" style={{ minWidth: 720 }}>
-            <thead><tr><th>{L("আমাদের বিল", "Our bill")}</th><th>{L("সাপ্লায়ারের নং", "Supplier no")}</th><th>{L("তারিখ", "Date")}</th><th>{L("সাপ্লায়ার", "Supplier")}</th><th className="si-num">{L("মোট", "Total")}</th><th style={{ width: 250 }}>{L("আনা হয়েছে", "Imported")}</th><th style={{ width: 70 }} /></tr></thead>
+          <table className="pm-table" style={{ minWidth: 500 }}>
+            <thead><tr><th style={{ width: "16%", whiteSpace: "normal" }}>{L("আমাদের বিল", "Our bill")}</th><th style={{ width: "18%", whiteSpace: "normal" }}>{L("সাপ্লায়ারের নং / তারিখ", "Supplier no / Date")}</th><th style={{ width: "24%" }}>{L("সাপ্লায়ার", "Supplier")}</th><th className="si-num" style={{ width: 84 }}>{L("মোট", "Total")}</th><th>{L("আনা হয়েছে", "Imported")}</th><th style={{ width: 56 }} /></tr></thead>
             <tbody>
               {linked.map(({ d }) => { const r = d.receivedEInvoice; return (
-                <tr key={d.id}><td className="si-strong">{docNo(d)}</td><td>{r.id}</td><td>{fmtDay(r.issueDate)}</td><td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{r.sellerName}</td><td className="si-num">{money(r.taxInclusive)}</td>
+                <tr key={d.id}><td className="si-strong" style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{docNo(d)}</td><td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{r.id}<div className="si-muted" style={{ fontSize: 11.5 }}>{fmtDay(r.issueDate)}</div></td><td style={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>{r.sellerName}</td><td className="si-num">{money(r.taxInclusive)}</td>
                   <td className="si-muted" style={{ whiteSpace: "normal" }}>{String(r.importedAt || "").slice(0, 16).replace("T", " ")} · {r.importedBy || ""} · {L("ফাইল থেকে", "from a file")}</td>
-                  <td><button type="button" className="pm-btn-secondary" onClick={() => download(r)}>XML</button></td></tr>
+                  <td style={{ overflow: "visible" }}><button type="button" className="pm-btn-secondary" onClick={() => download(r)}>XML</button></td></tr>
               ); })}
             </tbody>
           </table>
