@@ -34,6 +34,19 @@ export function invoiceScaleCss(fontScale) {
   return `:root{--s4-zoom:${z}}.invoice,.receipt{zoom:${z}}`;
 }
 
+/**
+ * A bill that is not a valid document says so across every printed page: a draft or a cancelled bill used to print
+ * exactly like a confirmed one. -> { html, css }, both empty for any other status.
+ */
+export function statusStamp(status, bn = false) {
+  const text = status === "cancelled" ? (bn ? "বাতিল" : "CANCELLED") : status === "draft" ? (bn ? "ড্রাফট" : "DRAFT") : "";
+  if (!text) return { html: "", css: "" };
+  return {
+    html: `<div class="s4-stamp">${text}</div>`,
+    css: `.invoice{position:relative}.s4-stamp{position:absolute;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-24deg);font-size:64px;font-weight:900;letter-spacing:6px;color:rgba(0,0,0,.16);border:5px solid rgba(0,0,0,.16);padding:4px 26px;white-space:nowrap;pointer-events:none;z-index:2}`,
+  };
+}
+
 // Spare kept under a full-page sheet so rounding can never push it onto another page.
 const SHEET_SPARE_MM = 2;
 /** min-height of a sheet that fills one printed page: page height less both margins and the spare, at any text size. */
@@ -177,8 +190,9 @@ function defaultElements(kind) {
       { id: nid(), type: "table", x: 15, y: 74, w: 120, h: 50, rowH: 7, size: 10, header: true, grid: true, cols: [{ key: "invoiceNo", w: 45 }, { key: "invoiceDate", w: 35 }, { key: "amount", w: 40 }] },
       F("amount", 140, 74, 55, 12, { size: 16, bold: true, align: "right", label: "AED" }),
       F("note", 15, 128, 180, 6, { label: "Note:" }),
-      L(15, 152, 60), T("Receiver's Signature", 15, 153, 60, 5, { size: 9, align: "center" }),
-      L(135, 152, 60), T("Authorized Signature", 135, 153, 60, 5, { size: 9, align: "center" }),
+      // The voucher page is 148 mm high: at 152 mm the signatures were below the page and printed a blank second one.
+      L(15, 140, 60), T("Receiver's Signature", 15, 141, 60, 5, { size: 9, align: "center" }),
+      L(135, 140, 60), T("Authorized Signature", 135, 141, 60, 5, { size: 9, align: "center" }),
     ];
   }
   if (kind === "statement") {
@@ -698,7 +712,7 @@ export function renderLayoutDocument(layout, kind, data, { copies = 1, title = "
 @page{size:${W}mm ${H}mm;margin:0}
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:'Segoe UI','Nirmala UI',Arial,sans-serif;color:#000;background:#fff}
-.pg{position:relative;width:${W}mm;height:${H}mm;overflow:hidden;page-break-after:always;break-after:page}
+.pg{position:relative;width:${W}mm;height:${H}mm;overflow:hidden;contain:strict;page-break-after:always;break-after:page}
 .pg:last-child{page-break-after:auto;break-after:auto}
 .el{position:absolute;overflow:hidden;white-space:pre-wrap;line-height:1.2}
 .bc svg{height:100%;width:auto;max-width:100%}

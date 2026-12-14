@@ -1,6 +1,6 @@
 import { saleAsTyped, saleFxNote } from "./siForex.js";
 import { ARABIC_PRINT_CSS, arabicLabels, invoiceArabicMode } from "../print/arabicPrint.js";
-import { fullSheetMinHeight, loadPrintDesign, layoutAppliesTo, layoutForPrint, amountInWords, renderLayoutDocument, shopHeaderExtras, applyDesign } from "../print/printDesign.js";
+import { fullSheetMinHeight, statusStamp, loadPrintDesign, layoutAppliesTo, layoutForPrint, amountInWords, renderLayoutDocument, shopHeaderExtras, applyDesign } from "../print/printDesign.js";
 import { invoiceRowLimits, paginateInvoiceItems } from "../print/invoicePaging.js";
 export { invoiceRowLimits, paginateInvoiceItems };
 import { loadPrintSettings, docSettingsFor, paperCss, paperHeightMm, printWithSettings } from "../print/printSettings.js";
@@ -19,7 +19,8 @@ export function generatePaymentVoucherHTML(voucherIn, shopIn, lang, opts={}) {
     : rawVoucher;
   const isCheque = voucher.method==="cheque";
   const methodLabel = PI_VOUCHER_METHODS[voucher.method]?.[lang] || voucher.method;
-  const cur = "AED";
+  // Same rule as the sales invoice: the voucher's own currency, else the taka sign on a Bangla print.
+  const cur = voucher.currency || (isBn ? "৳" : "AED");
   const docNo = a => (!isReceipt && a.supplierInvoiceNo) || a.invoiceNo || "";
   // allocDetail (optional): each selected bill's own total and its balance left after this voucher —
   // looked up by the caller from live invoice data, since the voucher record itself only keeps what was allocated.
@@ -488,6 +489,8 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   // Rows one A4 page holds at this text size; the last page gives some up to the terms printed under the totals.
   const { lastMax, contMax } = invoiceRowLimits({ fontScale: (opts.style || design.style.invoice)?.fontScale, termsText: (opts.style || design.style.invoice)?.footerText });
   const pages = thermal ? [itemList] : paginateInvoiceItems(itemList, lastMax, contMax);
+  // A quotation or sales order still being written is handed out as it is; only a bill is marked as a draft.
+  const stamp = statusStamp((isQuote || isSO) && invoice.status === "draft" ? "" : invoice.status, isBn);
   const multi = !thermal && pages.length > 1;
   // Few items: fill one A4 so totals/sigs sit at the bottom (not floating mid-page).
   const pageH = paperHeightMm(ds.paper);
@@ -523,7 +526,7 @@ ${!isDelivery?`<div class="sigs"><div><div class="sig-line">${isBn?"অনুম
     const rowsHtml = chunk.map((it, j) => renderItemRow(it, rowOffset + j)).join("");
     rowOffset += chunk.length;
     const pageClass = multi ? "invoice paged" : "invoice";
-    return `<div class="${pageClass}">
+    return `<div class="${pageClass}">${stamp.html}
 ${hdrHTML(idx + 1, pages.length)}
 <div class="sheet-mid">${idx===0&&(dxCover.salutation||dxCover.body)?`<div class="body" style="font-size:12px;line-height:1.5">${dxCover.salutation?`<div style="font-weight:700">${dxText(dxCover.salutation)}</div>`:""}${dxCover.body?`<div>${dxText(dxCover.body)}</div>`:""}</div>`:""}<table class="items"><thead><tr>${tableHeaders}</tr></thead><tbody>${rowsHtml}</tbody></table></div>
 ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
@@ -540,6 +543,7 @@ body{font-family:'Times New Roman','Nirmala UI',serif;font-size:12px;color:#111;
 ${arP.on?ARABIC_PRINT_CSS:""}
 .invoice{max-width:210mm;margin:0 auto;border:1.5px solid ${accentBorder};background:#fff;display:flex;flex-direction:column${fillPage?`;min-height:${sheetH}`:""}}
 .invoice.paged{min-height:0}
+${stamp.css}${stamp.css&&thermal?".s4-stamp{font-size:26px;letter-spacing:2px;border-width:2px;padding:2px 10px}":""}
 .sheet-top{flex:0 0 auto}
 .sheet-mid{flex:0 1 auto;display:flex;flex-direction:column;min-height:0}
 .sheet-bot{flex:0 0 auto;margin-top:${fillPage?"auto":"0"}}

@@ -69,3 +69,24 @@ it("custom layout: the bill-number barcode takes the first free place, once per 
   const roomy = { width: 210, height: 297, elements: [{ type: "field", field: "invoiceNo", x: 20, y: 50, w: 60, h: 5, align: "left" }] };
   assert.deepEqual(barcodeBoxFor(roomy), { x: 20, y: 55, w: 60, align: "left" });
 });
+
+it("default custom layouts keep every element inside the page", async () => {
+  const { defaultLayout } = await import("./printDesign.js");
+  for (const kind of ["invoice", "voucher", "statement"]) {
+    const layout = defaultLayout(kind);
+    for (const el of layout.elements) {
+      const bottom = Number(el.y) + (Number(el.h) || 0);
+      const right = Number(el.x) + (Number(el.w) || 0);
+      // The voucher signatures sat at 152 mm on a 148 mm page and printed a blank second page.
+      assert.ok(bottom <= layout.height, `${kind}: ${el.field || el.text || el.type} ends at ${bottom} mm on a ${layout.height} mm page`);
+      assert.ok(right <= layout.width, `${kind}: ${el.field || el.text || el.type} ends at ${right} mm across a ${layout.width} mm page`);
+    }
+  }
+});
+
+it("a custom layout page is a closed box: an element placed below it adds no page", async () => {
+  const { renderLayoutDocument, defaultLayout } = await import("./printDesign.js");
+  const html = renderLayoutDocument(defaultLayout("voucher"), "voucher", { fields: { shopName: "S" }, items: [] }, { title: "T" });
+  assert.match(html, /\.pg\{[^}]*overflow:hidden;contain:strict/);
+  assert.equal((html.match(/class="pg"/g) || []).length, 1);
+});

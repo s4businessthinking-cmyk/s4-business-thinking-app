@@ -38,3 +38,15 @@ describe("design CSS added to a built-in document", () => {
     }
   });
 });
+
+describe("status stamp", () => {
+  it("marks a draft and a cancelled bill, nothing else", async () => {
+    const { statusStamp } = await import("./printDesign.js");
+    assert.match(statusStamp("draft").html, />DRAFT</);
+    assert.match(statusStamp("cancelled").html, />CANCELLED</);
+    assert.match(statusStamp("cancelled", true).html, />বাতিল</);
+    // out of the layout flow, so it can never add a page
+    assert.match(statusStamp("draft").css, /position:absolute/);
+    for (const status of ["confirmed", "paid", "partial", "", undefined]) assert.deepEqual(statusStamp(status), { html: "", css: "" });
+  });
+});

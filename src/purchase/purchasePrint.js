@@ -1,4 +1,4 @@
-import { loadPrintDesign, applyDesign, fullSheetMinHeight, shopHeaderExtras } from "../print/printDesign.js";
+import { loadPrintDesign, applyDesign, fullSheetMinHeight, shopHeaderExtras, statusStamp } from "../print/printDesign.js";
 import { paperHeightMm, printWithSettings } from "../print/printSettings.js";
 import { piFmt2, piN2 } from "../shared/appShared.jsx";
 import { invoiceRowLimits, paginateInvoiceItems } from "../sales-invoice/salesInvoiceShared.js";
@@ -8,7 +8,7 @@ import { freePrintName } from "../shared/freeLine.js";
 // ─── PURCHASE INVOICE (vendor bill) — PRINTABLE HTML, same look as the Sales Invoice, full-page A4 ───
 export function generatePurchaseInvoiceHTML(invoice, shop, lang, opts = {}) {
   const isBn = lang === "bn";
-  const cur = invoice.currency || "AED";
+  const cur = invoice.currency || (isBn ? "৳" : "AED");
   const items = invoice.items || [];
   const sub = piN2(invoice.subtotal), disc = piN2(invoice.totalDiscount), tax = piN2(invoice.totalTax), grand = piN2(invoice.grandTotal), adj = piN2(invoice.adjustment);
   const paid = piN2(invoice.amountPaid), bal = piN2(invoice.balanceDue);
@@ -60,6 +60,7 @@ export function generatePurchaseInvoiceHTML(invoice, shop, lang, opts = {}) {
   const design = opts.design || loadPrintDesign();
   const { lastMax, contMax } = invoiceRowLimits({ fontScale: (opts.style || design.style.invoice)?.fontScale, termsText: (opts.style || design.style.invoice)?.footerText });
   const pages = paginateInvoiceItems(items, lastMax, contMax);
+  const stamp = statusStamp(invoice.status, isBn);
   const multi = pages.length > 1;
   const pageH = paperHeightMm("A4");
   const sheetH = fullSheetMinHeight(pageH, 8);
@@ -85,7 +86,7 @@ ${invoice.note ? `<div class="note-box">${invoice.note}</div>` : ""}
     const isLast = idx === pages.length - 1;
     const rowsHtml = chunk.map((it, j) => renderRow(it, rowOffset + j)).join("");
     rowOffset += chunk.length;
-    return `<div class="invoice${multi ? " paged" : ""}">
+    return `<div class="invoice${multi ? " paged" : ""}">${stamp.html}
 ${hdrHTML(idx + 1, pages.length)}
 <div class="sheet-mid"><table class="items"><thead><tr>${tableHeaders}</tr></thead><tbody>${rowsHtml}</tbody></table></div>
 ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
@@ -100,6 +101,7 @@ ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:'Times New Roman','Nirmala UI',serif;font-size:12px;color:#111;background:#fff;padding:16px}
 .invoice{max-width:210mm;margin:0 auto;border:1.5px solid ${accentBorder};background:#fff;display:flex;flex-direction:column;min-height:${fillPage?sheetH:"0"}}
+${stamp.css}
 .sheet-top{flex:0 0 auto}
 .sheet-mid{flex:0 1 auto;display:flex;flex-direction:column;min-height:0}
 .sheet-bot{flex:0 0 auto;margin-top:${fillPage?"auto":"0"}}
