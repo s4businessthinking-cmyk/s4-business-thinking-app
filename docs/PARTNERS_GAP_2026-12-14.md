@@ -77,8 +77,8 @@ it says otherwise).
 |---|---|---|
 | Partner statement (capital and profit account, running balances) | FULL | print, WhatsApp PDF |
 | Partner profile print | FULL | |
-| Excel of the statement or entries | NO | |
-| Print of a profit share (who got what for a period) | NO | on screen only |
+| Excel of the statement or entries | FULL | added, section 6 |
+| Print / Excel of a profit share (who got what for a period) | FULL | added, section 6 |
 | Funds summary / dashboard | FULL | through the ledger |
 
 ### Exit
@@ -86,7 +86,7 @@ it says otherwise).
 | Item | State | Note |
 |---|---|---|
 | Mark as left, share stops from that date | FULL | |
-| Final settlement | PARTIAL | done by hand: share the period, then "Paid to partner" and "Capital withdrawn". No settlement screen, no goodwill or revaluation |
+| Final settlement | FULL | Settlement page, section 6. No goodwill or revaluation |
 
 ## 2. Faults fixed
 
@@ -139,9 +139,39 @@ Babu's pocket, Anis drew 2,000, no sales.
 
 ## 5. Left for later
 
-- Settlement screen for a partner who leaves.
-- Excel for statement and entries; print of a profit share.
 - Capital and profit account as two Balance Sheet lines.
 - Lock a profit share with the books (today it can be saved or cancelled in a locked period).
 - Interest on capital by the day for capital added inside a period.
 - Alert text for a minus that comes from a loss.
+
+## 6. Added after the check: settlement page, Excel and prints
+
+Settlement (Partners -> Settlement): pick the partner, the leaving date and how the money is paid. The page shows
+capital, the profit account, and what is paid:
+
+1. an overdrawn profit account is taken out of the capital first (new entry kind "Overdrawn amount taken from
+   capital", no cash moves),
+2. profit still due is paid ("Paid to partner"),
+3. the capital left is returned ("Capital withdrawn").
+
+Save writes those entries with the note "Final settlement" and marks the partner as left. If the capital does not
+cover the overdrawn amount the rest is shown as still owed by the partner; it is not written off. The page warns
+when the profit of the period the leaving date falls in is not shared yet. Logic and tests:
+`partnerSettlement`, `settlementEntries` in `src/partners/partners.js`.
+
+Excel (CSV) and print: partner statement (Excel added), entries list (both), each saved profit share (both),
+settlement sheet (both). All behind the "print partners" right.
+
+Clicked on the local test shop: Anis capital 60,000, drew 2,000; Babu capital 40,000 in the bank.
+
+| Step | Shown | By hand |
+|---|---|---|
+| Settlement page, Anis | capital 60,000; overdrawn -2,000; taken from capital -2,000; capital to return 58,000; total 58,000 | 60,000 - 2,000 |
+| Save settlement | two entries, Anis marked as left, page says settled, Save disabled | |
+| Statement Anis after | capital 0, profit account 0 | |
+| Balance Sheet | cash 0, bank 40,000; Babu 40,000; balanced, agrees with P&L | 60,000 - 2,000 - 58,000 |
+| Excel: settlement, statement, entries, profit share | file content read back: headings and the same figures as on screen | |
+
+Not clicked: the four Print buttons (they use the same statement printer as the existing partner statement), the
+case where the capital does not cover the overdrawn amount (unit test only), and a settlement in a locked period.
+After a partner leaves, the shares of those who stay no longer add up to 100%; the owner sets the new shares.
