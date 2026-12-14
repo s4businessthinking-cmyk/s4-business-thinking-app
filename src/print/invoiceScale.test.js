@@ -50,3 +50,24 @@ describe("status stamp", () => {
     for (const status of ["confirmed", "paid", "partial", "", undefined]) assert.deepEqual(statusStamp(status), { html: "", css: "" });
   });
 });
+
+describe("totals stay at the bottom of every page", () => {
+  const style = { template: "pro", fontScale: 100, logo: "", headerNote: "", footerText: "" };
+  // What the invoice builders write for a page-size bill: every sheet fills its page and pins its bottom block.
+  const doc = `<html><head><style>@page{size:A4;margin:8mm}.invoice{display:flex;flex-direction:column;min-height:${fullSheetMinHeight(297, 8)}}.sheet-bot{flex:0 0 auto;margin-top:auto}</style></head><body><div class="invoice paged"><div class="shop-name">S</div><div class="sheet-bot"></div></div><div class="invoice paged"><div class="sheet-bot"></div></div></body></html>`;
+
+  it("the design CSS does not un-pin or shrink the sheets of a multi-page bill", () => {
+    const out = applyDesign(doc, "invoice", style);
+    // a multi-page sheet used to get min-height:0 and margin-top:0 here: the totals floated under the last line
+    assert.doesNotMatch(out, /\.invoice\.paged\{[^}]*min-height:0/);
+    assert.doesNotMatch(out, /\.sheet-bot\{[^}]*margin-top:0/);
+    assert.match(out, /min-height:calc\(279mm \/ var\(--s4-zoom, 1\)\)/);
+    assert.match(out, /\.sheet-bot\{flex:0 0 auto;margin-top:auto\}/);
+  });
+
+  it("each sheet still ends its page, the last one does not start an empty one", () => {
+    const out = applyDesign(doc, "invoice", style);
+    assert.match(out, /\.invoice\.paged\{page-break-after:always;break-after:page\}/);
+    assert.match(out, /\.invoice\.paged:last-of-type\{page-break-after:auto;break-after:auto\}/);
+  });
+});

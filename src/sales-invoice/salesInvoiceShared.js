@@ -498,7 +498,9 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const pageH = paperHeightMm(ds.paper);
   // Page height less the 8mm top and bottom margins and a spare, whatever the text size (print/printDesign.js).
   const sheetH = (!thermal && pageH) ? fullSheetMinHeight(pageH, 8) : null;
-  const fillPage = !thermal && !multi && !!sheetH;
+  // Every sheet of a page-size bill fills its page, the last one too, so the totals and signatures always sit at the
+  // bottom whatever the number of lines. Print Settings can switch this off; a thermal roll is never filled.
+  const fillPage = !thermal && !!sheetH && ds.fullPage !== false;
 
   const thankFooter = isSO?(isBn?"অর্ডারের জন্য ধন্যবাদ।":"Thank you for your order."):isQuote?(isBn?`এই কোটেশন ${invoice.validUntil||""} পর্যন্ত বৈধ। ধন্যবাদ।`:`This quotation is valid until ${invoice.validUntil||"—"}. Thank you.`):isDelivery?(isBn?"ডেলিভারি সম্পন্ন হলে এই চালানে স্বাক্ষর করুন।":"Please sign this challan upon delivery."):(isBn?"ব্যবসার জন্য ধন্যবাদ।":"Thank you for your business.");
 
@@ -544,7 +546,6 @@ ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
 body{font-family:'Times New Roman','Nirmala UI',serif;font-size:12px;color:#111;background:#fff;padding:16px}
 ${arP.on?ARABIC_PRINT_CSS:""}
 .invoice{max-width:210mm;margin:0 auto;border:1.5px solid ${accentBorder};background:#fff;display:flex;flex-direction:column${fillPage?`;min-height:${sheetH}`:""}}
-.invoice.paged{min-height:0}
 ${stamp.css}${stamp.css&&thermal?".s4-stamp{font-size:26px;letter-spacing:2px;border-width:2px;padding:2px 10px}":""}
 .sheet-top{flex:0 0 auto}
 .sheet-mid{flex:0 1 auto;display:flex;flex-direction:column;min-height:0}

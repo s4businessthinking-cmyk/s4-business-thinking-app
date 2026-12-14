@@ -544,15 +544,14 @@ export function shopHeaderExtras(shop, { bn = false } = {}) {
 // Applies the chosen template, logo, header note and footer text to a built-in document.
 export function applyDesign(html, kind, styleOverride) {
   const style = styleOverride || loadPrintDesign().style[kind] || STYLE_DEFAULT;
-  // Single-page invoices: pin totals/sigs to the bottom so few items still fill A4.
-  // Multi-page (.paged): do NOT pin — that created a huge empty gap / orphan footer page.
+  // The builder decides whether a sheet fills its page and pins its bottom block (totals, words, signatures): every
+  // page of a page-size bill does, a thermal roll does not. Nothing here may undo that. Multi-page sheets used to be
+  // left unpinned because a full-height sheet had no spare and spilled; fullSheetMinHeight() keeps a spare now.
   const sheetCss = `.sheet-mid{flex:0 1 auto!important;min-height:0!important}
 table.items{height:auto!important;margin:0!important}
-.invoice:not(.paged) .sheet-bot{flex:0 0 auto!important;margin-top:auto!important}
-.invoice.paged .sheet-bot{flex:0 0 auto!important;margin-top:0!important}
-.invoice.paged{min-height:0!important;page-break-after:always;break-after:page}
-.invoice.paged:last-of-type{page-break-after:auto;break-after:auto}
-@media print{.invoice.paged{min-height:0!important}}`;
+.sheet-bot{flex:0 0 auto!important}
+.invoice.paged{page-break-after:always;break-after:page}
+.invoice.paged:last-of-type{page-break-after:auto;break-after:auto}`;
   const termsCss = kind === "invoice" ? `.footer.s4-terms{text-align:left!important;white-space:normal!important;line-height:1.35!important;height:auto!important;min-height:0!important;flex:none!important;padding:6px 12px!important}
 .s4-terms-title{text-align:center;font-weight:900;margin-bottom:4px}
 .s4-term-line{display:flex;align-items:flex-start;gap:4px;margin:1px 0}
