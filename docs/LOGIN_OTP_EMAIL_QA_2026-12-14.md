@@ -4,13 +4,33 @@ Working note. Code was read, the fixes below were run on a local test shop (erp-
 SQLite file, Vite on 5174, a local SMTP sink on 2525). Production was not touched and no mail was sent through
 the production mail account.
 
-## 1. Not done yet: the real Gmail check
+## 1. The real Gmail check (production, one code, no account created)
 
-Whether a code lands in Gmail Inbox, Promotions or Spam has NOT been checked. It needs one real code sent by the
-production server to a Gmail address that has no S4 account, and the owner has not named that address yet.
-From the repository it cannot be told whether production sends through Brevo or through the VPS's own mail
-server: the `.env` in the repository has no `SMTP_*` lines and no note mentions Brevo. The headers of that one
-real mail will settle it.
+One sign-up code was requested from the production server for `s4businessthinking+otp@gmail.com` and read in the
+owner's Gmail. Production was running the code from before the fixes in section 4.
+
+| Question | Result |
+|---|---|
+| Arrived? | Yes. Gmail: "Delivered after 0 seconds"; it was in the mailbox at the first look, 19 seconds after the request |
+| Where | Inbox. Not in Spam, not in Promotions. Primary or Updates could not be told apart (the search matched both) |
+| Sent through | Brevo (received from `gx.d.sender-sib.com`, 77.32.148.24; `Feedback-ID ... Sendinblue`) |
+| From | "S4 Business Thinking" <noreply@s4businessthinking.com> |
+| SPF | PASS - for Brevo's own bounce address, not for s4businessthinking.com |
+| DKIM | PASS, domain s4businessthinking.com, selector `brevo1` |
+| DMARC | PASS (through DKIM; policy p=none) |
+| Code in the mail | 6 digits, same in the English and Bangla lines |
+
+What Brevo adds to the mail (not in our code):
+
+- an invisible open-tracking image,
+- a `List-Unsubscribe` header, as on a newsletter,
+- the text is turned into HTML; there is no plain-text part.
+
+A login code needs none of the first two. They are switched off in the Brevo account (transactional / SMTP
+settings: tracking), not in this repository.
+
+The SPF record of the domain does not list Brevo. That did not hurt here: Brevo uses its own bounce address, and
+DMARC passes on DKIM.
 
 ## 2. The mail path
 
@@ -59,7 +79,8 @@ Tests: `erp-server/test/mail-codes.test.js` (mail shape, limits, failed send, re
 
 ## 5. Not checked / left as is
 
-- Gmail Inbox / Spam, arrival time, SPF / DKIM / DMARC result in the headers (section 1).
+- The new mail (HTML + text, plain subject) has not been seen in Gmail: production still runs the old code.
+- Other mailboxes (Outlook, Yahoo) were not checked.
 - The MySQL statements for `mail_codes` were written after the `license_status` ones and have not been run against
   a MySQL server here; the tests use SQLite.
 - The PIN reset mail was checked by the server tests, not clicked in the app.
