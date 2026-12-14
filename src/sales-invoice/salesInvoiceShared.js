@@ -103,6 +103,7 @@ body{font-family:'Segoe UI',Tahoma,Arial,'Noto Sans Bengali',sans-serif;font-siz
       ${shopHeaderExtras(shop).arabic}
       <div class="shop-sub">${[shop?.area,shop?.countryName].filter(Boolean).join(", ")||""}${shop?.mobile?` · ${shop.mobile}`:""}</div>
       ${shopHeaderExtras(shop).details}
+      ${(shop?.trnNumber||shop?.vatNumber)?`<div class="shop-sub">TRN: ${shop.trnNumber||shop.vatNumber}</div>`:""}
     </div>
     <div class="hdr-right">
       <div class="title-row"><span class="rc-title">${docTitle}</span><span class="rc-no">${voucher.paymentNo}</span></div>
@@ -118,6 +119,7 @@ body{font-family:'Segoe UI',Tahoma,Arial,'Noto Sans Bengali',sans-serif;font-siz
       <div class="amount-label">${amountLabel}</div>
       <div class="amount-val">${cur} ${piFmt2(voucher.totalAmount)}</div>
     </div>
+    ${piN2(voucher.totalAmount)>0?`<div class="note-box"><b>${isBn?"কথায়":"Amount in words"}:</b> ${amountInWords(voucher.totalAmount, cur)}</div>`:""}
     ${!isCheque&&piN2(voucher.discountAmount)>0?`<div class="cheque-box">
       <div class="cheque-row"><span style="color:#b45309;font-weight:700">${isBn?"ছাড়":"Discount"}</span><span style="font-weight:700">${cur} ${piFmt2(voucher.discountAmount)}</span></div>
       <div class="cheque-row"><span style="color:#4f46e5;font-weight:700">${isReceipt?(isBn?"নেট গ্রহণ":"Net Received"):(isBn?"নেট পরিশোধ":"Net Paid")}</span><span style="font-weight:900">${cur} ${piFmt2(piN2(voucher.totalAmount)-piN2(voucher.discountAmount))}</span></div>
