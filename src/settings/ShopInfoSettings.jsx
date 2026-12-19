@@ -3,12 +3,13 @@ import { invoiceArabicMode } from "../print/arabicPrint.js";
 import React, { useEffect, useState } from "react";
 import { saveShopRecord } from "../offline/shopService";
 import { normUrl, openLink } from "../utils/openLink.js";
-import { CURRENCIES, TAX_PRESETS, UAE_EMIRATES, countryKey } from "../reports/taxDomain.js";
+import { CURRENCIES, TAX_PRESETS, UAE_EMIRATES } from "../reports/taxDomain.js";
+import { SHOP_COUNTRY_NAMES, shopCountryKey, shopCountryName } from "./shopCountry.js";
 import { getLocalAccessStatus } from "../auth/licenseService.js";
 import { entitiesTextOf, parseEntitiesText } from "./entityGroup.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const COUNTRY_NAMES = { ae: "UAE", sa: "Saudi Arabia", om: "Oman", bh: "Bahrain", qa: "Qatar", kw: "Kuwait", bd: "Bangladesh", in: "India", custom: "Other" };
+const COUNTRY_NAMES = SHOP_COUNTRY_NAMES;
 
 const fromShop = (shop) => ({
   companyName: shop.companyName || "",
@@ -16,7 +17,7 @@ const fromShop = (shop) => ({
   address: shop.address || shop.area || "",
   addressAr: shop.addressAr || "",
   invoiceArabic: invoiceArabicMode(shop),
-  country: countryKey(shop.country) || countryKey(shop.taxSettings?.country) || "ae",
+  country: shopCountryKey(shop.country) || shopCountryKey(shop.taxSettings?.country) || "ae",
   emirate: shop.emirate || "",
   mobile: shop.mobile || "",
   fax: shop.fax || "",
@@ -89,7 +90,7 @@ export default function ShopInfoSettings({ localShop, shopId, profile, user, th,
         address, addressAr: f.addressAr.trim(), invoiceArabic: f.invoiceArabic,
         // Invoices and vouchers print `area`as the shop address line.
         area: address.split("\n").join(", "),
-        country: f.country, emirate: f.emirate.trim(),
+        country: f.country, countryName: shopCountryName({ country: f.country }), emirate: f.emirate.trim(),
         mobile: f.mobile.trim(), fax: f.fax.trim(), email, website: normUrl(f.website),
         currency: f.currency, fyStartMonth: Number(f.fyStartMonth) || 1, taxApplicable: f.taxApplicable,
         trnNumber: f.trnNumber.trim(), vatNumber: f.vatNumber.trim(),         tradeLicenseNumber: f.tradeLicenseNumber.trim(),

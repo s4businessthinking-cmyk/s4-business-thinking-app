@@ -1,5 +1,6 @@
 import { offlineGetById, offlineUpsert } from "./offlineRepository";
 import { capsSavedText } from "../utils/capsSavedText.js";
+import { shopCountryName } from "../settings/shopCountry.js";
 import { SHOP_SECRETS_COLLECTION, mergeSecretsDoc, shopSecretsDocId, splitShopSecrets, stripShopSecrets } from "../shared/shopSecrets.js";
 
 export const S4_SHOP_CACHE_KEY = "s4-auth-shop-cache-v1";
@@ -56,6 +57,9 @@ export async function loadShopRecord(shopId) {
     id: shopId,
     shopId,
   };
+  // Print uses this name. Keep it aligned with Country so a leftover sign-up name cannot stay on the bill.
+  const alignedName = shopCountryName(merged);
+  if (alignedName) merged.countryName = alignedName;
 
   saveCachedShop(shopId, merged);
   return merged;
@@ -73,7 +77,7 @@ async function syncOwnerUserRecord(user, profile, shop) {
     email: profile.email || shop.email || "",
     mobile: shop.mobile || profile.mobile || "",
     country: shop.country || profile.country || "BD",
-    countryName: shop.countryName || profile.countryName || "",
+    countryName: shopCountryName(shop) || shop.countryName || profile.countryName || "",
     area: shop.area || profile.area || "",
     companyName: shop.companyName || "",
     position: profile.position || "মালিক",
@@ -98,6 +102,8 @@ export async function saveShopRecord(shopId, patch = {}, meta = {}) {
     updatedAt: now,
     ...(existing.createdAt ? {} : { createdAt: now }),
   });
+  const alignedName = shopCountryName(updated);
+  if (alignedName) updated.countryName = alignedName;
 
   if (meta.ownerUid && !updated.ownerUid) {
     updated.ownerUid = meta.ownerUid;

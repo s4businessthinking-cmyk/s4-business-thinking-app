@@ -2,6 +2,8 @@
 // cheque photocopy underneath) and the cheque handover receipt (receiver's ID
 // card and signature, for vendors who never give a receipt).
 
+import { shopAddressLine } from "../settings/shopCountry.js";
+
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const n2 = (v) => Number.parseFloat(v) || 0;
 const f2 = (v) => n2(v).toFixed(2);
@@ -104,7 +106,7 @@ td.num,th.num{text-align:right}
 `;
 
 function header(shop) {
-  const addr = [shop?.area, shop?.countryName].filter(Boolean).join(", ");
+  const addr = shopAddressLine(shop);
   return `<div class="hdr">
   <div><div class="shop">${esc(shop?.companyName || "")}</div>${addr ? `<div class="sub">${esc(addr)}</div>` : ""}</div>
   <div class="contact">${shop?.mobile ? `Phone: ${esc(shop.mobile)}<br>` : ""}${shop?.email ? esc(shop.email) : ""}</div>
