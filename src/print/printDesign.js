@@ -272,9 +272,12 @@ const LOGO_SHOP_MAX = 180000;
 function slimStyle(style = {}) {
   const out = {};
   STYLE_SHOP_KEYS.forEach((k) => { out[k] = style[k] ?? STYLE_DEFAULT[k]; });
-  if (typeof style.logo === "string" && style.logo.length && style.logo.length < LOGO_SHOP_MAX) {
-    out.logo = style.logo;
-  }
+  const logo = typeof style.logo === "string" ? style.logo : "";
+  // A removed logo is sent as "" so the copy on the shop record is cleared too: the record is merged key by key, and
+  // a missing key left the old logo there, which came back on the next sync. A logo too large for the record stays
+  // on this device only (no key, so other devices keep theirs).
+  if (!logo) out.logo = "";
+  else if (logo.length < LOGO_SHOP_MAX) out.logo = logo;
   return out;
 }
 

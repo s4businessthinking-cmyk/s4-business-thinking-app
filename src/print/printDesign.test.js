@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { applyDesign, generateStatementHTML } from "./printDesign.js";
+import { applyDesign, extractShopPrintDesign, generateStatementHTML, mergeShopPrintDesign } from "./printDesign.js";
 
 const styleBase = {
   template: "pro",
@@ -89,4 +89,29 @@ it("a custom layout page is a closed box: an element placed below it adds no pag
   const html = renderLayoutDocument(defaultLayout("voucher"), "voucher", { fields: { shopName: "S" }, items: [] }, { title: "T" });
   assert.match(html, /\.pg\{[^}]*overflow:hidden;contain:strict/);
   assert.equal((html.match(/class="pg"/g) || []).length, 1);
+});
+
+describe("logo on the shop copy of the print design", () => {
+  const LOGO = "data:image/png;base64,iVBORw0KGgo=";
+  const design = (logo) => ({ style: { invoice: { template: "pro", logo }, voucher: { template: "pro" }, statement: { template: "pro" } }, layout: {} });
+
+  it("a removed logo goes to the shop record as empty, so it is cleared there too", () => {
+    const shop = extractShopPrintDesign(design(""));
+    assert.equal(shop.style.invoice.logo, "");
+    assert.equal(shop.style.voucher.logo, "", "a document that never had one");
+  });
+
+  it("the shop copy that comes back after a removal does not bring the old logo back", () => {
+    // the server merges key by key: the old logo stays unless the patch names the key
+    const server = { style: { invoice: { ...extractShopPrintDesign(design(LOGO)).style.invoice, ...extractShopPrintDesign(design("")).style.invoice } } };
+    assert.equal(server.style.invoice.logo, "");
+    assert.equal(mergeShopPrintDesign(design(""), server).style.invoice.logo, "");
+  });
+
+  it("a logo is still sent, and one too large for the record stays on this device only", () => {
+    assert.equal(extractShopPrintDesign(design(LOGO)).style.invoice.logo, LOGO);
+    const big = `data:image/png;base64,${"A".repeat(200000)}`;
+    assert.equal("logo" in extractShopPrintDesign(design(big)).style.invoice, false);
+    assert.equal(mergeShopPrintDesign(design(big), extractShopPrintDesign(design(big))).style.invoice.logo, big);
+  });
 });
