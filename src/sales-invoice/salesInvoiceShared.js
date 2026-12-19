@@ -6,6 +6,8 @@ export { invoiceRowLimits, paginateInvoiceItems };
 import { loadPrintSettings, docSettingsFor, paperCss, paperHeightMm, printWithSettings } from "../print/printSettings.js";
 import { PI_VOUCHER_METHODS, piFmt2, piN2 } from "../shared/appShared.jsx";
 import { coverTextOf } from "../print/docPrintOptions.js";
+import { shopAddressLine } from "../settings/shopCountry.js";
+import { a4InvoiceArabicOn, a4InvoiceHTML } from "./a4InvoicePrint.js";
 
 // ─── PI: VOUCHER — PRINTABLE HTML ───────────────────────────────
 export function generatePaymentVoucherHTML(voucherIn, shopIn, lang, opts={}) {
@@ -36,7 +38,7 @@ export function generatePaymentVoucherHTML(voucherIn, shopIn, lang, opts={}) {
   if (!opts.noLayout && layout?.enabled) {
     const isRef = voucher.method==="bank_transfer"||voucher.method==="card";
     const fields = {
-      shopName:shop?.companyName||"", shopAddress:[shop?.area,shop?.countryName].filter(Boolean).join(", "), shopPhone:shop?.mobile||"",
+      shopName:shop?.companyName||"", shopAddress:shopAddressLine(shop), shopPhone:shop?.mobile||"",
       shopNameAr:shop?.companyNameAr||"",
       title:vTitle, voucherNo:voucher.paymentNo||"", date:voucher.paymentDate||"", partyName:voucher.vendorName||"", method:methodLabel||"",
       amount:piFmt2(voucher.totalAmount), amountWords:amountInWords(voucher.totalAmount, cur),
@@ -101,7 +103,7 @@ body{font-family:'Segoe UI',Tahoma,Arial,'Noto Sans Bengali',sans-serif;font-siz
       <div class="shop-name">${shop?.companyName||"Shop"}</div>
       ${shopHeaderExtras(shop, { bn: isBn }).entityGroup}
       ${shopHeaderExtras(shop).arabic}
-      <div class="shop-sub">${[shop?.area,shop?.countryName].filter(Boolean).join(", ")||""}${shop?.mobile?` · ${shop.mobile}`:""}</div>
+      <div class="shop-sub">${shopAddressLine(shop)}${shop?.mobile?` · ${shop.mobile}`:""}</div>
       ${shopHeaderExtras(shop).details}
       ${(shop?.trnNumber||shop?.vatNumber)?`<div class="shop-sub">TRN: ${shop.trnNumber||shop.vatNumber}</div>`:""}
     </div>
@@ -367,7 +369,7 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
     const vatSummaryText = (vatSummaryHTML.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] || "")
       .replace(/<tr>/g, "").replace(/<\/tr>/g, "\n").replace(/<[^>]+>/g, " ").replace(/[ \t]+/g, " ").trim();
     const fields = {
-      shopName:shop?.companyName||"", shopAddress:[shop?.area,shop?.countryName].filter(Boolean).join(", "), shopPhone:shop?.mobile||"",
+      shopName:shop?.companyName||"", shopAddress:shopAddressLine(shop), shopPhone:shop?.mobile||"",
       shopNameAr:shop?.companyNameAr||"", shopLicense:"", shopEmail:shop?.email||"",
       shopFax:shop?.fax||"", shopWebsite:shop?.website||"", shopVat:isTax?(shop?.vatNumber||""):"",
       shopTrn:isTax?(shop?.trnNumber||shop?.vatNumber||""):"", headerNote:design.style?.invoice?.headerNote||"",
@@ -410,6 +412,20 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
     return renderLayoutDocument(layoutForPrint(layout, { hideVatDiscCols: hideVatCols }), "invoice", { fields, items, logo:design.style.invoice?.logo }, { copies:ds.copies, title:`${title} - ${invoice.invoiceNo}`, bn:isBn,
       // Options: the bill number as a barcode, on a custom layout too
       barcodeSvg: shopOptionsOf(shop).printBillBarcode && invoice.invoiceNo ? code128SvgMarkup(String(invoice.invoiceNo), { moduleWidth: 1, height: 24, fontSize: 0 }) : "" });
+  }
+
+  // Tax and retail bills on A4-height paper print the A4 invoice (a4InvoicePrint.js); thermal rolls, smaller paper,
+  // quotations, sales orders and delivery notes keep the print below.
+  const a4PageH = paperHeightMm(ds.paper);
+  if (!isQuote && !isDelivery && (invType === "tax" || invType === "regular") && a4PageH >= 279) {
+    const style = opts.style || design.style.invoice;
+    const arMode = isBn ? "en" : invoiceArabicMode(shop);
+    return withPrintCopies(a4InvoiceHTML({
+      invoice, shop, ps, ds, bn:isBn, tax:effectiveTax, arMode, arabic:a4InvoiceArabicOn(shop, arMode, isBn),
+      showCode, colorPrint, style, cur, totals:{ sub, lineDisc, billDisc, vat, adjustment, roundOff, loyaltyRedeem, grand },
+      payLabel, timeText, userName:userNameHTML, showNote, customerBalance:opts.customerBalance, fxNote,
+      pageHeightMm:a4PageH, calcLine:siCalcLine, fmt:siFmt2,
+    }).html, ds.copies);
   }
 
   // Ledger look: thin black box, no cards / gradients. Color print only tints the header line.
@@ -506,7 +522,7 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
 
   const thankFooter = isSO?(isBn?"অর্ডারের জন্য ধন্যবাদ।":"Thank you for your order."):isQuote?(isBn?`এই কোটেশন ${invoice.validUntil||""} পর্যন্ত বৈধ। ধন্যবাদ।`:`This quotation is valid until ${invoice.validUntil||"—"}. Thank you.`):isDelivery?(isBn?"ডেলিভারি সম্পন্ন হলে এই চালানে স্বাক্ষর করুন।":"Please sign this challan upon delivery."):(isBn?"ব্যবসার জন্য ধন্যবাদ।":"Thank you for your business.");
 
-  const hdrHTML = (pageNo, pageCount) => `<div class="sheet-top"><div class="hdr"><div class="shop-block"><div class="shop-name">${shop?.companyName||"Shop"}</div>${shopHeaderExtras(shop, { bn: isBn }).entityGroup}${shopHeaderExtras(shop).arabic}<div class="shop-sub">${[shop?.area,shop?.countryName].filter(Boolean).join(", ")||""}</div>${arP.on&&shop?.addressAr?`<div class="shop-sub shop-ar" dir="rtl" lang="ar">${shop.addressAr}</div>`:""}${shop?.mobile?`<div class="shop-sub">${shop.mobile}</div>`:""}${shopHeaderExtras(shop).details} ${isTax&&shop?.trnNumber?`<div class="shop-sub" style="font-weight:800;margin-top:3px">TRN: ${shop.trnNumber}${arP.on?` <span class="ar" dir="rtl" lang="ar">${"الرقم الضريبي"}</span>`:""}</div>`:""} ${isTax&&shop?.vatNumber?`<div class="shop-sub" style="font-weight:700">VAT: ${shop.vatNumber}</div>`:""}</div><div><div class="inv-title">${titleHtml}</div><div class="inv-no" style="font-size:14px;font-weight:800">${invoice.invoiceNo}</div><div class="inv-no">${invoice.invoiceDate}${timeText?`  ${timeText}`:""}</div>${userNameHTML?`<div class="inv-no">${userNameHTML}</div>`:""}${pageCount>1?`<div class="inv-no">${isBn?"পৃষ্ঠা":A("Page","page")} ${pageNo}/${pageCount}</div>`:""}</div></div>
+  const hdrHTML = (pageNo, pageCount) => `<div class="sheet-top"><div class="hdr"><div class="shop-block"><div class="shop-name">${shop?.companyName||"Shop"}</div>${shopHeaderExtras(shop, { bn: isBn }).entityGroup}${shopHeaderExtras(shop).arabic}<div class="shop-sub">${shopAddressLine(shop)}</div>${arP.on&&shop?.addressAr?`<div class="shop-sub shop-ar" dir="rtl" lang="ar">${shop.addressAr}</div>`:""}${shop?.mobile?`<div class="shop-sub">${shop.mobile}</div>`:""}${shopHeaderExtras(shop).details} ${isTax&&shop?.trnNumber?`<div class="shop-sub" style="font-weight:800;margin-top:3px">TRN: ${shop.trnNumber}${arP.on?` <span class="ar" dir="rtl" lang="ar">${"الرقم الضريبي"}</span>`:""}</div>`:""} ${isTax&&shop?.vatNumber?`<div class="shop-sub" style="font-weight:700">VAT: ${shop.vatNumber}</div>`:""}</div><div><div class="inv-title">${titleHtml}</div><div class="inv-no" style="font-size:14px;font-weight:800">${invoice.invoiceNo}</div><div class="inv-no">${invoice.invoiceDate}${timeText?`  ${timeText}`:""}</div>${userNameHTML?`<div class="inv-no">${userNameHTML}</div>`:""}${pageCount>1?`<div class="inv-no">${isBn?"পৃষ্ঠা":A("Page","page")} ${pageNo}/${pageCount}</div>`:""}</div></div>
 <div class="body">${billBarcodeHTML}<div class="info-grid">${custHTML}${payInfoHTML}</div></div></div>`;
 
   const continuedBot = (pageNo, pageCount) => `<div class="sheet-bot"><div class="body">
@@ -609,8 +625,12 @@ ${(ds.preprinted||dx?.hideCompany)?`.hdr .shop-block{visibility:hidden}.hdr{min-
 </div>
 ${sheets}
 </body></html>`;
-  const doc = applyDesign(rawDoc, "invoice", opts.style || design.style.invoice);
-  const copies = Math.max(1, Math.min(10, parseInt(ds.copies, 10) || 1));
+  return withPrintCopies(applyDesign(rawDoc, "invoice", opts.style || design.style.invoice), ds.copies);
+}
+
+// Print Settings copies (1-10): the sheets repeated, each copy on a new page.
+function withPrintCopies(doc, copiesSetting) {
+  const copies = Math.max(1, Math.min(10, parseInt(copiesSetting, 10) || 1));
   if (copies === 1) return doc;
   const start = doc.indexOf('<div class="invoice');
   const end = doc.lastIndexOf("</body>");

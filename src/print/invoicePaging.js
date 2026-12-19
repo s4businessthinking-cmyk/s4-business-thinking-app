@@ -140,3 +140,73 @@ export function invoiceRowFillHtml(fill, columns) {
 }
 
 export const INVOICE_ROW_FILL_CSS = "table.items tbody td{padding-top:calc(3px + var(--s4-row-pad,0mm));padding-bottom:calc(3px + var(--s4-row-pad,0mm));font-size:var(--s4-row-font,11px)}table.items tr.s4-fill td{padding:0}";
+
+// ─── Built-in A4 sales invoice (sales-invoice/a4InvoicePrint.js) ───
+// The owner's reference sheet: 20 ruled item rows on every page, the totals block under the rows of the last page.
+export const A4_INVOICE_ROWS = 20;
+// One plain item row of that sheet, in mm at 100% text.
+export const A4_ROW_MM = 6;
+// Page margins of that layout (top 10, bottom 8) and a spare, so rounding never moves the sheet onto another page.
+export const A4_PAGE_LOSS_MM = 20;
+
+/**
+ * What one sheet of the A4 invoice holds. Heights in mm at 100% text: everyMm on every sheet (header, title, boxes,
+ * column heads, foot), lastMm under the rows of the last sheet (words, narration, terms and totals, signatures),
+ * contMm under the rows of a continued sheet.
+ * -> lastMax / contMax: lines on the sheet (20 as on the reference, fewer where the paper runs out), lastRoom /
+ * contRoom: the paper for the rows, in plain rows (a line that wraps or has notes is more than one).
+ */
+export function a4InvoiceRowLimits({ fontScale = 100, pageHeightMm = 297, everyMm = 0, lastMm = 0, contMm = 0 } = {}) {
+  const sheet = ((Number(pageHeightMm) || 297) - A4_PAGE_LOSS_MM) / (clampFontScale(fontScale) / 100);
+  const every = Math.max(0, Number(everyMm) || 0);
+  const room = (mm) => Math.max(1, (sheet - every - Math.max(0, Number(mm) || 0)) / A4_ROW_MM);
+  const lastRoom = room(lastMm);
+  const contRoom = room(contMm);
+  const lines = (r) => Math.max(1, Math.min(A4_INVOICE_ROWS, Math.floor(r)));
+  return { lastMax: lines(lastRoom), contMax: lines(contRoom), lastRoom, contRoom };
+}
+
+// About 41 characters of 11 px type go on one line of the description column at its narrowest (31% of the table);
+// 36 leaves room for wide letters.
+const A4_CHARS_AT_NARROWEST = 36;
+const A4_NARROWEST_SHARE = 31;
+
+/**
+ * Height of one item of the A4 invoice in rows: a description that wraps (the Arabic name follows the English one on
+ * the same line) and the notes under it (specification, delivery note, MRP, discount) each add part of a row.
+ * descShare: the description column's share of the table width in percent; fontScale: the Print Design text size.
+ */
+export function a4InvoiceLineUnits(item, { descShare = A4_NARROWEST_SHARE, notes = 0, arabic = false, fontScale = 100 } = {}) {
+  // larger text: the same page width holds fewer characters
+  const perLine = A4_CHARS_AT_NARROWEST * Math.max(1, Number(descShare) || A4_NARROWEST_SHARE) / A4_NARROWEST_SHARE / (clampFontScale(fontScale) / 100);
+  const ar = arabic ? String(item?.nameAr || "").trim() : "";
+  const lines = Math.max(1, Math.ceil((String(item?.name || "").length + (ar ? ar.length + 2 : 0)) / perLine));
+  return 1 + (lines - 1) * 0.65 + Math.max(0, Number(notes) || 0) * 0.55;
+}
+
+/**
+ * Pages of the A4 invoice as [start, end) index ranges, from each line's height in plain rows (a4InvoiceLineUnits)
+ * and the sheet limits (a4InvoiceRowLimits): a page takes lines while both the count and the paper allow. A bill that
+ * fits is one page; the last page always keeps at least one line. Unlike paginateInvoiceItems there is no "short bill
+ * stays on one page" rule: this sheet has no stretch to absorb it.
+ */
+export function paginateA4Invoice(units, { lastMax = A4_INVOICE_ROWS, contMax = A4_INVOICE_ROWS, lastRoom = lastMax, contRoom = contMax } = {}) {
+  const u = (Array.isArray(units) ? units : []).map((x) => Math.max(1, Number(x) || 1));
+  const fits = (from, to, max, room) => to - from <= max && u.slice(from, to).reduce((s, x) => s + x, 0) <= room + 1e-9;
+  const pages = [];
+  let i = 0;
+  while (i < u.length) {
+    if (fits(i, u.length, lastMax, lastRoom) || i === u.length - 1) break;
+    let j = i + 1;
+    while (j < u.length - 1 && fits(i, j + 1, contMax, contRoom)) j += 1;
+    pages.push([i, j]);
+    i = j;
+  }
+  pages.push([i, u.length]);
+  return pages;
+}
+
+/** Empty ruled rows under a sheet's lines: up to its line count, as far as the paper goes. */
+export function a4InvoiceBlankRows(usedUnits, lines, max, room) {
+  return Math.max(0, Math.min(max - lines, Math.floor(room - (Number(usedUnits) || 0) + 1e-9)));
+}

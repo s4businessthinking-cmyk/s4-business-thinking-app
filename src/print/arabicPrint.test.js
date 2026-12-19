@@ -43,10 +43,11 @@ test("mode: a UAE shop with an Arabic name prints both unless the owner chose ot
   assert.equal(arabicLabels("ar").name("Brake Pad", ""), "Brake Pad", "no Arabic name: the English one stays");
 });
 
-test("tax invoice in English + Arabic: header, TRN, VAT labels and item names", () => {
+test("tax invoice in English + Arabic: Arabic title and shop block as on the A4 design, Arabic names", () => {
   const h = html(shop);
-  [INVOICE_AR.taxInvoice, INVOICE_AR.billTo, INVOICE_AR.trn, INVOICE_AR.qty, INVOICE_AR.unitPrice, INVOICE_AR.vatPerc, INVOICE_AR.grandTotalIncl, INVOICE_AR.subtotalExcl]
-    .forEach((a) => assert.ok(h.includes(a), a));
+  [INVOICE_AR.taxInvoice, INVOICE_AR.trn].forEach((a) => assert.ok(h.includes(a), a));
+  // the A4 design keeps the box and column headings in English
+  [INVOICE_AR.billTo, INVOICE_AR.qty, INVOICE_AR.grandTotalIncl].forEach((a) => assert.ok(!h.includes(a), a));
   assert.ok(h.includes("TAX INVOICE"));
   assert.ok(h.includes("قطع غيار الخليج") && h.includes("مصفح، أبوظبي"), "shop Arabic name and address");
   assert.ok(h.includes("Brake Pad") && h.includes("فحمات فرامل"), "item in both languages");

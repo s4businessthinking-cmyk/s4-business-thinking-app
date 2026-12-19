@@ -22,6 +22,10 @@ export const INVOICE_AR = {
   grandTotalIncl: "الإجمالي (شامل الضريبة)", grandTotal: "الإجمالي", totalAmount: "إجمالي المبلغ", paid: "المدفوع", balanceDue: "الرصيد المستحق",
   amountInWords: "المبلغ بالكلمات", vatSummary: "ملخص الضريبة", taxable: "المبلغ الخاضع للضريبة",
   authorizedSignature: "التوقيع المعتمد", customerSignature: "توقيع العميل", page: "صفحة",
+  // A4 invoice (sales-invoice/a4InvoicePrint.js)
+  phone: "هاتف", customerName: "اسم العميل", invoiceDetails: "تفاصيل الفاتورة", invoiceNo: "رقم الفاتورة", invoiceDate: "تاريخ الفاتورة",
+  paymentTerms: "شروط الدفع", vehicleLpo: "المركبة / أمر الشراء", partNo: "رقم القطعة", brand: "العلامة التجارية", unit: "الوحدة",
+  narration: "ملاحظات", terms: "الشروط والأحكام", receivedBy: "المستلم (الاسم والتوقيع)", customerStamp: "ختم العميل",
 };
 
 /** The mode a shop prints with. */
