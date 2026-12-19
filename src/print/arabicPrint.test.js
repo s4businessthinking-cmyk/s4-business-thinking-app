@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { INVOICE_AR, arabicLabels, invoiceArabicMode } from "./arabicPrint.js";
+import { INVOICE_AR, arabicLabels, invoiceArabicMode, shopArabicNameHtml } from "./arabicPrint.js";
 import { capsSavedText } from "../utils/capsSavedText.js";
 import { valuationMethodOf } from "../reports/stockValuation.js";
 import { normalizeGroups } from "../ledger/coaGroups.js";
@@ -24,7 +24,7 @@ await build({
 const { generateSalesInvoiceHTML } = await import(pathToFileURL(outFile).href);
 test.after(() => rmSync(outDir, { recursive: true, force: true }));
 
-const shop = { companyName: "Gulf Parts", companyNameAr: "قطع غيار الخليج", addressAr: "مصفح، أبوظبي", country: "AE", trnNumber: "100000000000003", area: "Mussafah" };
+const shop = { companyName: "Gulf Parts", companyNameAr: "قطع غيار الخليج", addressAr: "مصفح، أبوظبي", country: "AE", trnNumber: "100000000000003", area: "Mussafah", mobile: "+971 2 555 0101" };
 const bill = {
   invoiceNo: "SI-0001", invoiceType: "tax", invoiceDate: "2026-11-20", customerName: "Al Noor", customerNameAr: "النور", customerTrn: "100000000000011", paymentMethod: "cash",
   items: [{ productId: "p1", name: "Brake Pad", nameAr: "فحمات فرامل", qty: 2, unit: "Pcs", unitPrice: 50, discountPerc: 0, discountFlat: 0, vatPerc: 5 }],
@@ -41,38 +41,57 @@ test("mode: a UAE shop with an Arabic name prints both unless the owner chose ot
   assert.equal(arabicLabels("both", true).on, false, "a Bangla print never mixes in Arabic");
   assert.equal(arabicLabels("both").label("Qty", "qty"), `Qty<span class="ar-sub" dir="rtl" lang="ar">${INVOICE_AR.qty}</span>`);
   assert.equal(arabicLabels("ar").name("Brake Pad", ""), "Brake Pad", "no Arabic name: the English one stays");
+  assert.equal(shopArabicNameHtml(shop), "قطع غيار الخليج");
+  assert.equal(shopArabicNameHtml({ ...shop, invoiceArabic: "en" }), "");
+  assert.equal(shopArabicNameHtml({ ...shop, invoiceArabic: "both", companyNameAr: "Gulf Parts", companyName: "Gulf Parts" }), "جولف بارتس", "English in Arabic Company Name prints in Arabic");
+  assert.equal(shopArabicNameHtml(shop, true), "");
 });
 
-test("tax invoice in English + Arabic: Arabic title and shop block as on the A4 design, Arabic names", () => {
+test("English shop name and address print in Arabic on the A4 header", () => {
+  const h = html({
+    companyName: "GOLDEN LINK AUTO SPARE PARTS LLC",
+    companyNameAr: "GOLDEN LINK AUTO SPARE PARTS LLC",
+    addressAr: "MUSAFFAH M33 ABU DHABI UAE",
+    area: "MUSAFFAH M33 ABU DHABI UAE",
+    country: "AE", invoiceArabic: "both", trnNumber: "100490058300003", mobile: "0506438545",
+  });
+  assert.ok(h.includes("جولدن لينك لقطع غيار السيارات ذ.م.م"), "English company name becomes Arabic");
+  assert.ok(h.includes("مصفح M٣٣ أبوظبي الإمارات"), "English address becomes Arabic and the plot number uses Arabic digits");
+  assert.ok(h.includes("٠٥٠٦٤٣٨٥٤٥") && h.includes("١٠٠٤٩٠٠٥٨٣٠٠٠٠٣"), "Arabic header phone and TRN use Arabic digits");
+  assert.ok(h.includes("GOLDEN LINK AUTO SPARE PARTS LLC") && h.includes("0506438545") && h.includes("100490058300003"), "the English header keeps western digits");
+  assert.ok(h.includes(INVOICE_AR.phone) && h.includes(INVOICE_AR.trn));
+  assert.ok(h.includes("TAX INVOICE") && h.includes("Brake Pad") && h.includes("Al Noor"));
+  assert.ok(!h.includes(INVOICE_AR.taxInvoice) && !h.includes("فحمات فرامل") && !h.includes("النور"));
+});
+
+test("tax invoice prints the Arabic shop header; title, customer and items stay English", () => {
   const h = html(shop);
-  [INVOICE_AR.taxInvoice, INVOICE_AR.trn].forEach((a) => assert.ok(h.includes(a), a));
-  // the A4 design keeps the box and column headings in English
-  [INVOICE_AR.billTo, INVOICE_AR.qty, INVOICE_AR.grandTotalIncl].forEach((a) => assert.ok(!h.includes(a), a));
-  assert.ok(h.includes("TAX INVOICE"));
-  assert.ok(h.includes("قطع غيار الخليج") && h.includes("مصفح، أبوظبي"), "shop Arabic name and address");
-  assert.ok(h.includes("Brake Pad") && h.includes("فحمات فرامل"), "item in both languages");
-  assert.ok(h.includes("Al Noor") && h.includes("النور"), "customer in both languages");
-  assert.ok(h.includes('dir="rtl"') && h.includes(".ar-sub"), "Arabic laid out right to left with its style");
+  assert.ok(h.includes("قطع غيار الخليج"), "shop Arabic name");
+  assert.ok(h.includes("مصفح، أبوظبي") && h.includes(INVOICE_AR.trn) && h.includes(INVOICE_AR.phone), "Arabic address, phone and TRN");
+  assert.ok(h.includes("TAX INVOICE") && h.includes("Brake Pad") && h.includes("Al Noor"));
+  [INVOICE_AR.taxInvoice, INVOICE_AR.billTo, INVOICE_AR.qty, "فحمات فرامل", "النور"].forEach((a) => assert.ok(!h.includes(a), a));
   assert.ok(h.includes("105.00"), "amounts as before");
 });
 
-test("Arabic mode: Arabic headings and names", () => {
+test("Arabic mode still prints the Arabic shop header and English body", () => {
   const h = html({ ...shop, invoiceArabic: "ar" });
-  assert.ok(h.includes(INVOICE_AR.taxInvoice) && h.includes("فحمات فرامل"));
-  assert.ok(!h.includes(">Qty<"), "the English column heading is replaced");
+  assert.ok(h.includes("قطع غيار الخليج") && h.includes(INVOICE_AR.trn) && h.includes("TAX INVOICE") && h.includes("Qty"));
+  assert.ok(!h.includes(INVOICE_AR.taxInvoice) && !h.includes("فحمات فرامل"));
 });
 
 test("English only: no Arabic blocks, no right-to-left style", () => {
   const h = html({ ...shop, invoiceArabic: "en" });
-  assert.ok(!h.includes(INVOICE_AR.taxInvoice) && !h.includes("فحمات فرامل") && !h.includes(".ar-sub"));
+  assert.ok(!h.includes(INVOICE_AR.taxInvoice) && !h.includes("فحمات فرامل") && !h.includes("قطع غيار الخليج") && !h.includes(".ar-sub"));
   assert.ok(h.includes("TAX INVOICE") && h.includes("Brake Pad") && h.includes("105.00"));
   const delivery = html({ ...shop, invoiceArabic: "en" }, { ...bill, invoiceType: "delivery" });
-  assert.ok(!delivery.includes('class="ar'), "delivery note too");
+  assert.ok(!delivery.includes("قطع غيار الخليج") && !delivery.includes('class="ar'), "delivery note too");
 });
 
-test("quotation and delivery note print their Arabic titles", () => {
-  assert.ok(html(shop, { ...bill, docKind: "quotation", invoiceType: "regular" }).includes(INVOICE_AR.quotation));
-  assert.ok(html(shop, { ...bill, invoiceType: "delivery" }).includes(INVOICE_AR.deliveryNote));
+test("quotation and delivery note keep English titles and the shop Arabic name", () => {
+  const quote = html(shop, { ...bill, docKind: "quotation", invoiceType: "regular" });
+  const delivery = html(shop, { ...bill, invoiceType: "delivery" });
+  assert.ok(quote.includes("قطع غيار الخليج") && !quote.includes(INVOICE_AR.quotation));
+  assert.ok(delivery.includes("قطع غيار الخليج") && !delivery.includes(INVOICE_AR.deliveryNote));
 });
 
 test("system words are no longer capitalised on save, and old capitalised values still read", () => {
@@ -104,4 +123,9 @@ test("print options: barcode of the bill number, specification / DN number / MRP
   assert.match(on, />DN: DN-0004<\/div>/);
   assert.match(on, />MRP: 60\.00<\/div>/);
   assert.doesNotMatch(html({ ...en, shopOptions: { printMrpOnBill: true } }, inv), /Thread|DN: DN|bill-barcode/);
+});
+
+test("an Arabic company name with & prints once escaped, not as &amp;amp;", () => {
+  const h = html({ ...shop, companyNameAr: "قطع & غيار" }, { ...bill, docKind: "quotation", invoiceType: "regular" });
+  assert.ok(h.includes("قطع &amp; غيار") && !h.includes("&amp;amp;"));
 });

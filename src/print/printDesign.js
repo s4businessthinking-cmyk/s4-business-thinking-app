@@ -1,6 +1,7 @@
 // Print design: ready-made templates (style) + a free-position layout designer (custom / pre-printed paper).
 // Stored per device next to the print settings.
 import { entityGroupPrintHtml } from "../settings/entityGroup.js";
+import { shopArabicNameHtml } from "./arabicPrint.js";
 
 const KEY = "s4-print-design-v1";
 
@@ -536,8 +537,10 @@ ${logoPrintClearCss}
 
 // Extra shop header lines from Shop Info for the built-in invoice/voucher documents.
 export function shopHeaderExtras(shop, { bn = false } = {}) {
+  const arabicName = shopArabicNameHtml(shop, bn);
   return {
-    arabic: shop?.companyNameAr ? `<div class="shop-sub" dir="rtl" style="font-size:14px;font-weight:800">${esc(shop.companyNameAr)}</div>` : "",
+    // shopArabicNameHtml() returns escaped text already
+    arabic: arabicName ? `<div class="shop-sub" dir="rtl" style="font-size:14px;font-weight:800">${arabicName}</div>` : "",
     entityGroup: entityGroupPrintHtml(shop, esc, bn),
     details: [shop?.fax ? `Fax: ${esc(shop.fax)}` : "", shop?.email ? esc(shop.email) : ""]
       .filter(Boolean).map((x) => `<div class="shop-sub">${x}</div>`).join(""),

@@ -165,10 +165,10 @@ export default function ShopInfoSettings({ localShop, shopId, profile, user, th,
       {field(L("আরবি নাম (Arabic Company Name)", "Arabic Company Name"), text("companyNameAr", { dir: "rtl", placeholder: "اسم الشركة" }))}
       {field(L("বিল প্রিন্টের ভাষা (ইনভয়েস / কোটেশন / ডেলিভারি)", "Bill print language (invoice / quotation / delivery)"), (
         <select style={inp} {...dis} value={f.invoiceArabic} onChange={(e) => set("invoiceArabic", e.target.value)}
-          title={L("আরবি নাম থাকলে পণ্য, কাস্টমার আর দোকানের আরবি নামও প্রিন্ট হয়", "Arabic names of items, customers and the shop print too where they are filled in")}>
+          title={L("ইংরেজিতে লিখলে বিলের ডান পাশে নাম ও ঠিকানা আরবিতে ছাপা হয়। আরবি হরফ সেভ থাকলে সেটাই ছাপা হয়", "English typed here prints in Arabic on the right of the bill. Arabic letters already saved are printed as saved")}>
           <option value="en">{L("শুধু ইংরেজি", "English only")}</option>
-          <option value="both">{L("ইংরেজি + আরবি", "English + Arabic")}</option>
-          <option value="ar">{L("আরবি", "Arabic")}</option>
+          <option value="both">{L("ইংরেজি + আরবি নাম", "English + Arabic name")}</option>
+          <option value="ar">{L("আরবি নামসহ", "With Arabic name")}</option>
         </select>
       ))}
       <div style={{ display: "flex", flexDirection: "column" }}>
@@ -250,8 +250,8 @@ export default function ShopInfoSettings({ localShop, shopId, profile, user, th,
         {right}
       </div>
       <div style={{ fontSize: 11, color: th.txtMuted, marginTop: 10, lineHeight: 1.5 }}>
-        {L("হিসাবের বছর = আপনার ব্যবসার হিসাব কোন মাস থেকে কোন মাস (Corporate Tax ও বছরের লাভের জন্য) — সফটওয়্যারের লাইসেন্সের সাথে এর কোনো সম্পর্ক নেই। দেশ, মুদ্রা, হিসাবের বছর আর ট্যাক্স প্রযোজ্য  ট্যাক্স / VAT পাতাও ব্যবহার করে। আরবি নাম, ঠিকানা আর লাইসেন্স নং ইনভয়েস প্রিন্টে দেখাবে।",
-          "Financial year = the months your business accounts cover (for Corporate Tax and yearly profit) — it has nothing to do with the software license. Country, currency, financial year and tax applicable are also used by the  Tax / VAT page. Arabic name, address and license no. show on printed invoices.")}
+        {L("হিসাবের বছর = আপনার ব্যবসার হিসাব কোন মাস থেকে কোন মাস (Corporate Tax ও বছরের লাভের জন্য) — সফটওয়্যারের লাইসেন্সের সাথে এর কোনো সম্পর্ক নেই। দেশ, মুদ্রা, হিসাবের বছর আর ট্যাক্স প্রযোজ্য  ট্যাক্স / VAT পাতাও ব্যবহার করে। আরবি নাম ও ঠিকানা খালি থাকলে, বা ইংরেজিতে লেখা থাকলে, ইনভয়েসের ডান পাশে আরবিতে ছাপা হয়। লাইসেন্স নং ইনভয়েস প্রিন্টে দেখাবে।",
+          "Financial year = the months your business accounts cover (for Corporate Tax and yearly profit) — it has nothing to do with the software license. Country, currency, financial year and tax applicable are also used by the  Tax / VAT page. An empty or English Arabic name and address print in Arabic on the right of the invoice. License no. shows on printed invoices.")}
       </div>
       {licenseLine && <div style={{ fontSize: 12, fontWeight: 700, color: licenseLine.color, marginTop: 8 }}>{licenseLine.text}</div>}
       <IndustryPresetPanel localShop={localShop} shopId={shopId} user={user} profile={profile} th={th} lang={lang} toast={toast} onShopUpdated={onShopUpdated} readOnly={readOnly} />

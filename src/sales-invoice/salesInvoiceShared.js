@@ -1,5 +1,5 @@
 import { saleAsTyped, saleFxNote } from "./siForex.js";
-import { ARABIC_PRINT_CSS, arabicLabels, invoiceArabicMode } from "../print/arabicPrint.js";
+import { ARABIC_PRINT_CSS, arabicLabels } from "../print/arabicPrint.js";
 import { fullSheetMinHeight, statusStamp, loadPrintDesign, layoutAppliesTo, layoutForPrint, amountInWords, renderLayoutDocument, shopHeaderExtras, applyDesign } from "../print/printDesign.js";
 import { invoiceRowLimits, paginateInvoiceItems, invoiceLineUnits, invoiceRowFill, invoiceRowFillHtml, invoiceRowTypeLimit, INVOICE_ROW_FILL_CSS } from "../print/invoicePaging.js";
 export { invoiceRowLimits, paginateInvoiceItems };
@@ -262,8 +262,8 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const ds         = docSettingsFor(ps, invoice);
   const lang       = ds.language==="en"||ds.language==="bn" ? ds.language : appLang;
   const isBn       = lang==="bn";
-  // Arabic headings / names on the print (print/arabicPrint.js): the shop's choice, never on a Bangla print
-  const arP        = arabicLabels(invoiceArabicMode(shop), isBn);
+  // Body labels and names stay in the print language. The Arabic company name is the header line only.
+  const arP        = arabicLabels("en", isBn);
   const A          = arP.label;
   const invType    = invoice.invoiceType||"regular";
   const isTax      = invType==="tax";
@@ -419,7 +419,7 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
   const a4PageH = paperHeightMm(ds.paper);
   if (!isQuote && !isDelivery && (invType === "tax" || invType === "regular") && a4PageH >= 279) {
     const style = opts.style || design.style.invoice;
-    const arMode = isBn ? "en" : invoiceArabicMode(shop);
+    const arMode = isBn ? "en" : (String(shop?.invoiceArabic || "").toLowerCase() === "en" ? "en" : "both");
     return withPrintCopies(a4InvoiceHTML({
       invoice, shop, ps, ds, bn:isBn, tax:effectiveTax, arMode, arabic:a4InvoiceArabicOn(shop, arMode, isBn),
       showCode, colorPrint, style, cur, totals:{ sub, lineDisc, billDisc, vat, adjustment, roundOff, loyaltyRedeem, grand },
@@ -522,7 +522,7 @@ export function buildSalesInvoiceHTML(savedInvoice, shop, appLang, showCode, col
 
   const thankFooter = isSO?(isBn?"অর্ডারের জন্য ধন্যবাদ।":"Thank you for your order."):isQuote?(isBn?`এই কোটেশন ${invoice.validUntil||""} পর্যন্ত বৈধ। ধন্যবাদ।`:`This quotation is valid until ${invoice.validUntil||"—"}. Thank you.`):isDelivery?(isBn?"ডেলিভারি সম্পন্ন হলে এই চালানে স্বাক্ষর করুন।":"Please sign this challan upon delivery."):(isBn?"ব্যবসার জন্য ধন্যবাদ।":"Thank you for your business.");
 
-  const hdrHTML = (pageNo, pageCount) => `<div class="sheet-top"><div class="hdr"><div class="shop-block"><div class="shop-name">${shop?.companyName||"Shop"}</div>${shopHeaderExtras(shop, { bn: isBn }).entityGroup}${shopHeaderExtras(shop).arabic}<div class="shop-sub">${shopAddressLine(shop)}</div>${arP.on&&shop?.addressAr?`<div class="shop-sub shop-ar" dir="rtl" lang="ar">${shop.addressAr}</div>`:""}${shop?.mobile?`<div class="shop-sub">${shop.mobile}</div>`:""}${shopHeaderExtras(shop).details} ${isTax&&shop?.trnNumber?`<div class="shop-sub" style="font-weight:800;margin-top:3px">TRN: ${shop.trnNumber}${arP.on?` <span class="ar" dir="rtl" lang="ar">${"الرقم الضريبي"}</span>`:""}</div>`:""} ${isTax&&shop?.vatNumber?`<div class="shop-sub" style="font-weight:700">VAT: ${shop.vatNumber}</div>`:""}</div><div><div class="inv-title">${titleHtml}</div><div class="inv-no" style="font-size:14px;font-weight:800">${invoice.invoiceNo}</div><div class="inv-no">${invoice.invoiceDate}${timeText?`  ${timeText}`:""}</div>${userNameHTML?`<div class="inv-no">${userNameHTML}</div>`:""}${pageCount>1?`<div class="inv-no">${isBn?"পৃষ্ঠা":A("Page","page")} ${pageNo}/${pageCount}</div>`:""}</div></div>
+  const hdrHTML = (pageNo, pageCount) => `<div class="sheet-top"><div class="hdr"><div class="shop-block"><div class="shop-name">${shop?.companyName||"Shop"}</div>${shopHeaderExtras(shop, { bn: isBn }).entityGroup}${shopHeaderExtras(shop, { bn: isBn }).arabic}<div class="shop-sub">${shopAddressLine(shop)}</div>${shop?.mobile?`<div class="shop-sub">${shop.mobile}</div>`:""}${shopHeaderExtras(shop).details} ${isTax&&shop?.trnNumber?`<div class="shop-sub" style="font-weight:800;margin-top:3px">TRN: ${shop.trnNumber}</div>`:""} ${isTax&&shop?.vatNumber?`<div class="shop-sub" style="font-weight:700">VAT: ${shop.vatNumber}</div>`:""}</div><div><div class="inv-title">${titleHtml}</div><div class="inv-no" style="font-size:14px;font-weight:800">${invoice.invoiceNo}</div><div class="inv-no">${invoice.invoiceDate}${timeText?`  ${timeText}`:""}</div>${userNameHTML?`<div class="inv-no">${userNameHTML}</div>`:""}${pageCount>1?`<div class="inv-no">${isBn?"পৃষ্ঠা":A("Page","page")} ${pageNo}/${pageCount}</div>`:""}</div></div>
 <div class="body">${billBarcodeHTML}<div class="info-grid">${custHTML}${payInfoHTML}</div></div></div>`;
 
   const continuedBot = (pageNo, pageCount) => `<div class="sheet-bot"><div class="body">
@@ -570,7 +570,7 @@ ${isLast ? finalBot() : continuedBot(idx + 1, pages.length)}
 @page{size:${paperCss(ds.paper)};margin:${thermal?"3mm":"8mm"}}
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:'Times New Roman','Nirmala UI',serif;font-size:12px;color:#111;background:#fff;padding:16px}
-${arP.on?ARABIC_PRINT_CSS:""}
+${shopHeaderExtras(shop, { bn: isBn }).arabic ? ARABIC_PRINT_CSS : ""}
 .invoice{max-width:210mm;margin:0 auto;border:1.5px solid ${accentBorder};background:#fff;display:flex;flex-direction:column}
 .invoice.s4-fill-page{min-height:${sheetH || "0"}}
 ${stamp.css}${stamp.css&&thermal?".s4-stamp{font-size:26px;letter-spacing:2px;border-width:2px;padding:2px 10px}":""}

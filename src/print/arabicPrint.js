@@ -8,6 +8,7 @@
 // The Arabic is laid out right-to-left inside its own block; numbers, amounts and the column order stay as they are.
 // A Bangla print (print settings language) never mixes in Arabic.
 import { countryKey } from "../reports/taxDomain.js";
+import { englishToArabic, hasArabicScript } from "./englishToArabic.js";
 
 export const INVOICE_ARABIC_MODES = ["en", "both", "ar"];
 
@@ -33,6 +34,48 @@ export function invoiceArabicMode(shop) {
   const set = String(shop?.invoiceArabic || "").toLowerCase();
   if (INVOICE_ARABIC_MODES.includes(set)) return set;
   return countryKey(shop?.country || shop?.taxSettings?.country) === "ae" && String(shop?.companyNameAr || "").trim() ? "both" : "en";
+}
+
+const printEsc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const printUnesc = (v) => String(v ?? "")
+  .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+const ARABIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+/** Western digits 0-9 as Arabic digits. Other characters stay as they are. */
+export function arabicDigits(text) {
+  return String(text ?? "").replace(/\d/g, (d) => ARABIC_DIGITS[d]);
+}
+
+function arabicPrintChosen(shop) {
+  const mode = String(shop?.invoiceArabic || "").toLowerCase();
+  if (mode === "both" || mode === "ar") return true;
+  if (mode === "en") return false;
+  return countryKey(shop?.country || shop?.taxSettings?.country) === "ae";
+}
+
+/** Saved Arabic stays. English in the Arabic box, or an empty box, is written in Arabic for the print. */
+function arabicHeaderHtml(saved, fallback, shop, bn) {
+  if (bn || String(shop?.invoiceArabic || "").toLowerCase() === "en") return "";
+  const savedText = printUnesc(String(saved || "").trim());
+  if (hasArabicScript(savedText)) return printEsc(arabicDigits(savedText));
+  const source = savedText || (arabicPrintChosen(shop) ? printUnesc(String(fallback || "").trim()) : "");
+  if (!source) return "";
+  return printEsc(arabicDigits(englishToArabic(source)));
+}
+
+/**
+ * The shop's Arabic company name for the printed header.
+ * English only, or a Bangla print, leaves that name off. Arabic letters saved in Arabic Company Name print as saved.
+ * English typed there, or an empty box on a shop that prints Arabic, is converted to Arabic.
+ */
+export function shopArabicNameHtml(shop, bn = false) {
+  return arabicHeaderHtml(shop?.companyNameAr, shop?.companyName, shop, bn);
+}
+
+/** Arabic address for the A4 header. English address text is converted the same way as the company name. */
+export function shopArabicAddressHtml(shop, englishAddress, bn = false) {
+  return arabicHeaderHtml(shop?.addressAr, englishAddress, shop, bn);
 }
 
 /**
