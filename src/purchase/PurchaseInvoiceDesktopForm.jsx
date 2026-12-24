@@ -464,7 +464,7 @@ export default function PurchaseInvoiceDesktopForm({
               onEnterEmpty={() => nameRef.current?.focus()}
               onChange={(v) => { setField("vendorName", v); if (form.vendorId) setField("vendorId", ""); }}
               onSelect={(v) => { onPickVendor(v); setTimeout(() => nameRef.current?.focus(), 60); }} />
-            <button type="button"onClick={() => setVendorPickerOpen(true)} title="Home"style={btn("#e7eef9", C.label, { height: 26, padding: "0 6px", fontSize: 11, whiteSpace: "nowrap" })}>▼ Home</button>
+            <button type="button"onClick={() => setVendorPickerOpen(true)} title="Home: vendor list · Ctrl+O: new vendor"style={btn("#e7eef9", C.label, { height: 26, padding: "0 6px", fontSize: 11, whiteSpace: "nowrap" })}>▼ Home</button>
           </div>
           {vendorPickerOpen && (
             <VendorPickerWindow vendors={vendors} lang={lang}

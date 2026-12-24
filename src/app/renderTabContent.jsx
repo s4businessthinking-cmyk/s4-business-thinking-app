@@ -195,7 +195,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
             t={t} lang={lang} cur={t.cur||"AED"}
             shopId={shopId} user={user}
             customers={customers} vendors={vendors} team={team} toast={toast}
-            canEdit={isOwner||can("manageCustomers")} canDelete={isOwner||can("deleteCustomers")} canPrint={isOwner||can("printCustomers")} canSales={false}
+            canEdit={isOwner||can("manageCustomers")} canDelete={isOwner||can("deleteCustomers")} canPrint={isOwner||can("printCustomers")} canSales={false} openAsNew
             shopName={localShop?.companyName||""}
             actorName={profile?.personName||""}
             onPartySaved={(row, meta)=>{
@@ -221,7 +221,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
             vendors={vendors} customers={customers} toast={toast} canDelete={isOwner||can("deleteVendors")} canPrint={isOwner||can("printVendors")} canEdit={isOwner||can("manageVendors")}
             shopName={localShop?.companyName||""}
             actorName={profile?.personName||""}
-            canPurchase={false}
+            canPurchase={false} openAsNew
             onPartySaved={(row, meta)=>{
               setVendors((prev)=>mergePartyRow(prev, row, "vendorName"));
               if (meta?.created) { setPartyPick({ kind:"vendor", party:row, at:Date.now() }); setPartyOver(null); }

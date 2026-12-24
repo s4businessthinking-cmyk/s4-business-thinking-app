@@ -94,7 +94,7 @@ function masterCustomerTypes(shopId) {
 export default function CustomerMasterScreen({
   t, lang, shopId, user, customers, vendors = [], team = [], toast, cur = "AED",
   canEdit = false, canDelete = false, canPrint = false, canSales = false, actorName = "", leaveGuard, onClose, onGoToSales, onGoToSecurityCheques, renderImport, nextCode, nextVendorCode, codeIsCardNo = false, shopName = "",
-  focusPartyId = null, onFocusPartyHandled, onPartySaved, onPartyRemoved, onVendorSaved, onVendorRemoved,
+  focusPartyId = null, onFocusPartyHandled, onPartySaved, onPartyRemoved, onVendorSaved, onVendorRemoved, openAsNew = false,
 }) {
   const bn = lang === "bn";
   const L = (b, e) => (bn ? b : e);
@@ -114,6 +114,15 @@ export default function CustomerMasterScreen({
   const holdId = useRef(null);
   const [fitHeight, setFitHeight] = useState(null);
   const [scSummary, setScSummary] = useState({ count: 0, total: 0 });
+
+  // Opened over a bill (Ctrl+U / Ctrl+O): a new account, so the cursor waits in the name box.
+  const nameInputRef = useRef(null);
+  useEffect(() => {
+    if (!openAsNew || !canEdit) return undefined;
+    const t = setTimeout(() => nameInputRef.current?.focus(), 60);
+    return () => clearTimeout(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Read-only: how many security cheques are held for this customer (own collection, never written here).
   useEffect(() => {
@@ -402,7 +411,7 @@ export default function CustomerMasterScreen({
       <label className="pm-label">{label}{opts.required && <span className="vm-req"> *</span>}</label>
       {opts.multiline
         ? <textarea className="pm-input"value={form[key]} dir={opts.dir} placeholder={opts.placeholder || ""} onChange={(e) => upd(key, e.target.value)} />
-        : <input className="pm-input"value={form[key]} dir={opts.dir} inputMode={opts.inputMode} placeholder={opts.placeholder || ""}
+        : <input ref={opts.inputRef} className="pm-input"value={form[key]} dir={opts.dir} inputMode={opts.inputMode} placeholder={opts.placeholder || ""}
             readOnly={opts.readOnly} tabIndex={opts.readOnly ? -1 : undefined}
             style={{ ...(opts.mono ? { fontFamily: "Consolas, monospace" } : {}), ...(opts.readOnly ? { background: "#eef1f6", cursor: "not-allowed" } : {}) }}
             onChange={opts.readOnly ? undefined : (e) => upd(key, e.target.value)} />}
@@ -493,7 +502,7 @@ export default function CustomerMasterScreen({
         <fieldset className="pm-readonly-wrap"disabled={!canEdit}>
           <div className="vm-col vm-col-details">
             {panel(L("কাস্টমার তথ্য", "Customer Details"), <>
-              {row(L("কাস্টমারের নাম", "Customer Name"), "customerName", { required: true })}
+              {row(L("কাস্টমারের নাম", "Customer Name"), "customerName", { required: true, inputRef: nameInputRef })}
               {row(L("কাস্টমার কোড", "Customer Code"), "customerCode", { placeholder: L("সেভ করলে নিজে বসবে", "Auto on save"), readOnly: true, mono: true })}
               <label className="pm-form-row"style={{ alignItems: "center" }}>
                 <span className="pm-label">{L("দুই দিকে", "Both sides")}</span>

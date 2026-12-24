@@ -599,7 +599,7 @@ export default function SalesInvoiceDesktopForm({
                 if (form.customerId) ["customerId", "customerMobile", "customerAddress", "customerTrn", "customerType", "creditDays"].forEach((f) => setField(f, ""));
               }}
               onSelect={(c) => { onSelectCustomer(c); setTimeout(() => nameRef.current?.focus(), 60); }} />
-            <button type="button"onClick={onOpenCustomerPicker} title="Home"style={btn("#e7eef9", C.label, { height: 26, padding: "0 6px", fontSize: 11, whiteSpace: "nowrap" })}>▼ Home</button>
+            <button type="button"onClick={onOpenCustomerPicker} title="Home: customer list · Ctrl+U: new customer"style={btn("#e7eef9", C.label, { height: 26, padding: "0 6px", fontSize: 11, whiteSpace: "nowrap" })}>▼ Home</button>
           </div>
           {kind === "sales" && !isDelivery && form.customerId && customers.find((c) => c.id === form.customerId)?.autoWhatsAppInvoice === true && (
             <div style={{ fontSize: 10, fontWeight: 700, color: "#166534", marginTop: 1, lineHeight: 1.1 }}>

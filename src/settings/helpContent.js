@@ -25,6 +25,8 @@ const FORM_KEYS = [
   ["F9", "নতুন প্রোডাক্ট (বিল থেকে)", "New product (from a bill)"],
   ["F10", "প্রোডাক্ট খোঁজা", "Search product"],
   ["Home", "কাস্টমার / সাপ্লায়ার বাছাই", "Pick the customer / supplier"],
+  ["Ctrl+U", "বিক্রির বিলে নতুন কাস্টমার: সেভ করলে নাম বিলে বসে", "New customer from a sales bill: saved, it goes into the bill"],
+  ["Ctrl+O", "কেনার বিলে নতুন সাপ্লায়ার: সেভ করলে নাম বিলে বসে", "New supplier from a purchase bill: saved, it goes into the bill"],
   ["Enter", "পরের ঘর; শেষ ঘরে লাইন যোগ", "Next box; adds the line on the last box"],
   ["Esc", "জানালা বন্ধ", "Close the window"],
 ];
