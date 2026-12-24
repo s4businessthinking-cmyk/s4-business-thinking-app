@@ -29,3 +29,11 @@ describe("statementRefValue", () => {
     assert.equal(statementRefValue({ refNo: "", dn: "DN-0004" }, { includeDn: true }), "DN-0004");
   });
 });
+
+describe("vehicle number on the outstanding statement", () => {
+  it("comes from the sales bill, trimmed; empty when the bill has none", () => {
+    assert.equal(invMeta({ no: "SI-0001", raw: { invoiceNo: "SI-0001", vehicleNo: "  SHJ 3 45821 " } }, true).vehicle, "SHJ 3 45821");
+    assert.equal(invMeta({ no: "SI-0002", raw: { invoiceNo: "SI-0002" } }, true).vehicle, "");
+    assert.equal(invMeta(null, true).vehicle, "");
+  });
+});

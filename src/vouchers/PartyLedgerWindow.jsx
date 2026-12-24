@@ -74,7 +74,7 @@ const entryPassesFilters = (e, { voucherFilter, includePdc }) => {
   if (voucherFilter === "settle") return e.kind === "direct" || e.kind === "voucher";
   return true;
 };
-const OS_DEFAULT_OPTS = { ref: true, cn: true, pdc: true, afterPdc: true, running: true, days: true, ageing: true };
+const OS_DEFAULT_OPTS = { ref: true, vehicle: false, cn: true, pdc: true, afterPdc: true, running: true, days: true, ageing: true };
 const AGE_BUCKETS = [[0, 30, "0-30"], [31, 60, "31-60"], [61, 90, "61-90"], [91, Infinity, "90+"]];
 const daysBetween = (fromIso, toIso) => {
   const a = Date.parse(`${String(fromIso).slice(0, 10)}T00:00:00Z`);
@@ -370,6 +370,7 @@ export default function PartyLedgerWindow({
         return {
           ...r, key: `os-${r.inv.id}`, sno: i + 1, run, days,
           ref: statementRefValue(invMeta(r.inv, isCustomer), { includeDn: true }) || r.inv.ref || "",
+          vehicle: invMeta(r.inv, isCustomer).vehicle,
           isOpening: r.inv.raw?.source === "openingBalance",
           open: () => onOpenInvoice?.(r.inv.raw),
         };
@@ -386,6 +387,8 @@ export default function PartyLedgerWindow({
       { key: "no", label: "Invoice No", width: 90, bold: true, render: (r) => (r.isOpening ? `${r.inv.no || ""} (Opening)` : r.inv.no || "") },
     ];
     if (osOpts.ref) cols.push({ key: "ref", label: isCustomer ? "Ref / DN No" : "Supplier Inv", width: 95, render: (r) => r.ref });
+    // the vehicle number saved on the sales bill (customer statements only)
+    if (isCustomer && osOpts.vehicle) cols.push({ key: "vehicle", label: "Vehicle No", width: 90, render: (r) => r.vehicle });
     cols.push({ key: "amt", label: "Invoice Amount", width: 95, align: "right", render: (r) => f2(r.total) });
     if (osOpts.cn) cols.push({ key: "cn", label: isCustomer ? "Credit Note" : "Debit Note", width: 85, align: "right", render: (r) => (r.cn ? f2(r.cn) : "0.00") });
     if (osOpts.pdc) cols.push({ key: "pdc", label: "PDC Covered", width: 85, align: "right", render: (r) => (r.pdc ? f2(r.pdc) : "0.00") });
@@ -624,6 +627,7 @@ export default function PartyLedgerWindow({
               <span style={{ ...lbl, fontWeight: 800, width: "100%", marginBottom: 2 }}>{bn ? "কলাম দেখাবেন" : "Show columns"}</span>
               {[
                 ["ref", isCustomer ? (bn ? "Ref / DN নং" : "Ref / DN No") : (bn ? "সাপ্লায়ার Inv" : "Supplier Inv")],
+                ...(isCustomer ? [["vehicle", bn ? "গাড়ির নম্বর" : "Vehicle No"]] : []),
                 ["cn", isCustomer ? "Credit Note" : "Debit Note"],
                 ["pdc", bn ? "PDC (চেক)" : "PDC Covered"],
                 ["afterPdc", "Balance After PDC"],
