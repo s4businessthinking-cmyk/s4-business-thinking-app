@@ -151,14 +151,20 @@ export default function PurchaseInvoiceDesktopForm({
   onConfirm, onSaveDraft, onClose, onNew, onOpenInvoice, onOpenProductMaster, onCancelInvoice, onDeleteInvoice, toast, canEditInvoice = () => true, onProductPatched, canPrint = false,
   purchaseOptions = PURCHASE_OPTION_DEFAULTS, baseCurrency = "AED", onSaveOptions, sourceNote = "",
   billReturns = [],
+  // docMode "order": the purchase order window (PurchaseDocsTab) - the same window without payment, stock-only and
+  // bill-only fields; historyInvoices: the purchase bills for F8 and the last cost; onPrintDoc: the order's own print.
+  docMode = "bill", historyInvoices = null, onPrintDoc = null,
 }) {
   const { piCalcLine, piFmt2, piN2, PI_PAY_METHODS, PI_STATUSES, PI_UNITS } = helpers;
+  const isOrder = docMode === "order";
+  const pastBills = historyInvoices || invoices;
   const bn = lang === "bn";
   // purchase adjustment reasons (Merge / Masters)
   const adjustmentReasons = useMemo(() => reasonsFor(normalizeAdjustments(shop?.adjustmentReasons), "purchase").map((a) => ({ id: a.id, name: rowName(a, bn) })), [shop?.adjustmentReasons, bn]);
   // A saved bill opens read-only (also when stepping with < >); Edit unlocks it where editing is allowed.
-  const [locked, setLocked] = useState(!!editInvoiceId);
-  useEffect(() => { setLocked(!!editInvoiceId); }, [editInvoiceId]);
+  // an order opens from its own page with Edit, so it is never read-only here
+  const [locked, setLocked] = useState(!isOrder && !!editInvoiceId);
+  useEffect(() => { setLocked(!isOrder && !!editInvoiceId); }, [editInvoiceId, isOrder]);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
   // a scanned bill fills the form; the user checks it and saves as usual
@@ -173,9 +179,9 @@ export default function PurchaseInvoiceDesktopForm({
   );
   const billCur = foreign ? String(form.currency).toUpperCase() : baseCurrency;
   const fxRate = rateOf(form, baseCurrency);
-  const showRef = purchaseOptions.refNo || !!String(form.refNo || "").trim();
+  const showRef = isOrder || purchaseOptions.refNo || !!String(form.refNo || "").trim();
   const billLocations = useMemo(() => billLocationsOf(shop), [shop]); // W01 godown picker (hidden for a main-only shop)
-  const showCurrency = purchaseOptions.multiCurrency || foreign;
+  const showCurrency = !isOrder && (purchaseOptions.multiCurrency || foreign);
 
   const codeRef = useRef(null);
   const vendorRef = useRef(null);
@@ -236,7 +242,7 @@ export default function PurchaseInvoiceDesktopForm({
   const lastPurchase = useMemo(() => {
     if (!currentProduct) return null;
     let best = null;
-    invoices.forEach((inv) => {
+    pastBills.forEach((inv) => {
       if (inv.status === "cancelled" || inv.status === "draft" || inv.id === editInvoiceId) return;
       (inv.items || []).forEach((it) => {
         if (!sameProductLine(it, currentProduct, currentProduct.name)) return;
@@ -244,7 +250,7 @@ export default function PurchaseInvoiceDesktopForm({
       });
     });
     return best;
-  }, [invoices, currentProduct, editInvoiceId]);
+  }, [pastBills, currentProduct, editInvoiceId]);
 
   const resetEntry = () => {
     setEditingLineId(null);
@@ -309,7 +315,7 @@ export default function PurchaseInvoiceDesktopForm({
 
   const focusMissingHeader = () => {
     if (!String(form.vendorName || "").trim()) setTimeout(() => vendorRef.current?.focus(), 30);
-    else if (!String(form.supplierInvoiceNo || "").trim()) setTimeout(() => supInvRef.current?.focus(), 30);
+    else if (!isOrder && !String(form.supplierInvoiceNo || "").trim()) setTimeout(() => supInvRef.current?.focus(), 30);
   };
 
   const shortcutsRef = useRef({});
@@ -317,7 +323,7 @@ export default function PurchaseInvoiceDesktopForm({
     saving,
     locked,
     savedInvoice,
-    canDraft: () => (!savedInvoice || savedInvoice.status === "draft") && !locked && !saving,
+    canDraft: () => !isOrder && (!savedInvoice || savedInvoice.status === "draft") && !locked && !saving,
     onSaveDraft: () => { focusMissingHeader(); onSaveDraft(); },
     onConfirm: () => { focusMissingHeader(); onConfirm(); },
     onNew: () => onNew(),
@@ -327,8 +333,11 @@ export default function PurchaseInvoiceDesktopForm({
     canOptions: () => !!onSaveOptions && !saving,
     canEdit: () => !!(locked && savedInvoice && canEditInvoice(savedInvoice) && !saving),
     onEdit: () => { setLocked(false); setTimeout(() => nameRef.current?.focus(), 0); },
-    canPrint: () => !!(purchaseOptions.enablePrint && savedInvoice && canPrint && !saving),
+    canPrint: () => (isOrder
+      ? !!(onPrintDoc && canPrint && lines.some((l) => String(l.name || "").trim()) && !saving)
+      : !!(purchaseOptions.enablePrint && savedInvoice && canPrint && !saving)),
     onPrint: () => {
+      if (isOrder) { onPrintDoc(); return; }
       const vm = vendors.find((v) => v.id === savedInvoice.vendorId);
       printPurchaseInvoice({
         ...savedInvoice,
@@ -421,7 +430,7 @@ export default function PurchaseInvoiceDesktopForm({
       {/* Header */}
       <div style={docHdrGrid}>
         <div style={docNoBox}>
-          <div style={docNoHead}>PI No</div>
+          <div style={docNoHead}>{isOrder ? "PO No" : "PI No"}</div>
           <div style={docNoValue}>{invoiceNo || "—"}</div>
         </div>
         <div style={{ ...docTitleBar, position: "relative" }}>
@@ -432,17 +441,32 @@ export default function PurchaseInvoiceDesktopForm({
             </span>
           )}
           <div style={{ textAlign: "center", lineHeight: 1.1 }}>
-            <span style={{ ...docTitleText, color: ACCENT }}>PURCHASE INVOICE</span>
+            <span style={{ ...docTitleText, color: ACCENT }}>{isOrder ? "PURCHASE ORDER" : "PURCHASE INVOICE"}</span>
             {sourceNote && <div style={{ fontSize: 11, fontWeight: 800, color: "#0f766e" }}>{sourceNote}</div>}
           </div>
         </div>
         <div style={docNoBox}>
-          <div style={docNoHead}>{bn ? "এন্ট্রি তারিখ" : "Entry Date"}</div>
-          <DateField style={inp({ borderStyle: "none", height: 26, fontWeight: 700 })} value={form.entryDate || piToday()} onChange={(e) => setField("entryDate", e.target.value)} />
+          {isOrder ? (
+            <>
+              <div style={docNoHead}>{bn ? "অর্ডারের তারিখ" : "Order Date"}</div>
+              <DateField style={inp({ borderStyle: "none", height: 26, fontWeight: 700 })} value={form.invoiceDate || piToday()} onChange={(e) => setField("invoiceDate", e.target.value)} />
+            </>
+          ) : (
+            <>
+              <div style={docNoHead}>{bn ? "এন্ট্রি তারিখ" : "Entry Date"}</div>
+              <DateField style={inp({ borderStyle: "none", height: 26, fontWeight: 700 })} value={form.entryDate || piToday()} onChange={(e) => setField("entryDate", e.target.value)} />
+            </>
+          )}
         </div>
       </div>
 
-      <div style={docPartyRow("148px minmax(220px,1fr) 118px minmax(150px,200px) minmax(100px,1fr)")}>
+      <div style={docPartyRow(isOrder ? "148px minmax(220px,1fr) minmax(150px,200px) minmax(100px,1fr)" : "148px minmax(220px,1fr) 118px minmax(150px,200px) minmax(100px,1fr)")}>
+        {isOrder ? (
+        <div>
+          <div style={lbl}>{bn ? "কবে আসবে" : "Expected On"}</div>
+          <DateField style={inp()} value={form.expectedDate || ""} onChange={(e) => setField("expectedDate", e.target.value)} />
+        </div>
+        ) : (
         <div>
           <div style={lbl}>Supplier Inv. No <span style={{ color: C.red }}>*</span></div>
           <input ref={supInvRef} style={inp(form.supplierInvoiceNo.trim() ? {} : { borderColor: C.red })} value={form.supplierInvoiceNo} placeholder={bn ? "সাপ্লায়ারের বিল নং" : "Supplier's bill no"}
@@ -450,6 +474,7 @@ export default function PurchaseInvoiceDesktopForm({
             onBlur={() => onCheckDuplicate?.()}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); vendorRef.current?.focus(); } }} />
         </div>
+        )}
         <div>
           <div style={{ ...lbl, display: "flex", justifyContent: "space-between" }}>
             <span><u>S</u>upplier (Home Key) <span style={{ color: C.red }}>*</span></span>
@@ -472,24 +497,26 @@ export default function PurchaseInvoiceDesktopForm({
               onPick={(v) => { setVendorPickerOpen(false); onPickVendor(v); setTimeout(() => nameRef.current?.focus(), 60); }} />
           )}
         </div>
+        {!isOrder && (
         <div>
           <div style={lbl}>Invoice Date</div>
           <DateField style={inp()} value={form.invoiceDate} onChange={(e) => setField("invoiceDate", e.target.value)} onBlur={() => onCheckDuplicate?.()} />
         </div>
+        )}
         <div style={{ display: "flex", gap: 6 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={lbl}>Mobile</div>
             <input style={inp()} inputMode="tel"value={form.vendorMobile} onChange={(e) => setField("vendorMobile", e.target.value)} />
           </div>
-          <div style={{ flex: 1, minWidth: 0 }}>
+          {!isOrder && <div style={{ flex: 1, minWidth: 0 }}>
             <div style={lbl}>{bn ? "সাপ্লায়ারের TRN" : "Supplier TRN"}</div>
             <input style={inp(trnLooksOff(form.vendorTrn) ? { borderColor: "#b45309" } : undefined)} inputMode="numeric" value={form.vendorTrn || ""} onChange={(e) => setField("vendorTrn", e.target.value)}
               placeholder={bn ? "বিলে যেমন আছে" : "As on the bill"} title={trnLooksOff(form.vendorTrn) ? (bn ? "UAE TRN সাধারণত ১৫ সংখ্যার" : "A UAE TRN is usually 15 digits") : (bn ? "সাপ্লায়ারের বিলে লেখা TRN" : "The TRN printed on the supplier's bill")} />
-          </div>
+          </div>}
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "end" }}>
-          <BillLocationPicker side="purchase" bn={bn} locations={billLocations} value={billLocationId(form, billLocations)} onChange={(v) => setField("locationId", v)}
-            labelStyle={lbl} inputStyle={inp({ width: 170 })} />
+          {!isOrder && <BillLocationPicker side="purchase" bn={bn} locations={billLocations} value={billLocationId(form, billLocations)} onChange={(v) => setField("locationId", v)}
+            labelStyle={lbl} inputStyle={inp({ width: 170 })} />}
           {showRef && (
             <div style={{ width: 130 }}>
               <div style={lbl}>Ref. No</div>
@@ -515,9 +542,9 @@ export default function PurchaseInvoiceDesktopForm({
             </>
           )}
           <span style={{ flex: 1 }} />
-          <button type="button"onClick={() => setScanOpen(true)} title={bn ? "সাপ্লায়ারের বিলের PDF / ছবি থেকে বসান" : "Fill from the supplier bill PDF / picture"}
-            style={btn("#ecfdf5", "#15803d", { height: 26, whiteSpace: "nowrap", marginRight: 6 })}> {bn ? "বিল স্ক্যান" : "Scan Bill"}</button>
-          {onSaveOptions && (
+          {!isOrder && <button type="button"onClick={() => setScanOpen(true)} title={bn ? "সাপ্লায়ারের বিলের PDF / ছবি থেকে বসান" : "Fill from the supplier bill PDF / picture"}
+            style={btn("#ecfdf5", "#15803d", { height: 26, whiteSpace: "nowrap", marginRight: 6 })}> {bn ? "বিল স্ক্যান" : "Scan Bill"}</button>}
+          {onSaveOptions && !isOrder && (
             <button type="button"title={bn ? "Ctrl+Shift+O" : "Ctrl+Shift+O"} onClick={() => setOptionsOpen(true)} style={btn("#e7eef9", C.label, { height: 26, whiteSpace: "nowrap" })}> Options</button>
           )}
         </div>
@@ -525,7 +552,7 @@ export default function PurchaseInvoiceDesktopForm({
 
       {/* Entry row */}
       <div style={docEntryRow}>
-        <div style={docEntryGrid("minmax(220px,2fr) minmax(200px,2fr) 70px 92px 100px 64px 80px 64px 100px auto")}>
+        <div style={docEntryGrid(isOrder ? "minmax(220px,2fr) minmax(200px,2fr) 70px 92px 100px 64px auto" : "minmax(220px,2fr) minmax(200px,2fr) 70px 92px 100px 64px 80px 64px 100px auto")}>
           <div>
             <div style={{ ...lbl, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
               <span>Product Nam<u>e</u>{" "}
@@ -571,45 +598,45 @@ export default function PurchaseInvoiceDesktopForm({
             <input ref={costRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true} value={current.free === true ? "0" : current.unitCost}
               onChange={(e) => setCurrent((p) => ({ ...p, unitCost: e.target.value }))}
               onFocus={(e) => e.target.select()}
-              onKeyDown={(e) => enterTo(e, discRef)} />
+              onKeyDown={(e) => enterTo(e, isOrder ? vatRef : discRef)} />
           </div>
-          <div>
+          {!isOrder && <div>
             <div style={lbl}>Dis %</div>
             <input ref={discRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true} value={current.discountPerc}
               onChange={(e) => setCurrent((p) => ({ ...p, discountPerc: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, discAmtRef)} />
-          </div>
-          <div>
+          </div>}
+          {!isOrder && <div>
             <div style={lbl}>Dis Amt</div>
             <input ref={discAmtRef} style={inp({ textAlign: "right" })} inputMode="decimal"value={current.discountFlat || ""}
               disabled={piN2(current.discountPerc) > 0 || current.free === true} title={piN2(current.discountPerc) > 0 ? (bn ? "Dis % দেওয়া আছে — টাকায় ছাড় দিতে Dis % ০ করুন" : "Dis % is set; make it 0 to give a flat discount") : ""}
               onChange={(e) => setCurrent((p) => ({ ...p, discountFlat: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, vatRef)} />
-          </div>
+          </div>}
           <div>
             <div style={lbl}>VAT %</div>
             <input ref={vatRef} style={inp({ textAlign: "right" })} inputMode="decimal"disabled={current.free === true} value={current.taxPerc}
               onChange={(e) => setCurrent((p) => ({ ...p, taxPerc: e.target.value }))}
               onFocus={(e) => e.target.select()}
-              onKeyDown={(e) => enterTo(e, saleRef)} />
+              onKeyDown={(e) => enterTo(e, isOrder ? null : saleRef)} />
           </div>
-          <div>
+          {!isOrder && <div>
             <div style={lbl}>Sale Price{foreign ? ` (${baseCurrency})` : ""}</div>
             <input ref={saleRef} style={inp({ textAlign: "right", color: C.green, fontWeight: 700 })} inputMode="decimal"value={current.salePrice}
               disabled={!shopOptionsOf(shop).purchaseUpdatesSalePrice} title={shopOptionsOf(shop).purchaseUpdatesSalePrice ? undefined : (bn ? "Options-এ বন্ধ: ক্রয় থেকে বিক্রয় মূল্য বদলায় না" : "Switched off in Options: a purchase does not change the selling price")}
               onChange={(e) => setCurrent((p) => ({ ...p, salePrice: e.target.value }))}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => enterTo(e, null)} />
-          </div>
+          </div>}
           <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
             {/* Free item: received at no charge - stock comes in at cost 0 (shared/freeLine.js) */}
-            <label title={bn ? "ফ্রি আইটেম: দাম ০, স্টক বাড়ে, প্রোডাক্টের শেষ কেনা দাম বদলায় না" : "Free item: cost 0, stock comes in, the product's last purchase cost is not changed"}
+            {!isOrder && <label title={bn ? "ফ্রি আইটেম: দাম ০, স্টক বাড়ে, প্রোডাক্টের শেষ কেনা দাম বদলায় না" : "Free item: cost 0, stock comes in, the product's last purchase cost is not changed"}
               style={{ display: "flex", alignItems: "center", gap: 2, fontSize: 11.5, fontWeight: 700, color: C.label, whiteSpace: "nowrap", cursor: "pointer" }}>
               <input type="checkbox"checked={current.free === true} onChange={(e) => { const on = e.target.checked; setCurrent((p) => withFree(p, on, "purchase")); }} />
               {bn ? "ফ্রি" : "Free"}
-            </label>
+            </label>}
             <button type="button"onClick={addOrUpdate} style={btn("#2c5aa0", "#fff", { height: 26 })}>{editingLineId ? (bn ? "আপডেট" : "Update") : (bn ? "যোগ" : "Add")}</button>
             {editingLineId && <button type="button"onClick={resetEntry} style={btn("#e7eef9", C.label, { height: 26, padding: "0 8px" })}>✕</button>}
           </div>
@@ -652,17 +679,17 @@ export default function PurchaseInvoiceDesktopForm({
               <th style={{ ...th, textAlign: "left" }}>Unit</th>
               <th style={th}>Cost</th>
               <th style={th}>Amount</th>
-              <th style={th}>Dis Amt</th>
+              {!isOrder && <th style={th}>Dis Amt</th>}
               <th style={th}>VAT%</th>
               <th style={th}>VAT AMT</th>
               <th style={th}>Net Amount</th>
-              <th style={th}>Sale Price</th>
+              {!isOrder && <th style={th}>Sale Price</th>}
               <th style={{ ...th, width: 30 }} />
             </tr>
           </thead>
           <tbody>
             {lineRows.length === 0 && (
-              <tr><td colSpan={14} style={{ ...td, textAlign: "center", color: "#64748b", padding: 14 }}>
+              <tr><td colSpan={isOrder ? 12 : 14} style={{ ...td, textAlign: "center", color: "#64748b", padding: 14 }}>
                 {bn ? "এখনো কোনো item নেই — উপরে পণ্য বাছাই করে Add দিন" : "No items yet — pick a product above and press Add"}
               </td></tr>
             )}
@@ -698,11 +725,11 @@ export default function PurchaseInvoiceDesktopForm({
                   <td style={{ ...td, textAlign: "left" }}>{it.unit}</td>
                   <td style={td}>{piFmt2(it.unitCost)}</td>
                   <td style={td}>{piFmt2(c.gross)}</td>
-                  <td style={{ ...td, color: c.disc > 0 ? C.red : td.color }}>{piFmt2(c.disc)}</td>
+                  {!isOrder && <td style={{ ...td, color: c.disc > 0 ? C.red : td.color }}>{piFmt2(c.disc)}</td>}
                   <td style={td}>{piN2(it.taxPerc)}</td>
                   <td style={td}>{piFmt2(c.tax)}</td>
                   <td style={{ ...td, fontWeight: 800 }}>{piFmt2(c.total)}</td>
-                  <td style={{ ...td, color: C.green }}>{piN2(it.salePrice) > 0 ? piFmt2(it.salePrice) : ""}</td>
+                  {!isOrder && <td style={{ ...td, color: C.green }}>{piN2(it.salePrice) > 0 ? piFmt2(it.salePrice) : ""}</td>}
                   <td style={{ ...td, textAlign: "center" }}>
                     <button type="button"title={bn ? "মুছুন" : "Delete"}
                       onClick={(e) => { e.stopPropagation(); if (selected) resetEntry(); onDelLine(it.id); }}
@@ -719,11 +746,11 @@ export default function PurchaseInvoiceDesktopForm({
                 <td style={{ ...td, fontWeight: 900, position: "sticky", bottom: 0, background: "#fffdf6" }}>{parseFloat(lineSum.qty.toFixed(3))}</td>
                 <td style={{ ...td, position: "sticky", bottom: 0, background: "#fffdf6" }} colSpan={2} />
                 <td style={{ ...td, fontWeight: 900, position: "sticky", bottom: 0, background: "#fffdf6" }}>{piFmt2(lineSum.gross)}</td>
-                <td style={{ ...td, fontWeight: 900, position: "sticky", bottom: 0, background: "#fffdf6" }}>{piFmt2(lineSum.disc)}</td>
+                {!isOrder && <td style={{ ...td, fontWeight: 900, position: "sticky", bottom: 0, background: "#fffdf6" }}>{piFmt2(lineSum.disc)}</td>}
                 <td style={{ ...td, position: "sticky", bottom: 0, background: "#fffdf6" }} />
                 <td style={{ ...td, fontWeight: 900, position: "sticky", bottom: 0, background: "#fffdf6" }}>{piFmt2(lineSum.tax)}</td>
                 <td style={{ ...td, fontWeight: 900, position: "sticky", bottom: 0, background: "#fffdf6" }}>{piFmt2(lineSum.total)}</td>
-                <td style={{ ...td, position: "sticky", bottom: 0, background: "#fffdf6" }} colSpan={2} />
+                <td style={{ ...td, position: "sticky", bottom: 0, background: "#fffdf6" }} colSpan={isOrder ? 1 : 2} />
               </tr>
             </tfoot>
           )}
@@ -732,6 +759,7 @@ export default function PurchaseInvoiceDesktopForm({
 
       {/* Bottom: payment + totals */}
       <div style={docFooterGrid}>
+        {isOrder ? <div style={docFooterCol} /> : (
         <div style={docFooterCol}>
           {field("Pay Mode", (
             <select style={inp()} value={form.paymentMethod} onChange={(e) => {
@@ -774,6 +802,7 @@ export default function PurchaseInvoiceDesktopForm({
             )
           ))}
         </div>
+        )}
         <div>
           <div style={docFieldLbl}>Narration</div>
           <textarea style={inp({ height: 30, resize: "none", padding: 2, lineHeight: 1.2 })} value={form.note} onChange={(e) => setField("note", e.target.value)} />
@@ -781,17 +810,17 @@ export default function PurchaseInvoiceDesktopForm({
         <div style={docFooterTotals}>
           {[
             ["Gross Amount", piFmt2(totals.sub)],
-            ["Discount", piFmt2(totals.disc)],
+            ...(isOrder ? [] : [["Discount", piFmt2(totals.disc)]]),
             ["VAT", piFmt2(totals.tax)],
           ].map(([l, v]) => (
             <div key={l} style={docSummaryLine}><span>{l}</span><span>{v}</span></div>
           ))}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700 }}>
+          {!isOrder && <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 700 }}>
             <span>{bn ? "সমন্বয়" : "Adj."}</span>
             <input style={inp({ textAlign: "right", height: 20, width: 88 })} inputMode="decimal" placeholder="+ / -" value={form.adjustment || ""}
               onChange={(e) => setField("adjustment", e.target.value)} title={bn ? "VAT-এর পরে + / - (ভাড়া, রাউন্ডিং, রেট পার্থক্য)" : "+ / - after VAT (freight, rounding, rate difference)"} />
-          </div>
-          {Number(String(form.adjustment || "").replace(/,/g, "")) !== 0 && adjustmentReasons.length > 0 && (
+          </div>}
+          {!isOrder && Number(String(form.adjustment || "").replace(/,/g, "")) !== 0 && adjustmentReasons.length > 0 && (
             <select style={inp({ height: 22 })} value={form.adjustmentReasonId || ""}
               onChange={(e) => { const r = adjustmentReasons.find((x) => x.id === e.target.value); setField("adjustmentReasonId", r?.id || ""); setField("adjustmentReason", r?.name || ""); }}>
               <option value="">{bn ? "সমন্বয়ের কারণ" : "Adjustment reason"}</option>
@@ -809,11 +838,11 @@ export default function PurchaseInvoiceDesktopForm({
               <span>{fxRate > 0 ? piFmt2(totals.grand * fxRate) : (bn ? "রেট দিন" : "enter rate")}</span>
             </div>
           )}
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 900 }}>
+          {!isOrder && <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, fontWeight: 900 }}>
             <span style={{ color: C.green }}>Paid {piFmt2(paid)}</span>
             <span style={{ color: balance > 0.01 ? C.red : C.green }}>Bal. {piFmt2(balance)}</span>
-          </div>
-          {!locked && form.paymentMethod !== "cash" && partyAdvanceAvail > 0.009 && (() => {
+          </div>}
+          {!isOrder && !locked && form.paymentMethod !== "cash" && partyAdvanceAvail > 0.009 && (() => {
             const priorAdv = piN2(savedInvoice?.advanceApplied);
             const addCap = Math.max(0, totals.grand - priorAdv);
             if (!(Math.min(partyAdvanceAvail, addCap) > 0.009)) return null;
@@ -864,17 +893,20 @@ export default function PurchaseInvoiceDesktopForm({
         <div style={{ display: "flex", gap: 6 }}>
           <button type="button"title="Ctrl+N" onClick={onNew} disabled={saving} style={btn()}>{bn ? "নতুন (Ctrl+N)" : "New (Ctrl+N)"}</button>
           <button type="button"title="F7" onClick={() => setShowSearch(true)} style={btn()}> {bn ? "খুঁজুন (F7)" : "Search (F7)"}</button>
-          {purchaseOptions.enablePrint && savedInvoice && canPrint && (
+          {isOrder && onPrintDoc && canPrint && (
+            <button type="button" onClick={() => onPrintDoc()} title="Ctrl+P" style={btn()}> {bn ? "প্রিন্ট (Ctrl+P)" : "Print (Ctrl+P)"}</button>
+          )}
+          {!isOrder && purchaseOptions.enablePrint && savedInvoice && canPrint && (
             <button type="button"onClick={() => {
               const vm = vendors.find((v) => v.id === savedInvoice.vendorId);
               printPurchaseInvoice({ ...savedInvoice, vendorAddress: savedInvoice.vendorAddress || vm?.address || "", vendorTrn: savedInvoice.vendorTrn || vm?.trnNumber || "" }, shop, lang);
             }} title="Ctrl+P" style={btn()}> {bn ? "প্রিন্ট (Ctrl+P)" : "Print (Ctrl+P)"}</button>
           )}
-          {onCancelInvoice && savedInvoice && ["draft", "confirmed", "partial", "paid"].includes(savedInvoice.status) && (
+          {!isOrder && onCancelInvoice && savedInvoice && ["draft", "confirmed", "partial", "paid"].includes(savedInvoice.status) && (
             <button type="button"onClick={() => onCancelInvoice(savedInvoice)} disabled={saving}
               style={btn("#fee2e2", C.red)}> {bn ? "বিল বাতিল" : "Cancel Bill"}</button>
           )}
-          {onDeleteInvoice && savedInvoice && ["draft", "cancelled"].includes(savedInvoice.status) && (
+          {!isOrder && onDeleteInvoice && savedInvoice && ["draft", "cancelled"].includes(savedInvoice.status) && (
             <button type="button"onClick={() => onDeleteInvoice(savedInvoice)} disabled={saving}
               style={btn("#7f1d1d", "#fff")}> {bn ? "মুছুন" : "Delete"}</button>
           )}
@@ -891,7 +923,7 @@ export default function PurchaseInvoiceDesktopForm({
             )
           ) : (
             <>
-              {(!savedInvoice || savedInvoice.status === "draft") && (
+              {!isOrder && (!savedInvoice || savedInvoice.status === "draft") && (
                 <button type="button"title="Ctrl+Shift+S" onClick={() => { focusMissingHeader(); onSaveDraft(); }} disabled={saving} style={btn("#fef3c7", "#92400e")}>{bn ? "ড্রাফট (Ctrl+Shift+S)" : "Draft (Ctrl+Shift+S)"}</button>
               )}
               <button type="button"title="Ctrl+S" onClick={() => { focusMissingHeader(); onConfirm(); }} disabled={saving} style={btn("#15803d", "#fff", { padding: "0 22px" })}>
@@ -908,12 +940,12 @@ export default function PurchaseInvoiceDesktopForm({
 
       {/* Status line */}
       <div style={{ padding: "1px 6px", background: "#fff", borderTop: `1px solid ${C.border}`, minHeight: 18, textAlign: "center", color: C.red, fontWeight: 800, fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", flexShrink: 0 }}>
-        {currentProduct ? `${codeLine(currentProduct)} (Cost:${piFmt2(current.unitCost)} ,Sale:${piFmt2(current.salePrice)})` : ""}
+        {currentProduct ? `${codeLine(currentProduct)} (Cost:${piFmt2(current.unitCost)}${isOrder ? "" : ` ,Sale:${piFmt2(current.salePrice)}`})` : ""}
       </div>
 
       {showHistory && (
         <div data-si-modal-open="">
-          <PurchaseHistoryModal lang={lang} invoices={invoices} excludeId={editInvoiceId} product={currentProduct} productName={current.name}
+          <PurchaseHistoryModal lang={lang} invoices={pastBills} excludeId={isOrder ? "" : editInvoiceId} product={currentProduct} productName={current.name}
             vendorId={form.vendorId} vendorName={form.vendorName} piCalcLine={piCalcLine} piFmt2={piFmt2} piN2={piN2}
             onClose={() => setShowHistory(false)}
             onOpen={(inv) => { setShowHistory(false); onOpenInvoice(inv); }} />
@@ -949,7 +981,7 @@ export default function PurchaseInvoiceDesktopForm({
 
       {showSearch && (
         <div data-si-modal-open="">
-          <PurchaseSearchModal invoices={invoices} piFmt2={piFmt2} PI_PAY_METHODS={PI_PAY_METHODS} lang={lang}
+          <PurchaseSearchModal invoices={invoices} piFmt2={piFmt2} PI_PAY_METHODS={PI_PAY_METHODS} lang={lang} {...(isOrder ? { noLabel: "PO No", refLabel: "Ref No", showPay: false } : {})}
             onClose={() => setShowSearch(false)}
             onPick={(inv) => { setShowSearch(false); onOpenInvoice(inv); }} />
         </div>
@@ -997,7 +1029,7 @@ function PurchaseOptionsModal({ lang, options, onSave, onClose, toast }) {
   );
 }
 
-function PurchaseHistoryModal({ lang, invoices, excludeId, product, productName, vendorId, vendorName, piCalcLine, piFmt2, piN2, onClose, onOpen }) {
+export function PurchaseHistoryModal({ lang, invoices, excludeId, product, productName, vendorId, vendorName, piCalcLine, piFmt2, piN2, onClose, onOpen }) {
   const bn = lang === "bn";
   const wantName = String(product?.name || productName || "").trim().toLowerCase();
   const byProduct = !!(product || wantName);
@@ -1069,7 +1101,8 @@ function PurchaseHistoryModal({ lang, invoices, excludeId, product, productName,
   );
 }
 
-function PurchaseSearchModal({ invoices, piFmt2, PI_PAY_METHODS, lang, onClose, onPick }) {
+// noLabel / refLabel / showPay: the purchase order and goods received note use this window for their own documents.
+export function PurchaseSearchModal({ invoices, piFmt2, PI_PAY_METHODS = {}, lang, onClose, onPick, noLabel = "PI No", refLabel = "Supplier Inv No", showPay = true }) {
   const bn = lang === "bn";
   const [from, setFrom] = useState(todayIso);
   const [to, setTo] = useState(todayIso);
@@ -1097,11 +1130,11 @@ function PurchaseSearchModal({ invoices, piFmt2, PI_PAY_METHODS, lang, onClose, 
   );
 
   const columns = [
-    { key: "no", label: "PI No", width: 80, render: (r) => r.invoiceNo },
+    { key: "no", label: noLabel, width: 80, render: (r) => r.invoiceNo },
     { key: "date", label: "Date", width: 100, render: (r) => fmtDateLong(r.invoiceDate) },
     { key: "sup", label: "Supplier", width: 260, render: (r) => r.vendorName || "—" },
-    { key: "sinv", label: "Sup. Inv No", width: 100, render: (r) => r.supplierInvoiceNo || "" },
-    { key: "pay", label: "Paymode", width: 90, render: payLabel },
+    { key: "sinv", label: refLabel, width: 100, render: (r) => r.supplierInvoiceNo || "" },
+    ...(showPay ? [{ key: "pay", label: "Paymode", width: 90, render: payLabel }] : []),
     { key: "net", label: "Net Amount", width: 110, align: "right", render: (r) => piFmt2(r.grandTotal),
       color: (r) => (r.status === "cancelled" ? "#9ca3af" : undefined) },
   ];
@@ -1116,9 +1149,9 @@ function PurchaseSearchModal({ invoices, piFmt2, PI_PAY_METHODS, lang, onClose, 
         <button type="button"onClick={onClose} style={btn("#e7eef9", C.label, { width: 80, marginLeft: "auto" })}>Close</button>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "6px 4px" }}>
-        {box("PI No", "billNo")}
+        {box(noLabel, "billNo")}
         {box("Supplier", "supplier")}
-        {box("Supplier Inv No", "supInv")}
+        {box(refLabel, "supInv")}
         {box("Net Amount", "net")}
       </div>
       <label style={{ ...lbl, display: "flex", alignItems: "center", gap: 6, marginTop: 8, marginBottom: 6, cursor: "pointer" }}>

@@ -36,7 +36,12 @@ import { customerEmail, mailtoUrl } from "../share/reminderChannels.js";
 import { openLink } from "../utils/openLink.js";
 import DateField from "../components/DateField.jsx";
 import { useFormSaveShortcut, useFindShortcut } from "../utils/useDesktopFormShortcuts.js";
-import { hintFind, hintSave } from "../utils/desktopFormShortcuts.js";
+import { hintFind, hintSave, runDesktopBillShortcuts } from "../utils/desktopFormShortcuts.js";
+import GlobalSearchModal from "../product-master/modals/GlobalSearchModal";
+import PartyPickerWindow, { VENDOR_PICKER_COLS } from "../components/PartyPickerWindow.jsx";
+import PurchaseInvoiceDesktopForm, { PurchaseHistoryModal, PurchaseSearchModal } from "./PurchaseInvoiceDesktopForm.jsx";
+import { PI_PAY_METHODS, PI_UNITS, piCalcLine } from "./purchaseShared.js";
+import { piFmt2, piN2 } from "../shared/appShared.jsx";
 
 const n2 = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const fq = (v) => String(parseFloat(n2(v).toFixed(4)));
@@ -76,7 +81,7 @@ const STATUS = {
   cancelled: ["বাতিল", "Cancelled", "#6b7280"],
 };
 
-export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], vendors = [], toast, shopName = "", cur = "AED", makeNo, leaveGuard = null, incoming = null, onIncomingHandled, onMakePurchase, onMakeReceipt, wideDesktop = false, onOpenRelatedTab = null, shop = null }) {
+export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user, profile, isOwner, canManage, canDelete = false, canPrint = false, products = [], vendors = [], toast, shopName = "", cur = "AED", makeNo, leaveGuard = null, incoming = null, onIncomingHandled, onMakePurchase, onMakeReceipt, wideDesktop = false, onOpenRelatedTab = null, shop = null, onOpenProductMaster = null, productFromMaster = null, vendorFromMaster = null }) {
   const bn = lang === "bn";
   const approvalLimit = approvalLimitOf(shop);
   const L = (b, e) => (bn ? b : e);
@@ -104,6 +109,11 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
   const [editLineKey, setEditLineKey] = useState(null);
   const [codeChoices, setCodeChoices] = useState(null);
   const [codeOpenSignal, setCodeOpenSignal] = useState(0);
+  // The bill-form windows, as on the Sales Order / Purchase Invoice: Home vendor list, F8 history, F10 product search, F7 find.
+  const [vendorPickerOpen, setVendorPickerOpen] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [productSearchSeed, setProductSearchSeed] = useState(null);
+  const [showFind, setShowFind] = useState(false);
   const mobile = usePmMobile();
   const rootRef = useRef(null);
   const listSearchRef = useRef(null);
@@ -334,7 +344,82 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
       setSaving(false);
     }
   };
-  useFormSaveShortcut({ active: view === "form", saving, disabled: saving || !lines.length, onSave: save });
+  // A purchase order on the desktop is written in the purchase bill window (order mode), which has its own keys.
+  const usesBillForm = isPO && wideDesktop && !mobile;
+  useFormSaveShortcut({ active: view === "form" && !usesBillForm, saving, disabled: saving || !lines.length, onSave: save });
+
+  // A product saved in Product Master (F9) or a vendor saved in Vendor Master (Ctrl+O) while this form is open goes
+  // into it; an older pick is never replayed.
+  const productPickHandled = useRef(productFromMaster?.at || 0);
+  useEffect(() => {
+    const pick = productFromMaster;
+    if (!pick?.product || pick.at === productPickHandled.current || view !== "form") return;
+    productPickHandled.current = pick.at;
+    selectCurrentProduct(pick.product);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [productFromMaster]);
+  const vendorPickHandled = useRef(vendorFromMaster?.at || 0);
+  const pickVendor = (v) => setForm((f) => ({ ...f, vendorName: v.vendorName || "", vendorId: v.id || "", vendorMobile: v.mobileNumber || v.mobile || v.vendorMobile || "" }));
+  useEffect(() => {
+    const pick = vendorFromMaster;
+    if (!pick?.party || pick.at === vendorPickHandled.current || view !== "form") return;
+    vendorPickHandled.current = pick.at;
+    pickVendor(pick.party);
+    setTimeout(() => nameRef.current?.focus(), 80);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vendorFromMaster]);
+
+  // The document as typed, for Ctrl+P before it is saved.
+  const formDoc = () => {
+    const saved = editId ? rows.find((r) => r.id === editId) : null;
+    return {
+      ...(saved || {}), [K.noKey]: saved ? noOf(saved) : L("(নতুন)", "(new)"), [K.dateKey]: form.date,
+      vendorId: form.vendorId || null, vendorName: form.vendorName || "", vendorMobile: form.vendorMobile || "", refNo: form.refNo || "", note: form.note || "",
+      ...(isPO ? { expectedDate: form.extra || "" } : { supplierRef: form.extra || "" }),
+      items: lines.filter((l) => n2(l.qty) > 0).map((l) => ({ productId: l.productId || null, name: l.name, code: l.code || "", brand: l.brand || "", unit: l.unit || "Pcs", qty: n2(l.qty), unitCost: n2(l.unitCost), taxPerc: n2(l.taxPerc) })),
+    };
+  };
+  // Keys of the desktop form, the same as the Sales Order and Purchase Invoice windows:
+  // Ctrl+S save, Ctrl+N new, Ctrl+P print, F7 find, F8 history, F9 new product, F10 product search, Home vendor list,
+  // Ctrl+O new vendor (opened over this form by the menu shortcuts), Esc back.
+  const keysRef = useRef({});
+  keysRef.current = {
+    onNew: () => { if (leaveOk()) openNew(); },
+    canPrint: () => !!canPrint && lines.some((l) => n2(l.qty) > 0) && !saving,
+    onPrint: () => print(formDoc()),
+    onFind: () => setShowFind(true),
+    history: () => {
+      if (!current.productId && !String(current.name || "").trim()) { toast?.(L("আগে Product বাছাই করুন, তারপর F8 চাপুন", "Select a product first, then press F8"), "err"); return; }
+      setShowHistory(true);
+    },
+    newProduct: () => {
+      if (!onOpenProductMaster) { toast?.(L("Product Master খোলার permission নেই", "No permission to open Product Master"), "err"); return; }
+      onOpenProductMaster(current.productId ? "" : String(current.name || "").trim());
+    },
+    productSearch: () => {
+      if (current.productId) { setProductSearchSeed({}); return; }
+      const seed = {};
+      if (String(current.name || "").trim()) seed.productName = String(current.name).trim();
+      if (String(current.code || "").trim()) seed.productCode = String(current.code).trim();
+      setProductSearchSeed(seed);
+    },
+  };
+  useEffect(() => {
+    if (view !== "form" || !wideDesktop || mobile || usesBillForm) return undefined;
+    const onKey = (e) => {
+      const k = keysRef.current;
+      if (runDesktopBillShortcuts(e, { canNew: () => true, onNew: k.onNew, canPrint: k.canPrint, onPrint: k.onPrint, onSearch: k.onFind })) return;
+      if (document.querySelector("[data-si-modal-open]")) return;
+      const tag = String(e.target?.tagName || "").toLowerCase();
+      const typing = tag === "select" || ((tag === "input" || tag === "textarea") && String(e.target.value || "").length > 0);
+      if (e.key === "F8") { e.preventDefault(); k.history(); }
+      else if (e.key === "F9") { e.preventDefault(); k.newProduct(); }
+      else if (e.key === "F10") { e.preventDefault(); k.productSearch(); }
+      else if (e.key === "Home" && !typing && !e.ctrlKey) { e.preventDefault(); setVendorPickerOpen(true); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [view, wideDesktop, mobile, usesBillForm]);
   useFindShortcut({ active: view === "list", onFind: () => listSearchRef.current?.focus() });
 
   const mine = (r) => isOwner || (canManage && r.createdBy === user?.uid);
@@ -721,12 +806,86 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
   }
 
   // ══════ WIDE-DESKTOP WINDOWED FORM (matches Sales/Purchase Invoice's floating window) ══════
+  // Purchase order: the same window as the purchase bill and the sales order (header, entry row, product strip,
+  // lines, totals, action bar and their keys), in order mode. The order keeps its own save, approval and print.
+  if (view === "form" && usesBillForm) {
+    const toPi = (l) => ({ discountPerc: "0", discountFlat: "", salePrice: "", ...l, id: l.key });
+    const fromPi = ({ id, ...l }) => ({ ...l, key: id || l.key });
+    const setPiLines = (upd) => setLines((prev) => (typeof upd === "function" ? upd(prev.map(toPi)) : upd).map(fromPi));
+    const FIELD = { invoiceDate: "date", expectedDate: "extra" };
+    const setPoField = (k, v) => {
+      if (k && typeof k === "object") { Object.entries(k).forEach(([kk, vv]) => setF(FIELD[kk] || kk, vv)); return; }
+      setF(FIELD[k] || k, v);
+    };
+    const poForm = {
+      invoiceDate: form.date || "", expectedDate: form.extra || "", refNo: form.refNo || "", note: form.note || "",
+      vendorId: form.vendorId || "", vendorName: form.vendorName || "", vendorMobile: form.vendorMobile || "",
+      supplierInvoiceNo: "", paymentMethod: "credit", amountPaid: "",
+    };
+    const t = docTotals(lines.map((l) => ({ qty: l.qty, unitCost: l.unitCost, taxPerc: l.taxPerc })), true);
+    // newest first, as the bill window steps with < >
+    const orderRows = rows.slice()
+      .sort((a, b) => String(b[K.dateKey] || "").localeCompare(String(a[K.dateKey] || "")) || String(noOf(b)).localeCompare(String(noOf(a))))
+      .map((r) => ({ ...r, invoiceNo: noOf(r), invoiceDate: r[K.dateKey] }));
+    const savedOrder = editId ? rows.find((r) => r.id === editId) : null;
+    return (
+      <div style={docWinFrameStyle(win.max)}>
+        {printOptOpen && <DocPrintOptionsWindow kind={kind} lang={lang} onClose={() => setPrintOptOpen(false)} />}
+        <div onDoubleClick={win.toggleMax} style={docWinTitleChrome(win.max)}>
+          <strong style={{ color: "#c2410c" }}>{K.print}{editId ? ` — ${L("এডিট", "Edit")}` : ""}</strong>
+          <span style={{ flex: 1 }} />
+          {canPrint && <button type="button" style={btn("#e7eef9", C.label, { height: 22, marginRight: 8 })} onClick={() => setPrintOptOpen(true)}>{L("প্রিন্ট অপশন", "Print Options")}</button>}
+          <WindowButtons win={win} lang={lang} light onClose={backToList} />
+        </div>
+        <PurchaseInvoiceDesktopForm docMode="order" lang={lang} shopId={shopId} shop={shop} products={products} vendors={vendors}
+          invoices={orderRows} historyInvoices={bills}
+          form={poForm} setField={setPoField} lines={lines.map(toPi)} setLines={setPiLines}
+          current={{ discountPerc: "0", discountFlat: "", salePrice: "", ...current }} setCurrent={setCurrent}
+          totals={{ sub: t.sub, disc: 0, tax: t.tax, adjustment: 0, grand: t.grand }} paid={0} balance={0}
+          invoiceNo={savedOrder ? noOf(savedOrder) : L("নতুন", "New")} editInvoiceId={editId} saving={saving} nameRef={nameRef} qtyRef={qtyRef}
+          helpers={{ piCalcLine, piFmt2, piN2, PI_PAY_METHODS, PI_STATUSES: {}, PI_UNITS, emptyCurrent }}
+          onSelectProduct={selectCurrentProduct} onChangeCurrentUnit={changeCurrentUnit} onAddCurrent={addCurrentItem}
+          onDelLine={removeLine} onPickVendor={pickVendor}
+          onConfirm={save} onSaveDraft={() => {}} onClose={backToList}
+          onNew={() => { if (leaveOk()) openNew(); }}
+          onOpenInvoice={(r) => { if (!leaveOk()) return; const doc = rows.find((x) => x.id === r.id); if (doc) { setSel(doc); setEditId(null); setView("detail"); } }}
+          onOpenProductMaster={onOpenProductMaster || undefined} toast={toast}
+          canPrint={!!canPrint} onPrintDoc={() => print(formDoc())} />
+      </div>
+    );
+  }
+
   if (view === "form" && wideDesktop) {
     const totals = docTotals(lines.map((l) => ({ qty: l.qty, unitCost: l.unitCost, taxPerc: l.taxPerc })), isPO);
     const activeVendors = vendors.filter((v) => !["inactive", "blocked"].includes(v.status || "active"));
     return (
       <div style={docWinFrameStyle(win.max)}>
         {printOptOpen && <DocPrintOptionsWindow kind={kind} lang={lang} onClose={() => setPrintOptOpen(false)} />}
+        {showHistory && (
+          <div data-si-modal-open="">
+            <PurchaseHistoryModal lang={lang} invoices={bills} excludeId="" product={currentProduct} productName={current.name}
+              vendorId={form.vendorId} vendorName={form.vendorName} piCalcLine={piCalcLine} piFmt2={piFmt2} piN2={piN2}
+              onClose={() => setShowHistory(false)} onOpen={() => setShowHistory(false)} />
+          </div>
+        )}
+        {productSearchSeed !== null && (
+          <div data-si-modal-open="">
+            <style>{PM_CSS}</style>
+            <GlobalSearchModal products={products} showCost
+              initialFields={Object.keys(productSearchSeed).length ? productSearchSeed : null}
+              rowTitle={bn ? "Double-click বা Enter চাপলে যোগ হবে" : "Double-click or press Enter to select"}
+              onSelect={(p) => { setProductSearchSeed(null); selectCurrentProduct(p); }}
+              onClose={() => { setProductSearchSeed(null); setTimeout(() => { if (document.activeElement === document.body) nameRef.current?.focus(); }, 120); }} />
+          </div>
+        )}
+        {showFind && (
+          <div data-si-modal-open="">
+            <PurchaseSearchModal lang={lang} piFmt2={piFmt2} showPay={false} noLabel={isPO ? "PO No" : "GRN No"} refLabel={isPO ? "Ref No" : "Supplier DN No"}
+              invoices={rows.map((r) => ({ ...r, invoiceNo: noOf(r), invoiceDate: r[K.dateKey], supplierInvoiceNo: isPO ? (r.refNo || "") : (r.supplierRef || r.refNo || "") }))}
+              onClose={() => setShowFind(false)}
+              onPick={(r) => { setShowFind(false); if (!leaveOk()) return; setSel(rows.find((x) => x.id === r.id) || r); setEditId(null); setView("detail"); }} />
+          </div>
+        )}
         <div onDoubleClick={win.toggleMax} style={docWinTitleChrome(win.max)}>
           <strong style={{ color: "#c2410c" }}>{K.print}{editId ? ` — ${L("এডিট", "Edit")}` : ""}</strong>
           <WindowButtons win={win} lang={lang} light onClose={backToList} />
@@ -736,8 +895,16 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
             <div><div style={lbl}>{L("তারিখ", "Date")} *</div><DateField style={inp()} value={form.date || ""} onChange={(e) => setF("date", e.target.value)} /></div>
             <div>
               <div style={lbl}>{L("সাপ্লায়ার", "Supplier")} *</div>
-              <input style={inp()} list={`vendors-${kind}-wd`} value={form.vendorName || ""} onChange={(e) => pickVendorByName(e.target.value)} placeholder={L("নাম লিখুন বা বাছুন", "Type or pick")} />
+              <div style={{ display: "flex", gap: 4 }}>
+                <input style={inp({ flex: 1 })} list={`vendors-${kind}-wd`} value={form.vendorName || ""} onChange={(e) => pickVendorByName(e.target.value)} placeholder={L("নাম লিখুন বা বাছুন", "Type or pick")} />
+                <button type="button"onClick={() => setVendorPickerOpen(true)} title="Home: vendor list · Ctrl+O: new vendor"style={btn("#e7eef9", C.label, { height: 26, padding: "0 6px", fontSize: 11, whiteSpace: "nowrap" })}>▼ Home</button>
+              </div>
               <datalist id={`vendors-${kind}-wd`}>{activeVendors.map((v) => <option key={v.id} value={v.vendorName} />)}</datalist>
+              {vendorPickerOpen && (
+                <PartyPickerWindow title="Select Vendor"columns={VENDOR_PICKER_COLS} items={activeVendors} lang={lang} partyWord="vendor"modalId="vendor-picker"
+                  onClose={() => setVendorPickerOpen(false)}
+                  onPick={(v) => { setVendorPickerOpen(false); pickVendor(v); setTimeout(() => nameRef.current?.focus(), 60); }} />
+              )}
             </div>
             {isPO
               ? <div><div style={lbl}>{L("কবে আসবে", "Expected on")}</div><DateField style={inp()} value={form.extra || ""} onChange={(e) => setF("extra", e.target.value)} /></div>
@@ -831,6 +998,8 @@ export default function PurchaseDocsTab({ kind = "po", lang = "en", shopId, user
             <div style={{ display: "flex", gap: 6 }}>
               <button type="button"style={btn()} onClick={backToList}>{L("তালিকা", "List")}</button>
               {canPrint && <button type="button"style={btn()} onClick={() => setPrintOptOpen(true)}>{L("প্রিন্ট অপশন", "Print Options")}</button>}
+              {canPrint && <button type="button"title="Ctrl+P" style={btn()} disabled={!keysRef.current.canPrint()} onClick={() => keysRef.current.onPrint()}>{L("প্রিন্ট", "Print")} (Ctrl+P)</button>}
+              <span style={{ alignSelf: "center", fontSize: 11, color: "#4b5f86" }}>F7 {L("খোঁজ", "Find")} · F8 {L("আগের দাম", "History")} · F9 {L("নতুন পণ্য", "New product")} · F10 {L("পণ্য খোঁজ", "Product search")} · Home {L("সাপ্লায়ার", "Vendor")} · Ctrl+O {L("নতুন সাপ্লায়ার", "New vendor")} · Ctrl+N {L("নতুন", "New")}</span>
             </div>
             <div style={{ display: "flex", gap: 14, alignItems: "center", fontWeight: 800, color: C.label }}>
               <span>{L("পণ্য", "Lines")}: {lines.length}</span>

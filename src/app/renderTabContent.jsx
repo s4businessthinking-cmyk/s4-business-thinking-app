@@ -19,6 +19,7 @@ import { countryCodeOf, setShareCountryCode } from "../share/whatsappDocShare.js
 import PriceListScreen from "../product-master/PriceListScreen.jsx";
 import GlobalLedgerWindow from "../ledger/GlobalLedgerWindow.jsx";
 import PurchaseDocsTab from "../purchase/PurchaseDocsTab.jsx";
+import { pmOverBillTab } from "./pmOverBillTabs.js";
 import RemindersTab from "../reminders/RemindersTab.jsx";
 import ReorderAlertCard from "../inventory/ReorderAlertCard";
 import OverdueRemindersScreen from "../share/OverdueRemindersScreen.jsx";
@@ -126,7 +127,7 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
         <OwnerOrdersScreen {...{ OrderCard, filterOrders, filterOrdersByStatusPage, groupByDay, isDesktop, lang, orders, renderOrderPageTabs, s, searchQ, setSearchQ, t, th }} />
       )}
 
-      {(isOwner||can("viewProducts"))&&(tab==="products"||(pmOverSales&&["sales","quotation","delivery","purchase","loosen","bundle"].includes(tab)))&&(
+      {(isOwner||can("viewProducts"))&&(tab==="products"||(pmOverSales&&pmOverBillTab(tab)))&&(
         <div data-si-modal-open={pmOverSales ? "" : undefined} style={{
           position:"fixed",
           inset:0,
@@ -212,8 +213,8 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
         </div>
       )}
 
-      {/* Ctrl+O inside the purchase bill: Vendor Master over the bill; a vendor created there is put into the bill. */}
-      {(isOwner || can("viewVendors") || can("manageVendors"))&&partyOver==="vendor"&&tab==="purchase"&&(
+      {/* Ctrl+O inside the purchase bill, order or goods received note: Vendor Master over it; a vendor created there is put into it. */}
+      {(isOwner || can("viewVendors") || can("manageVendors"))&&partyOver==="vendor"&&["purchase","purchaseOrder","goodsReceipt"].includes(tab)&&(
         <div data-si-modal-open="vendor-master" style={{ position:"fixed", inset:0, zIndex:2000, width:"100vw", height:"100dvh", margin:0, padding:0, overflow:"auto", background:"#adc3e3" }}>
           <VendorMasterScreen
             t={t} lang={lang} cur={t.cur||"AED"}
@@ -363,6 +364,12 @@ export function renderTabContent({ OrderCard, activeBranch = null, addCo, addItT
         <PurchaseDocsTab key={tab} kind={tab==="purchaseOrder"?"po":"grn"} lang={lang} shopId={shopId} user={user} profile={profile}
           isOwner={isOwner} canManage={isOwner||can("managePurchase")} canDelete={isOwner||can("deletePurchase")} canPrint={isOwner||can("printPurchase")} products={products} vendors={vendors} toast={toast}
           shop={localShop} wideDesktop={windowWidth >= 1100}
+          onOpenProductMaster={canManageProducts ? (name) => {
+            loadPmForm({ ...createEmptyPmForm(), ...(name ? { name } : {}) });
+            setPmEditId(null); setPmShowAdd(true); setPmOverSales(true);
+          } : undefined}
+          productFromMaster={pmPickForSales}
+          vendorFromMaster={partyPick?.kind==="vendor" ? partyPick : null}
           shopName={localShop?.companyName||""} cur={t.cur||"AED"} makeNo={makeShopNo} leaveGuard={billLeaveGuard}
           incoming={tab==="goodsReceipt"?grnIncoming:null} onIncomingHandled={()=>setGrnIncoming(null)}
           onMakePurchase={(k,doc,lines)=>{ setPurchaseSource({ kind:k, doc, lines, at:Date.now() }); setTabState("purchase"); }}

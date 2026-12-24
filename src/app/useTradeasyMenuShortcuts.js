@@ -24,10 +24,8 @@ export function useTradeasyMenuShortcuts({
       const hit = matchTradeasyMenuShortcut(event);
       if (!hit) return;
 
-      if (isBillUiBlockingShortcuts()) {
-        // Price list / employee expense share Ctrl+P / Ctrl+E with bill forms.
-        if (hit.id === "priceList" || hit.id === "employeeExpense") return;
-      }
+      // Price list / employee expense share Ctrl+P / Ctrl+E with the bill windows (print / edit there).
+      if ((isBillUiBlockingShortcuts() || billKeysBelongToBill(tabRef?.current, billLeaveGuard)) && (hit.id === "priceList" || hit.id === "employeeExpense")) return;
 
       if (!allowedTabs?.has(hit.tab)) return;
 
@@ -81,9 +79,16 @@ export function useTradeasyMenuShortcuts({
 
 const SALES_BILL_TABS = ["sales", "quotation", "delivery", "salesOrder"];
 
-/** "customer" for Ctrl+U on a sales-side bill, "vendor" for Ctrl+O on the purchase bill, else null. */
+const PURCHASE_BILL_TABS = ["purchase", "purchaseOrder", "goodsReceipt"];
+
+/** A sales- or purchase-side bill (form or opened bill) is on screen: Ctrl+P prints it and Ctrl+E edits it. */
+export function billKeysBelongToBill(tab, guard) {
+  return !!guard?.current && (SALES_BILL_TABS.includes(tab) || PURCHASE_BILL_TABS.includes(tab));
+}
+
+/** "customer" for Ctrl+U on a sales-side bill, "vendor" for Ctrl+O on a purchase-side bill, else null. */
 export function partyOverKind(shortcutId, tab) {
   if (shortcutId === "customers" && SALES_BILL_TABS.includes(tab)) return "customer";
-  if (shortcutId === "vendors" && tab === "purchase") return "vendor";
+  if (shortcutId === "vendors" && PURCHASE_BILL_TABS.includes(tab)) return "vendor";
   return null;
 }
